@@ -2,6 +2,12 @@
 
 SvelteKit 2、Svelte 5、TypeScript、Tailwind CSS；業務與權限驗證由 [FastAPI 後端](https://github.com/NTOUSEg10/Classroom_reservation_backend) 提供。
 
+## Iteration 2 交付
+
+這次展示涵蓋學校帳號首次建檔、條件篩選、即時／預約借用、取消與進度查詢，以及管理台的審核、帳號啟用／停權和鑰匙借還。前後端共同的[功能與驗收紀錄](https://github.com/NTOUSEg10/Classroom_reservation_backend/blob/main/docs/ITERATION_2.md)列出 12 張工作卡和對應測試。
+
+## 開發
+
 Node.js 22.12 以上（建議 24），先執行 `npm ci`，再執行 `npm run dev`。開發 API 預設指向 `http://127.0.0.1:8000`，可用環境變數 `API_PROXY_TARGET` 調整。前端公開設定來自 `/api/config`，不得放入 Supabase secret key、Google client secret 或 `DISPATCH_SECRET`。
 
 ```powershell
