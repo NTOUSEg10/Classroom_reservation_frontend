@@ -6,7 +6,7 @@
   import Button from "$lib/ui/Button.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   let error = $state("");
   let handled = false;
   let active = true;
@@ -42,7 +42,7 @@
     </EmptyState>
   {:else}
     <p class="wait" role="status">正在確認登入資訊，完成後會帶你前往帳號頁…</p>
-    <Skeleton lines={3} label="正在確認登入資訊" />
+    <LoadingShape kind="lines" count={3} label="正在確認登入資訊" />
   {/if}
 </div>
 

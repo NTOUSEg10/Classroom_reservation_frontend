@@ -10,7 +10,7 @@
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import SlotPicker from "$lib/ui/SlotPicker.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import Toast from "$lib/ui/Toast.svelte";
@@ -269,10 +269,15 @@
   </section>
 
   <section>
-    <h2 class="lab-h">Skeleton</h2>
+    <h2 class="lab-h">LoadingShape</h2>
     <div class="stack">
-      <Skeleton />
-      <Skeleton variant="plate" />
+      <LoadingShape kind="lines" />
+      <LoadingShape kind="plate" count={1} />
+      <LoadingShape kind="record" count={1} />
+      <LoadingShape kind="notice" count={1} />
+      <LoadingShape kind="table" count={2} />
+      <LoadingShape kind="detail" />
+      <LoadingShape kind="account" />
     </div>
   </section>
 

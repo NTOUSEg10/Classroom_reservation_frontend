@@ -14,7 +14,7 @@
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Toast from "$lib/ui/Toast.svelte";
 
   let loading = $state(true);
@@ -26,6 +26,9 @@
 
   const unread = $derived($notices.filter((notice) => !notice.read_at));
   const shown = $derived(filter === "unread" ? unread : $notices);
+  // Counts are unknown until the first load finishes; avoid a false "0".
+  const count = (value: number) =>
+    loading && !$notices.length ? "–" : String(value);
 
   $effect(() => {
     if ($profile?.id) void load();
@@ -112,12 +115,7 @@
 <div class="page">
   {#if error}<p class="flash" role="alert">{error}</p>{/if}
 
-  {#if loading}
-    <div class="list">
-      <Skeleton lines={2} label="正在載入通知" />
-      <Skeleton lines={2} label="正在載入通知" />
-    </div>
-  {:else if !$profile}
+  {#if !$profile && !loading}
     <EmptyState
       icon="bell"
       title="登入後查看通知"
@@ -142,15 +140,19 @@
       <Segmented
         label="篩選通知"
         options={[
-          { value: "all", label: `全部 ${$notices.length}` },
-          { value: "unread", label: `未讀 ${unread.length}` },
+          { value: "all", label: `全部 ${count($notices.length)}` },
+          { value: "unread", label: `未讀 ${count(unread.length)}` },
         ]}
         bind:value={filter}
       />
-      <Button variant="secondary" onclick={load}>重新整理</Button>
+      <Button variant="secondary" disabled={loading} onclick={load}
+        >重新整理</Button
+      >
     </div>
 
-    {#if !shown.length}
+    {#if loading}
+      <LoadingShape kind="notice" count={3} label="正在載入通知" />
+    {:else if !shown.length}
       <EmptyState
         icon="bell"
         title={filter === "unread" ? "沒有未讀通知" : "目前沒有新消息"}

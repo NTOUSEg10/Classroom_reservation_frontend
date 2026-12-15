@@ -16,7 +16,7 @@
   import Field from "$lib/ui/Field.svelte";
   import Light from "$lib/ui/Light.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Toast from "$lib/ui/Toast.svelte";
 
   let loading = $state(true);
@@ -114,10 +114,7 @@
   {/if}
 
   {#if loading}
-    <div class="grid">
-      <Skeleton lines={6} label="正在確認帳號資訊" />
-      <Skeleton lines={4} label="正在確認借用資格" />
-    </div>
+    <LoadingShape kind="account" label="正在確認帳號資訊" />
   {:else if $identity?.onboarding_required}
     <div class="grid">
       <section class="card" aria-labelledby="onboarding-title">

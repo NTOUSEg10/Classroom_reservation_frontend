@@ -16,7 +16,7 @@
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import Light from "$lib/ui/Light.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import Toast from "$lib/ui/Toast.svelte";
   import { lampForStatus } from "$lib/ui/lamps";
@@ -161,10 +161,7 @@
     <Tabs label="借用狀態" {tabs} bind:value={status} onchange={changeTab} />
 
     {#if loading}
-      <div class="list" aria-busy="true">
-        <Skeleton lines={3} label="正在載入借用紀錄" />
-        <Skeleton lines={3} label="正在載入借用紀錄" />
-      </div>
+      <LoadingShape kind="record" count={3} label="正在載入借用紀錄" />
     {:else if !records.length}
       <div class="list">
         <EmptyState
@@ -216,7 +213,6 @@
                 </p>{/if}
             </div>
             <div class="state">
-              <Light tone={lamp.tone} label={lamp.label} pulse={lamp.pulse} />
               {#if cancellable(record)}
                 <Button
                   variant="ghost"
@@ -225,6 +221,7 @@
                   onclick={() => askCancel(record)}>取消借用</Button
                 >
               {/if}
+              <Light tone={lamp.tone} label={lamp.label} pulse={lamp.pulse} />
             </div>
           </li>
         {/each}
@@ -331,6 +328,7 @@
   .res {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr) auto;
+    min-height: 88px;
     background: var(--paper);
     border: var(--border) solid var(--board);
   }
@@ -390,10 +388,9 @@
   }
   .state {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 10px;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
     padding: 14px 20px;
   }
   .pager {

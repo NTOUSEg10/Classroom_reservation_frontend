@@ -32,6 +32,10 @@
   const inStrip = $derived(days.some((day) => day.value === value));
 
   let open = $state(false);
+  // Calendar hangs under the trigger; flips to its right edge near the viewport edge.
+  let alignEnd = $state(false);
+  const CALENDAR_WIDTH = 320;
+  const VIEWPORT_GAP = 16;
   let view = $state({ year: 2026, month: 1 });
   let focused = $state("");
   let root: HTMLDivElement | undefined = $state();
@@ -60,6 +64,8 @@
       month: Number(anchor.slice(5, 7)),
     };
     focused = anchor;
+    const left = trigger?.getBoundingClientRect().left ?? 0;
+    alignEnd = left + CALENDAR_WIDTH > window.innerWidth - VIEWPORT_GAP;
     open = true;
     await tick();
     focusDay();
@@ -117,93 +123,100 @@
     {label}
     onchange={(next) => pick(next)}
   />
-  <button
-    bind:this={trigger}
-    type="button"
-    class="other"
-    class:on={!inStrip}
-    {disabled}
-    aria-haspopup="dialog"
-    aria-expanded={open}
-    aria-controls="{id}-calendar"
-    onclick={() => (open ? hide() : show())}
-  >
-    <span class="other-label">其他日期</span>
-    <span class="other-value">{inStrip ? "開啟月曆" : shortDate(value)}</span>
-  </button>
-
-  {#if open}
-    <div
-      class="calendar"
-      id="{id}-calendar"
-      role="dialog"
-      aria-label="選擇日期"
-      tabindex="-1"
+  <div class="other-wrap">
+    <button
+      bind:this={trigger}
+      type="button"
+      class="other"
+      class:on={!inStrip}
+      {disabled}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls="{id}-calendar"
+      onclick={() => (open ? hide() : show())}
     >
-      <div class="head">
-        <button
-          type="button"
-          class="nav"
-          aria-label="上個月"
-          disabled={!canPrev}
-          onclick={() => changeMonth(-1)}>‹</button
-        >
-        <strong aria-live="polite"
-          ><span class="figure">{view.year}</span> 年
-          <span class="figure">{view.month}</span> 月</strong
-        >
-        <button
-          type="button"
-          class="nav"
-          aria-label="下個月"
-          disabled={!canNext}
-          onclick={() => changeMonth(1)}>›</button
-        >
-      </div>
-      <div class="grid" role="grid" bind:this={grid} tabindex="-1">
-        <div class="row" role="row">
-          {#each ["一", "二", "三", "四", "五", "六", "日"] as name (name)}
-            <span class="dow" role="columnheader">{name}</span>
-          {/each}
+      <span class="other-label">其他日期</span>
+      <span class="other-value">{inStrip ? "開啟月曆" : shortDate(value)}</span>
+    </button>
+
+    {#if open}
+      <div
+        class="calendar"
+        class:end={alignEnd}
+        id="{id}-calendar"
+        role="dialog"
+        aria-label="選擇日期"
+        tabindex="-1"
+      >
+        <div class="head">
+          <button
+            type="button"
+            class="nav"
+            aria-label="上個月"
+            disabled={!canPrev}
+            onclick={() => changeMonth(-1)}>‹</button
+          >
+          <strong aria-live="polite"
+            ><span class="figure">{view.year}</span> 年
+            <span class="figure">{view.month}</span> 月</strong
+          >
+          <button
+            type="button"
+            class="nav"
+            aria-label="下個月"
+            disabled={!canNext}
+            onclick={() => changeMonth(1)}>›</button
+          >
         </div>
-        {#each weeks as week, index (index)}
+        <div class="grid" role="grid" bind:this={grid} tabindex="-1">
           <div class="row" role="row">
-            {#each week as date, column (column)}
-              {#if date}
-                <span role="gridcell" aria-selected={date === value}>
-                  <button
-                    type="button"
-                    class="day"
-                    class:selected={date === value}
-                    class:today={date === min}
-                    data-date={date}
-                    disabled={!inRange(date)}
-                    tabindex={date === focused ? 0 : -1}
-                    aria-label="{date} {weekdayLabel(date)}"
-                    onclick={() => choose(date)}
-                    onkeydown={key}
-                    ><span class="figure">{Number(date.slice(8))}</span></button
-                  >
-                </span>
-              {:else}
-                <span role="gridcell"></span>
-              {/if}
+            {#each ["一", "二", "三", "四", "五", "六", "日"] as name (name)}
+              <span class="dow" role="columnheader">{name}</span>
             {/each}
           </div>
-        {/each}
+          {#each weeks as week, index (index)}
+            <div class="row" role="row">
+              {#each week as date, column (column)}
+                {#if date}
+                  <span role="gridcell" aria-selected={date === value}>
+                    <button
+                      type="button"
+                      class="day"
+                      class:selected={date === value}
+                      class:today={date === min}
+                      data-date={date}
+                      disabled={!inRange(date)}
+                      tabindex={date === focused ? 0 : -1}
+                      aria-label="{date} {weekdayLabel(date)}"
+                      onclick={() => choose(date)}
+                      onkeydown={key}
+                      ><span class="figure">{Number(date.slice(8))}</span
+                      ></button
+                    >
+                  </span>
+                {:else}
+                  <span role="gridcell"></span>
+                {/if}
+              {/each}
+            </div>
+          {/each}
+        </div>
+        <p class="foot">可預約至 {shortDate(max)}・方向鍵移動、Esc 關閉</p>
       </div>
-      <p class="foot">可預約至 {shortDate(max)}・方向鍵移動、Esc 關閉</p>
-    </div>
-  {/if}
+    {/if}
+  </div>
 </div>
 
 <style>
   .date-picker {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: stretch;
     gap: 8px;
+  }
+  .other-wrap {
+    position: relative;
+    display: flex;
   }
   .other {
     display: flex;
@@ -248,11 +261,16 @@
     left: 0;
     z-index: calc(var(--z-header) + 1);
     width: 320px;
+    max-width: calc(100vw - 32px);
     padding: 14px;
     background: var(--paper);
     border: var(--border) solid var(--board);
     box-shadow: var(--shadow-raise);
     animation: drop var(--duration-base) var(--ease-out);
+  }
+  .calendar.end {
+    left: auto;
+    right: 0;
   }
   .head {
     display: flex;

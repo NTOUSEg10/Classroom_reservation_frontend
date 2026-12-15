@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string">
   import { tick } from "svelte";
+  import Bone from "./Bone.svelte";
   // Custom dropdown (button + listbox) so the menu matches the design on every
   // platform instead of the native macOS/iOS picker.
   type Option = { value: T; label: string; hint?: string };
@@ -9,6 +10,7 @@
     value = $bindable(),
     placeholder = "請選擇",
     disabled = false,
+    loading = false,
     hint,
     error,
     onchange,
@@ -18,6 +20,8 @@
     value?: T;
     placeholder?: string;
     disabled?: boolean;
+    /** Options still loading: keep label and hint, draw the control as a bone. */
+    loading?: boolean;
     hint?: string;
     error?: string;
     onchange?: (value: T) => void;
@@ -129,64 +133,68 @@
 
 <div class="select" class:open class:invalid={!!error} bind:this={root}>
   <span class="field-label" id={labelId}>{label}</span>
-  <div class="control">
-    <button
-      bind:this={button}
-      id={buttonId}
-      type="button"
-      class="trigger"
-      class:placeholder={!selected}
-      {disabled}
-      aria-haspopup="listbox"
-      aria-expanded={open}
-      aria-controls={listId}
-      aria-labelledby="{labelId} {buttonId}"
-      onclick={() => (open ? hide() : show())}
-      onkeydown={buttonKey}
-    >
-      <span class="value">{selected?.label ?? placeholder}</span>
-      <svg class="caret" viewBox="0 0 12 8" aria-hidden="true"
-        ><path d="M1 1.5 6 6.5 11 1.5" /></svg
+  {#if loading}
+    <Bone h={44} />
+  {:else}
+    <div class="control">
+      <button
+        bind:this={button}
+        id={buttonId}
+        type="button"
+        class="trigger"
+        class:placeholder={!selected}
+        {disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-labelledby="{labelId} {buttonId}"
+        onclick={() => (open ? hide() : show())}
+        onkeydown={buttonKey}
       >
-    </button>
+        <span class="value">{selected?.label ?? placeholder}</span>
+        <svg class="caret" viewBox="0 0 12 8" aria-hidden="true"
+          ><path d="M1 1.5 6 6.5 11 1.5" /></svg
+        >
+      </button>
 
-    {#if open}
-      <ul
-        bind:this={list}
-        id={listId}
-        role="listbox"
-        tabindex="-1"
-        aria-labelledby={labelId}
-        aria-activedescendant={optionId(active)}
-        onkeydown={listKey}
-        onblur={(event) => {
-          if (!root?.contains(event.relatedTarget as Node)) hide(false);
-        }}
-      >
-        {#each options as option, index (option.value)}
-          <!-- Keyboard handled on the listbox via aria-activedescendant. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <li
-            id={optionId(index)}
-            role="option"
-            aria-selected={index === selectedIndex}
-            class:active={index === active}
-            onpointermove={() => (active = index)}
-            onclick={() => choose(index)}
-          >
-            <span class="mark" aria-hidden="true"
-              >{index === selectedIndex ? "✓" : ""}</span
+      {#if open}
+        <ul
+          bind:this={list}
+          id={listId}
+          role="listbox"
+          tabindex="-1"
+          aria-labelledby={labelId}
+          aria-activedescendant={optionId(active)}
+          onkeydown={listKey}
+          onblur={(event) => {
+            if (!root?.contains(event.relatedTarget as Node)) hide(false);
+          }}
+        >
+          {#each options as option, index (option.value)}
+            <!-- Keyboard handled on the listbox via aria-activedescendant. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <li
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === selectedIndex}
+              class:active={index === active}
+              onpointermove={() => (active = index)}
+              onclick={() => choose(index)}
             >
-            <span class="text">
-              <span>{option.label}</span>
-              {#if option.hint}<span class="option-hint">{option.hint}</span
-                >{/if}
-            </span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </div>
+              <span class="mark" aria-hidden="true"
+                >{index === selectedIndex ? "✓" : ""}</span
+              >
+              <span class="text">
+                <span>{option.label}</span>
+                {#if option.hint}<span class="option-hint">{option.hint}</span
+                  >{/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
 
   {#if error}<span class="error" role="alert">{error}</span>{:else if hint}<span
       class="hint">{hint}</span

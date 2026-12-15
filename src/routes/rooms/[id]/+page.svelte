@@ -20,7 +20,7 @@
   import Light from "$lib/ui/Light.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import SlotPicker from "$lib/ui/SlotPicker.svelte";
   import { lampForStatus } from "$lib/ui/lamps";
   import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
@@ -245,10 +245,7 @@
 
 <div class="page">
   {#if loading}
-    <div class="grid">
-      <Skeleton variant="plate" label="正在載入教室資訊" />
-      <Skeleton lines={6} label="正在載入時段" />
-    </div>
+    <LoadingShape kind="detail" label="正在載入教室資訊" />
   {:else if error}
     <EmptyState icon="location" tone="error" title="無法載入教室" body={error}>
       {#snippet actions()}<Button variant="primary" onclick={load}

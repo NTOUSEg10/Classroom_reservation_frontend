@@ -13,7 +13,7 @@
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
+  import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import { lampForRoom } from "$lib/ui/lamps";
   import { minutesInDay, shortDate } from "$lib/ui/dates";
@@ -313,11 +313,7 @@
     </header>
 
     {#if loading}
-      <div class="list">
-        <Skeleton variant="plate" label="正在查詢教室" />
-        <Skeleton variant="plate" label="正在查詢教室" />
-        <Skeleton variant="plate" label="正在查詢教室" />
-      </div>
+      <LoadingShape kind="plate" count={3} label="正在查詢教室" />
     {:else if !shown.length}
       <EmptyState
         icon="search"

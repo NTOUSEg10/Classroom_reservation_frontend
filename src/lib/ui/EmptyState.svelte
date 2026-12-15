@@ -12,7 +12,8 @@
     | "shield"
     | "list"
     | "key"
-    | "clock";
+    | "clock"
+    | "check";
   let {
     icon = "location",
     title,

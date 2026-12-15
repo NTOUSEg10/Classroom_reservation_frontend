@@ -1,0 +1,358 @@
+<script lang="ts">
+  import Bone from "./Bone.svelte";
+  // Loading placeholders shaped like the real content of each page, so the
+  // layout does not jump when data arrives. Controls (tabs, filters) stay real.
+  type Kind =
+    "lines" | "plate" | "detail" | "record" | "notice" | "account" | "table";
+  let {
+    kind,
+    count = 3,
+    columns = 6,
+    headers,
+    actions = 2,
+    label = "載入中",
+  }: {
+    kind: Kind;
+    /** Repeats for list shapes (plate, record, notice, table rows, lines). */
+    count?: number;
+    /** Table columns; the last one is drawn as action buttons. */
+    columns?: number;
+    /** Known column titles; drawn as real text, and set the column count. */
+    headers?: string[];
+    /** Buttons drawn in the last column. */
+    actions?: number;
+    label?: string;
+  } = $props();
+  const items = $derived(Array.from({ length: count }, (_, index) => index));
+  const total = $derived(headers?.length ?? columns);
+  const cols = $derived(Array.from({ length: total }, (_, index) => index));
+  const buttons = $derived(
+    Array.from({ length: actions }, (_, index) => index),
+  );
+  const lineWidths = ["92%", "78%", "85%", "60%"];
+</script>
+
+<div
+  class="shape"
+  data-kind={kind}
+  role="status"
+  aria-label={label}
+  aria-busy="true"
+>
+  {#if kind === "lines"}
+    {#each items as index (index)}
+      <Bone w={lineWidths[index % lineWidths.length]} h={14} />
+    {/each}
+  {:else if kind === "plate"}
+    {#each items as index (index)}
+      <div class="plate">
+        <div class="board">
+          <Bone dark w={40} h={10} />
+          <Bone dark w={118} h={34} />
+          <Bone dark w={90} h={12} />
+        </div>
+        <div class="plate-body">
+          <div class="row between">
+            <Bone w={150} h={20} />
+            <Bone w={96} h={16} />
+          </div>
+          <div class="row">
+            <Bone w={76} h={26} />
+            <Bone w={56} h={22} />
+            <Bone w={56} h={22} />
+            <Bone w={56} h={22} />
+          </div>
+          <Bone h={18} />
+          <div class="row end">
+            <Bone w={96} h={36} />
+            <Bone w={120} h={36} />
+          </div>
+        </div>
+      </div>
+    {/each}
+  {:else if kind === "detail"}
+    <div class="detail">
+      <div class="col">
+        <div class="board tall">
+          <Bone dark w={50} h={12} />
+          <Bone dark w={190} h={52} />
+          <Bone dark w={110} h={14} />
+        </div>
+        <Bone w={110} h={14} />
+        <Bone w={90} h={36} />
+        <Bone w={130} h={14} />
+        <div class="row">
+          <Bone w={64} h={28} />
+          <Bone w={64} h={28} />
+          <Bone w={64} h={28} />
+        </div>
+        <Bone h={200} />
+      </div>
+      <div class="card">
+        <div class="row between">
+          <Bone w={110} h={26} />
+          <Bone w={260} h={44} />
+        </div>
+        <div class="row">
+          {#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
+            <Bone w={i === 7 ? 108 : 64} h={70} />
+          {/each}
+        </div>
+        <Bone w={200} h={22} />
+        <Bone h={62} />
+        <div class="row">
+          {#each Array.from({ length: 6 }, (_, i) => i) as i (i)}
+            <Bone w={64} h={36} />
+          {/each}
+        </div>
+      </div>
+    </div>
+  {:else if kind === "record"}
+    {#each items as index (index)}
+      <div class="rec">
+        <div class="board date">
+          <Bone dark w={28} h={12} />
+          <Bone dark w={58} h={28} />
+        </div>
+        <div class="rec-body">
+          <div class="row">
+            <Bone w={140} h={20} />
+            <Bone w={110} h={22} />
+          </div>
+          <Bone w={240} h={16} />
+        </div>
+        <div class="rec-state">
+          <Bone w={72} h={16} />
+          <Bone w={84} h={36} />
+        </div>
+      </div>
+    {/each}
+  {:else if kind === "notice"}
+    {#each items as index (index)}
+      <div class="notice">
+        <Bone w={12} h={12} round />
+        <div class="col tight">
+          <Bone w={160} h={18} />
+          <Bone w="70%" h={16} />
+          <Bone w={120} h={12} />
+        </div>
+        <Bone w={84} h={36} />
+      </div>
+    {/each}
+  {:else if kind === "account"}
+    <div class="account">
+      <div class="card">
+        <Bone w={130} h={14} />
+        <Bone w={120} h={30} />
+        {#each [0, 1, 2, 3, 4] as row (row)}
+          <div class="pair">
+            <Bone w={90} h={14} />
+            <Bone w={row === 0 ? 120 : 200} h={row === 0 ? 22 : 18} />
+          </div>
+        {/each}
+      </div>
+      <div class="card">
+        <Bone w={150} h={14} />
+        <Bone w={90} h={18} />
+        <div class="row between">
+          <Bone w={170} h={14} />
+          <Bone w={56} h={28} />
+        </div>
+        <Bone h={10} />
+        <div class="pair">
+          <Bone w={60} h={14} />
+          <Bone w={60} h={18} />
+        </div>
+        <div class="pair">
+          <Bone w={60} h={14} />
+          <Bone w={60} h={18} />
+        </div>
+      </div>
+    </div>
+  {:else if kind === "table"}
+    <div class="table" style:--cols={total}>
+      <div class="tr head">
+        {#each cols as col (col)}
+          {#if headers}<span class="th">{headers[col]}</span>
+          {:else}<Bone dark w={col === 0 ? 56 : 40} h={12} />{/if}
+        {/each}
+      </div>
+      {#each items as index (index)}
+        <div class="tr">
+          {#each cols as col (col)}
+            {#if col === total - 1}
+              <div class="row">
+                {#each buttons as button (button)}<Bone w={72} h={36} />{/each}
+              </div>
+            {:else}
+              <div class="col tight">
+                <Bone w={col === 0 ? 64 : "80%"} h={18} />
+                {#if col < 3}<Bone w={col === 0 ? 70 : 60} h={12} />{/if}
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .shape {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .shape[data-kind="lines"] {
+    gap: 10px;
+  }
+  .shape[data-kind="plate"] {
+    gap: 16px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .between {
+    justify-content: space-between;
+  }
+  .end {
+    justify-content: flex-end;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .col.tight {
+    gap: 8px;
+  }
+  .board {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--board);
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 22px 24px;
+    background: var(--paper);
+    border: var(--border) solid var(--line-strong);
+  }
+  /* DoorPlate */
+  .plate {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    background: var(--paper);
+    border: var(--border) solid var(--line-strong);
+  }
+  .plate .board {
+    flex: 0 0 176px;
+    min-height: 168px;
+    padding: 16px 20px;
+  }
+  .plate-body {
+    flex: 1 1 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 22px;
+  }
+  /* Room detail */
+  .detail {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+  }
+  /* The info column sits on the sand page, so its bones need more contrast. */
+  .detail > .col {
+    --bone-base: var(--line);
+    --bone-shine: var(--sand-deep);
+  }
+  .board.tall {
+    padding: 20px 22px;
+  }
+  /* My reservations */
+  .rec {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) auto;
+    min-height: 88px;
+    background: var(--paper);
+    border: var(--border) solid var(--line-strong);
+  }
+  .board.date {
+    align-items: center;
+    justify-content: center;
+    padding: 14px 8px;
+  }
+  .rec-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px 20px;
+  }
+  .rec-state {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+  }
+  /* Notifications */
+  .notice {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 14px;
+    padding: 16px 20px;
+    background: var(--paper);
+    border: 1px solid var(--line-strong);
+    border-left: 6px solid var(--line-strong);
+  }
+  /* Account */
+  .account {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 32px;
+    align-items: start;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+  /* Admin tables */
+  .table {
+    background: var(--paper);
+    border: var(--border) solid var(--line-strong);
+  }
+  .tr {
+    display: grid;
+    grid-template-columns: repeat(calc(var(--cols) - 1), minmax(0, 1fr)) 200px;
+    align-items: start;
+    gap: 14px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .th {
+    color: var(--paper);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+  .tr.head {
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--board);
+    border-top: 0;
+  }
+</style>

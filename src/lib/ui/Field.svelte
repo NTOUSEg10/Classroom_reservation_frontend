@@ -69,6 +69,8 @@
     border-bottom-style: dashed;
   }
   .figure-input :global(input) {
+    height: var(--control-height);
+    line-height: 1;
     font-family: var(--font-figure);
     font-size: 26px;
     font-weight: 700;
