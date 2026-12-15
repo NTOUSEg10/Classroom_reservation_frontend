@@ -17,6 +17,7 @@
   let {
     busy = [],
     pending = [],
+    past = [],
     pick = $bindable(emptyPick),
     disabled = false,
     onchange,
@@ -25,6 +26,8 @@
     busy?: number[];
     /** Cell indexes with someone else's pending request. */
     pending?: number[];
+    /** Cell indexes that have already started today. */
+    past?: number[];
     pick?: PickState;
     disabled?: boolean;
     onchange?: (pick: PickState) => void;
@@ -42,8 +45,11 @@
 
   const busySet = $derived(new Set(busy));
   const pendingSet = $derived(new Set(pending));
+  const pastSet = $derived(new Set(past));
   const chosen = $derived(new Set(selectionCells(pick.selection)));
-  const check = $derived(checkSelection(pick.selection, busy, pending));
+  const check = $derived(
+    checkSelection(pick.selection, [...busy, ...past], pending),
+  );
   const length = $derived(
     pick.selection ? pick.selection.end - pick.selection.start : 0,
   );
@@ -54,6 +60,7 @@
   }
   function cellLabel(index: number) {
     const range = `${cellTime(index)}–${cellTime(index + 1)}`;
+    if (pastSet.has(index)) return `${range} 已過`;
     if (busySet.has(index)) return `${range} 已占用`;
     if (pendingSet.has(index)) return `${range} 有人申請中`;
     return `${range} 可借`;
@@ -74,20 +81,24 @@
   </p>
 
   <div class="grid" role="group" aria-label="選擇借用時段">
+    <!-- Hour labels fill the first row (two cells each); cells flow into the second. -->
+    {#each cells.filter((index) => index % 2 === 0) as index (index)}
+      <span class="hour figure" aria-hidden="true"
+        >{cellTime(index).slice(0, 2)}</span
+      >
+    {/each}
     {#each cells as index (index)}
-      {#if index % 2 === 0}
-        <span class="hour figure" aria-hidden="true"
-          >{cellTime(index).slice(0, 2)}</span
-        >
-      {/if}
       <button
         type="button"
         class="cell"
+        class:hour-start={index % 2 === 0}
         class:busy={busySet.has(index)}
+        class:past={pastSet.has(index)}
         class:pending={pendingSet.has(index)}
         class:chosen={chosen.has(index)}
-        class:edge={pick.selection?.start === index}
-        disabled={disabled || busySet.has(index)}
+        class:first={pick.selection?.start === index}
+        class:last={pick.selection?.end === index + 1}
+        disabled={disabled || busySet.has(index) || pastSet.has(index)}
         aria-pressed={chosen.has(index)}
         aria-label={cellLabel(index)}
         onclick={() => update(pickCell(pick, index))}
@@ -118,7 +129,7 @@
 
   {#if check.conflict}
     <p class="message danger" role="alert">
-      所選時段包含已占用時段，請重新選擇。
+      所選時段包含已占用或已過的時段，請重新選擇。
     </p>
   {:else if check.tooLong}
     <p class="message danger" role="alert">單次借用最長 8 小時。</p>
@@ -140,7 +151,10 @@
     flex-direction: column;
     gap: 14px;
   }
+  /* Fixed height: switching between ①/②/已選 must not move the grid. */
   .hint {
+    height: 32px;
+    line-height: 32px;
     margin: 0;
     font-size: 16px;
     font-weight: 700;
@@ -150,29 +164,32 @@
   }
   .hint .figure {
     font-size: 22px;
+    line-height: 1;
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(14, auto 1fr 1fr);
-    align-items: end;
-    gap: 0;
+    grid-template-columns: repeat(28, minmax(0, 1fr));
+    row-gap: 4px;
   }
   .hour {
-    align-self: start;
-    font-size: 13px;
-    color: var(--text-muted);
-    padding: 0 3px 0 6px;
+    grid-column: span 2;
+    padding-left: 4px;
     border-left: 1px solid var(--line-strong);
-    line-height: 1;
+    font-size: 13px;
+    line-height: 1.2;
+    color: var(--text-muted);
   }
   .cell {
     height: 44px;
     min-width: 0;
     border: 1px solid var(--line);
-    margin: 0 -1px 0 0;
+    border-left-width: 0;
     background: var(--paper);
     cursor: pointer;
     transition: background var(--duration-fast) var(--ease-out);
+  }
+  .cell.hour-start {
+    border-left: 1px solid var(--line-strong);
   }
   .cell:disabled {
     opacity: 1; /* legacy app.css dims every disabled button */
@@ -197,13 +214,30 @@
     );
     cursor: not-allowed;
   }
+  .cell.past {
+    background: var(--sand-deep);
+    border-color: var(--sand-deep);
+    cursor: not-allowed;
+  }
   .cell.chosen,
   .swatch.chosen {
     background: var(--gold);
     border-color: var(--gold-line);
   }
-  .cell.edge {
+  /* One continuous gold bar: half-hour seams vanish, hour seams stay faint. */
+  .cell.chosen {
+    border-color: var(--gold-line);
+    border-left-color: var(--gold);
+    border-right-color: var(--gold);
+  }
+  .cell.chosen.hour-start {
+    border-left-color: var(--gold-line);
+  }
+  .cell.chosen.first {
     box-shadow: inset 4px 0 0 var(--board);
+  }
+  .cell.chosen.last {
+    border-right-color: var(--gold-line);
   }
   .cell:focus-visible {
     outline: 3px solid var(--board);

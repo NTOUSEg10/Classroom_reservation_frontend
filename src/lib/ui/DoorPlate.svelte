@@ -85,7 +85,8 @@
     color: var(--board-muted);
   }
   .code {
-    font-size: 42px;
+    font-size: 38px;
+    white-space: nowrap;
   }
   .where {
     font-size: 13px;

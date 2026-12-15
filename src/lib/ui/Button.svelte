@@ -47,6 +47,7 @@
     border-radius: var(--radius);
     font: inherit;
     font-weight: 700;
+    line-height: 1.2;
     text-decoration: none;
     cursor: pointer;
     transition:
@@ -56,7 +57,7 @@
   .md {
     padding: 10px 18px;
     font-size: 15px;
-    min-height: 44px;
+    min-height: var(--control-height);
   }
   .sm {
     padding: 6px 12px;
@@ -88,8 +89,12 @@
   }
   .ghost {
     background: transparent;
-    border-color: var(--board-line);
-    color: var(--paper);
+    border-color: var(--line-strong);
+    color: var(--text);
+  }
+  .ghost:hover:not(:disabled) {
+    border-color: var(--board);
+    background: var(--paper);
   }
   .btn:active:not(:disabled) {
     transform: translateY(2px);

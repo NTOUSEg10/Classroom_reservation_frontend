@@ -60,6 +60,8 @@
 
   /* Layout */
   --page-max: 1360px;
+  /* Shared height for inputs, selects, segmented controls and chips. */
+  --control-height: 44px;
   --page-pad-x: 40px;
   --page-pad-top: 40px;
   --title-min-height: 88px;

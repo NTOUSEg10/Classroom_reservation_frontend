@@ -47,7 +47,7 @@
     border-radius: 0;
     background: var(--sand);
     padding: 8px 10px;
-    min-height: 44px;
+    min-height: var(--control-height);
     transition:
       border-color var(--duration-fast) var(--ease-out),
       background var(--duration-fast) var(--ease-out);

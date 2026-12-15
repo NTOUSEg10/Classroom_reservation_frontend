@@ -20,7 +20,8 @@
   class:on={pressed}
   aria-pressed={pressed}
   onclick={toggle}
-  ><span aria-hidden="true">{pressed ? "✓" : "+"}</span>{label}</button
+  ><span class="mark" aria-hidden="true">{pressed ? "✓" : "+"}</span
+  >{label}</button
 >
 
 <style>
@@ -28,7 +29,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
+    min-height: var(--control-height);
     padding: 4px 14px;
     border: var(--border) solid var(--line-strong);
     border-radius: var(--radius);
@@ -41,6 +42,12 @@
     transition:
       background var(--duration-fast) var(--ease-out),
       border-color var(--duration-fast) var(--ease-out);
+  }
+  /* Fixed slot so swapping + and ✓ never changes the chip width. */
+  .mark {
+    display: inline-block;
+    width: 1em;
+    text-align: center;
   }
   .on {
     border-color: var(--gold-line);

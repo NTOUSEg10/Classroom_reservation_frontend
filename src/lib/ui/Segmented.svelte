@@ -35,7 +35,7 @@
     background: var(--paper);
   }
   button {
-    min-height: 40px;
+    min-height: calc(var(--control-height) - 2 * var(--border));
     border: 0;
     padding: 8px 16px;
     background: transparent;

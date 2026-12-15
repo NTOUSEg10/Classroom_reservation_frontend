@@ -212,7 +212,7 @@
     justify-content: space-between;
     gap: 12px;
     width: 100%;
-    min-height: 44px;
+    min-height: var(--control-height);
     padding: 8px 10px;
     border: 0;
     border-bottom: 3px solid var(--board);
