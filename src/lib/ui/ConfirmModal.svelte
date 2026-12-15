@@ -1,0 +1,176 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Button from "./Button.svelte";
+  import Eyebrow from "./Eyebrow.svelte";
+  // Native <dialog> confirmation: summary of the target, optional extra fields
+  // (e.g. a rejection reason) and a single confirm action.
+  let {
+    open = $bindable(false),
+    eyebrow,
+    title,
+    summary,
+    children,
+    confirmLabel,
+    confirmVariant = "primary",
+    confirmDisabled = false,
+    busy = false,
+    cancelLabel = "取消",
+    onconfirm,
+    onclose,
+  }: {
+    open?: boolean;
+    eyebrow?: string;
+    title: string;
+    summary?: Snippet;
+    children?: Snippet;
+    confirmLabel: string;
+    confirmVariant?: "primary" | "board" | "danger";
+    confirmDisabled?: boolean;
+    busy?: boolean;
+    cancelLabel?: string;
+    onconfirm: () => void;
+    onclose?: () => void;
+  } = $props();
+
+  let dialog: HTMLDialogElement | undefined = $state();
+  const titleId = `modal-${Math.random().toString(36).slice(2, 9)}`;
+
+  $effect(() => {
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  });
+
+  function handleClose() {
+    open = false;
+    onclose?.();
+  }
+  function cancel() {
+    if (!busy) dialog?.close();
+  }
+  function backdrop(event: MouseEvent) {
+    if (event.target === dialog) cancel();
+  }
+  function escape(event: Event) {
+    if (busy) event.preventDefault();
+  }
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog
+  bind:this={dialog}
+  aria-labelledby={titleId}
+  onclose={handleClose}
+  oncancel={escape}
+  onclick={backdrop}
+>
+  <div class="sheet">
+    <header>
+      <div>
+        {#if eyebrow}<Eyebrow tag="p" text={eyebrow} class="on-board" />{/if}
+        <h2 id={titleId}>{title}</h2>
+      </div>
+      <button
+        type="button"
+        class="close"
+        aria-label="關閉"
+        disabled={busy}
+        onclick={cancel}>×</button
+      >
+    </header>
+    <div class="content">
+      {#if summary}<div class="summary">{@render summary()}</div>{/if}
+      {@render children?.()}
+    </div>
+    <footer>
+      <Button variant="ghost" disabled={busy} onclick={cancel}
+        >{cancelLabel}</Button
+      >
+      <Button
+        variant={confirmVariant}
+        disabled={confirmDisabled || busy}
+        onclick={onconfirm}>{busy ? "處理中…" : confirmLabel}</Button
+      >
+    </footer>
+  </div>
+</dialog>
+
+<style>
+  dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 64px);
+    padding: 0;
+    border: var(--border) solid var(--board);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--text);
+    box-shadow: var(--shadow-modal);
+    overflow: auto;
+  }
+  dialog::backdrop {
+    background: rgba(15, 24, 48, 0.55);
+  }
+  dialog[open] {
+    animation: drop var(--duration-slow) var(--ease-out);
+  }
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px;
+    background: var(--board);
+    color: var(--paper);
+    border-bottom: 4px solid var(--gold);
+  }
+  header :global(.on-board) {
+    margin: 0 0 4px;
+    color: var(--gold);
+  }
+  h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 900;
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
+  .close {
+    border: 0;
+    background: transparent;
+    color: var(--board-muted);
+    font-size: 26px;
+    line-height: 1;
+    min-width: 36px;
+    min-height: 36px;
+    cursor: pointer;
+  }
+  .close:hover:not(:disabled) {
+    color: var(--paper);
+  }
+  .close:focus-visible {
+    outline: 3px solid var(--gold);
+  }
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+  }
+  .summary {
+    padding: 14px 16px;
+    background: var(--sand);
+    border-left: 4px solid var(--board);
+  }
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 0 20px 20px;
+  }
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+  }
+</style>

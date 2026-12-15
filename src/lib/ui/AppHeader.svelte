@@ -1,0 +1,223 @@
+<script lang="ts">
+  import Icon from "$lib/components/Icon.svelte";
+  let {
+    path,
+    signedIn,
+    isAdmin = false,
+    unread = 0,
+    userName = "",
+    userRole = "",
+    onlogout,
+  }: {
+    path: string;
+    signedIn: boolean;
+    isAdmin?: boolean;
+    unread?: number;
+    userName?: string;
+    userRole?: string;
+    onlogout?: () => void;
+  } = $props();
+
+  const items = $derived(
+    [
+      {
+        href: "/",
+        label: "查詢教室",
+        on: path === "/" || path.startsWith("/rooms"),
+        show: true,
+      },
+      {
+        href: "/reservations",
+        label: "我的借用",
+        on: path.startsWith("/reservations"),
+        show: signedIn,
+      },
+      {
+        href: "/notifications",
+        label: "通知",
+        on: path.startsWith("/notifications"),
+        show: signedIn,
+        count: unread,
+      },
+      {
+        href: "/admin",
+        label: "管理後台",
+        on: path.startsWith("/admin"),
+        show: signedIn && isAdmin,
+      },
+    ].filter((item) => item.show),
+  );
+  const accountOn = $derived(path.startsWith("/account"));
+</script>
+
+<header class="app-header">
+  <a class="logo" href="/">
+    <span class="mark" aria-hidden="true"><Icon name="arrow" size={20} /></span>
+    <span class="brand-text">
+      <strong>海大教室借用</strong>
+      <span class="sub">NTOU ROOMS</span>
+    </span>
+  </a>
+  <nav aria-label="主選單">
+    {#each items as item (item.href)}
+      <a
+        class="nav-item"
+        class:on={item.on}
+        href={item.href}
+        aria-current={item.on ? "page" : undefined}
+        >{item.label}{#if item.count}<span
+            class="count figure"
+            aria-label="{item.count} 則未讀">{item.count}</span
+          >{/if}</a
+      >
+    {/each}
+  </nav>
+  <div class="side">
+    {#if signedIn}
+      <a
+        class="account"
+        class:on={accountOn}
+        href="/account"
+        aria-current={accountOn ? "page" : undefined}
+        title="帳號與基本資料"
+      >
+        <Icon name="user" size={18} />
+        <span class="who"
+          ><span class="label">帳號</span><span class="name"
+            >{userName || "Google 帳號"}{userRole ? `・${userRole}` : ""}</span
+          ></span
+        >
+      </a>
+      <button class="logout" type="button" onclick={onlogout}>登出</button>
+    {:else}
+      <a class="login" href="/login">登入</a>
+    {/if}
+  </div>
+</header>
+
+<style>
+  .app-header {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-header);
+    min-height: var(--header-height);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0 40px;
+    padding: 0 var(--page-pad-x);
+    background: var(--board);
+    color: var(--paper);
+    font-family: var(--font-body);
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .mark {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    background: var(--gold);
+    color: var(--on-gold);
+  }
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.1;
+  }
+  .brand-text strong {
+    font-size: 17px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+  }
+  .sub {
+    font-family: var(--font-figure);
+    font-size: 12px;
+    letter-spacing: 0.2em;
+    color: var(--board-muted);
+  }
+  nav {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .nav-item,
+  .account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    border-top: 3px solid transparent;
+    border-bottom: 3px solid transparent;
+    color: var(--board-muted);
+    transition: color var(--duration-fast) var(--ease-out);
+  }
+  .nav-item:hover,
+  .account:hover {
+    color: var(--paper);
+  }
+  .nav-item.on,
+  .account.on {
+    color: var(--paper);
+    font-weight: 700;
+    border-bottom-color: var(--gold);
+  }
+  .count {
+    background: var(--gold);
+    color: var(--on-gold);
+    font-size: 13px;
+    padding: 2px 6px;
+  }
+  .side {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .account {
+    color: var(--paper);
+    padding: 0 14px;
+  }
+  .who {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+  .label {
+    font-weight: 700;
+  }
+  .name {
+    font-size: 12px;
+    color: var(--board-muted);
+  }
+  .logout,
+  .login {
+    align-self: center;
+    background: transparent;
+    color: var(--paper);
+    border: 1px solid var(--board-line);
+    border-radius: var(--radius);
+    padding: 8px 14px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .login {
+    background: var(--gold);
+    color: var(--on-gold);
+    border-color: var(--gold);
+    font-weight: 700;
+  }
+  a:focus-visible,
+  button:focus-visible {
+    outline: 3px solid var(--gold);
+    outline-offset: -3px;
+  }
+</style>

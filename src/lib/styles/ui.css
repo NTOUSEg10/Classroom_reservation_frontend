@@ -1,0 +1,70 @@
+/* Shared helpers for the redesign. Values come from tokens.css. */
+/* Default (subpixel-style) smoothing: the legacy antialiased setting thins Noto Sans TC on macOS. */
+:root {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  font-family: var(--font-body);
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--sand);
+}
+::selection {
+  background: var(--gold-pale);
+  color: var(--board);
+}
+*:focus-visible {
+  outline-color: var(--gold-line);
+}
+.eyebrow {
+  font-family: var(--font-figure);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: var(--eyebrow-tracking);
+  line-height: 1.2;
+  color: var(--gold-text);
+}
+/* CJK inside an eyebrow: Noto at a tighter tracking (see Eyebrow.svelte). */
+.eyebrow .zh {
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.93em;
+  letter-spacing: 0.08em;
+}
+/* Field captions are mostly Chinese, so they use the body face. */
+.field-label {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.figure {
+  font-family: var(--font-figure);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* Number + Chinese unit on one baseline: <span class="figure-unit"><b class="figure">90</b><span>天</span></span> */
+.figure-unit {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1;
+}
+.figure-unit > :not(.figure) {
+  font-family: var(--font-body);
+  font-size: clamp(13px, 0.45em, 18px);
+  font-weight: 700;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

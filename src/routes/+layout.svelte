@@ -1,5 +1,14 @@
 <script lang="ts">
+  import "@fontsource/noto-sans-tc/400.css";
+  import "@fontsource/noto-sans-tc/500.css";
+  import "@fontsource/noto-sans-tc/700.css";
+  import "@fontsource/noto-sans-tc/900.css";
+  import "@fontsource/barlow-condensed/500.css";
+  import "@fontsource/barlow-condensed/600.css";
+  import "@fontsource/barlow-condensed/700.css";
+  import "$lib/styles/tokens.css";
   import "../app.css";
+  import "$lib/styles/ui.css";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import {
@@ -14,11 +23,20 @@
     message,
     reconnect,
   } from "$lib/api";
-  import Icon from "$lib/components/Icon.svelte";
+  import AppHeader from "$lib/ui/AppHeader.svelte";
   import { motion } from "$lib/motion";
   let { children } = $props();
   let logoutError = $state("");
   const unread = $derived($notices.filter((item) => !item.read_at).length);
+  const roleLabel = $derived(
+    $profile
+      ? $profile.role === "admin"
+        ? "管理員"
+        : "借用人"
+      : $identity?.onboarding_required
+        ? "待完成資料"
+        : "待確認身分",
+  );
   onMount(() => {
     void initialize();
   });
@@ -39,88 +57,116 @@
   /></svelte:head
 >
 <a class="skip-link" href="#main">跳至主要內容</a>
-<div class="app-shell">
-  <aside class="sidebar">
-    <a class="brand" href="/"
-      ><div class="brand-mark"><Icon name="building" size={25} /></div>
-      <span
-        ><strong>海大教室借用平台</strong><small>國立臺灣海洋大學</small></span
-      ></a
-    >
-    <nav aria-label="主要導覽">
-      <a
-        class:active={page.url.pathname === "/" ||
-          page.url.pathname.startsWith("/rooms")}
-        href="/"><Icon name="search" />查詢教室</a
-      >
-      <a
-        class:active={page.url.pathname === "/reservations"}
-        href="/reservations"><Icon name="calendar" />我的借用</a
-      >
-      <a
-        class:active={page.url.pathname === "/notifications"}
-        href="/notifications"
-        ><Icon name="bell" />通知中心{#if unread}<span
-            class="nav-count"
-            aria-label="{unread} 則未讀">{unread}</span
-          >{/if}</a
-      >
-      {#if $profile?.role === "admin"}<a
-          class:active={page.url.pathname === "/admin"}
-          href="/admin"><Icon name="shield" />管理台</a
-        >{/if}
-    </nav>
-    <div class="sidebar-bottom">
-      <p>借用前，請確認教室設備<br />與系所開放規範。</p>
-      <a href="/account" class="sidebar-account"
-        ><Icon name="user" />{$profile ? $profile.name : "登入與身分驗證"}<Icon
-          name="arrow"
-          size={16}
-        /></a
-      >
-    </div>
-  </aside>
-  <div class="workspace">
-    <header class="topbar">
-      <span class="campus-label">教室借用服務</span>
-      <div class="header-actions">
-        {#if $session}<span class="account-name"
-            >{$profile?.name || "Google 帳號"}<small
-              >{$profile
-                ? $profile.role === "admin"
-                  ? "管理員"
-                  : "借用人"
-                : $identity?.onboarding_required
-                  ? "待完成資料"
-                  : "待確認身分"}</small
-            ></span
-          ><button class="icon-button" onclick={logout} aria-label="登出"
-            ><Icon name="logout" /></button
-          >{:else}<a class="button secondary compact" href="/login"
-            ><Icon name="user" size={17} />登入 / 註冊</a
-          >{/if}
-      </div>
-    </header>
-    <main id="main" use:motion={{ kind: "page", key: page.url.pathname }}>
-      {#if $config?.demo_data}<div class="demo-banner">
-          此環境使用示範教室資料；位置尚未經校方確認。
-        </div>{/if}
-      {#if $connectionError}<div class="alert error" role="alert">
-          {$connectionError}<button class="text-button" onclick={reconnect}
-            >重新連線</button
-          >
-        </div>{/if}
-      {#if logoutError}<div class="alert error" role="alert">
-          {logoutError}
-        </div>{/if}
-      {#key page.url.pathname === "/auth/callback" ? "callback" : `${$session?.user.id ?? "guest"}:${$profile?.role === "admin" ? "admin" : "borrower"}`}
-        {@render children()}
-      {/key}
-    </main>
-    <footer>
-      <span>海大教室借用平台</span><span
-        >發展者：林品希、陳佳昀、林良承、李曜年、侯屏嘉、洪于宸</span
-      >
-    </footer>
+<AppHeader
+  path={page.url.pathname}
+  signedIn={!!$session}
+  isAdmin={$profile?.role === "admin"}
+  {unread}
+  userName={$profile?.name || "Google 帳號"}
+  userRole={roleLabel}
+  onlogout={logout}
+/>
+{#if $config?.demo_data || $connectionError || logoutError}
+  <div class="notices">
+    {#if $config?.demo_data}<p class="notice demo">
+        <span class="tag">DEMO</span
+        >此環境使用示範教室資料；位置尚未經校方確認。
+      </p>{/if}
+    {#if $connectionError}<p class="notice error" role="alert">
+        {$connectionError}<button type="button" onclick={reconnect}
+          >重新連線</button
+        >
+      </p>{/if}
+    {#if logoutError}<p class="notice error" role="alert">{logoutError}</p>{/if}
   </div>
-</div>
+{/if}
+<main id="main" use:motion={{ kind: "page", key: page.url.pathname }}>
+  {#key page.url.pathname === "/auth/callback" ? "callback" : `${$session?.user.id ?? "guest"}:${$profile?.role === "admin" ? "admin" : "borrower"}`}
+    {@render children()}
+  {/key}
+</main>
+<footer class="site-footer">
+  <span class="footer-brand"
+    >海大教室借用平台<span class="figure">NTOU ROOMS</span></span
+  >
+  <span>發展者：林品希、陳佳昀、林良承、李曜年、侯屏嘉、洪于宸</span>
+</footer>
+
+<style>
+  .skip-link {
+    background: var(--gold);
+    color: var(--on-gold);
+    font-weight: 700;
+    z-index: calc(var(--z-header) + 1);
+  }
+  .notices {
+    display: flex;
+    flex-direction: column;
+  }
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    padding: 8px var(--page-pad-x);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .demo {
+    background: var(--gold-pale);
+    color: var(--gold-deep);
+    border-bottom: 1px solid var(--gold-line);
+  }
+  .tag {
+    font-family: var(--font-figure);
+    letter-spacing: 0.2em;
+    padding: 0 8px;
+    background: var(--gold);
+    color: var(--on-gold);
+  }
+  .error {
+    background: var(--lamp-busy-halo);
+    color: var(--lamp-busy-text);
+    border-bottom: 1px solid var(--lamp-busy);
+  }
+  .error button {
+    margin-left: auto;
+    border: 1px solid currentColor;
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: inherit;
+    padding: 4px 12px;
+    font: inherit;
+    cursor: pointer;
+  }
+  main {
+    width: 100%;
+    max-width: var(--page-max);
+    min-height: calc(100vh - var(--header-height) - 72px);
+    margin: 0 auto;
+    padding: var(--page-pad-top) var(--page-pad-x) 72px;
+  }
+  .site-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    padding: 20px var(--page-pad-x);
+    border-top: 4px solid var(--gold);
+    background: var(--board);
+    color: var(--board-muted);
+    font-size: 13px;
+  }
+  .footer-brand {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--paper);
+    font-weight: 700;
+  }
+  .footer-brand .figure {
+    font-size: 13px;
+    letter-spacing: 0.2em;
+    color: var(--gold);
+  }
+</style>
