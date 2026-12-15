@@ -77,7 +77,7 @@
     </div>
   </div>
   {#if error}
-    <p class="alert" role="alert">
+    <p class="flash" role="alert">
       {error}<button type="button" onclick={() => load(room.id, days)}
         >重新載入</button
       >
@@ -161,7 +161,7 @@
     color: var(--text-muted);
     cursor: not-allowed;
   }
-  .alert {
+  .flash {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -172,7 +172,7 @@
     border-left: 4px solid var(--lamp-busy);
     font-weight: 700;
   }
-  .alert button {
+  .flash button {
     margin-left: auto;
     border: 1px solid currentColor;
     background: var(--paper);

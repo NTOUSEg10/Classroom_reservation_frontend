@@ -97,6 +97,8 @@
 
 <style>
   dialog {
+    /* Tailwind preflight zeroes margins; native modal centring needs auto. */
+    margin: auto;
     width: min(560px, calc(100vw - 32px));
     max-height: calc(100vh - 64px);
     padding: 0;
@@ -161,7 +163,11 @@
     background: var(--sand);
     border-left: 4px solid var(--board);
   }
+  /* Scoped resets: legacy app.css styles every <footer> as the site footer. */
   footer {
+    border-top: 0;
+    font-size: inherit;
+    color: inherit;
     display: flex;
     justify-content: flex-end;
     gap: 12px;

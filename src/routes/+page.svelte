@@ -289,7 +289,7 @@
 </form>
 
 {#if error}
-  <p class="alert" role="alert">
+  <p class="flash" role="alert">
     {error}<button type="button" onclick={() => load()}>重新查詢</button>
   </p>
 {/if}
@@ -473,7 +473,7 @@
     text-underline-offset: 4px;
     cursor: pointer;
   }
-  .alert {
+  .flash {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -484,7 +484,7 @@
     border-left: 4px solid var(--lamp-busy);
     font-weight: 700;
   }
-  .alert button {
+  .flash button {
     margin-left: auto;
     border: 1px solid currentColor;
     border-radius: var(--radius);
