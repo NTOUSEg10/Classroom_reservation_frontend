@@ -1,7 +1,6 @@
 /*
  * Design tokens: 深海大藍＋金沙 (see DESIGN.md).
- * New components use only these variables. The legacy --color-* variables in
- * app.css remain until each page is rewritten, then they are removed.
+ * Every component styles itself with these variables only.
  */
 :root {
   /* Board (header, plates, dark panels) */

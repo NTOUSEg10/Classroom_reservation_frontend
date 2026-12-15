@@ -39,6 +39,8 @@
   .field :global(input),
   .field :global(select),
   .field :global(textarea) {
+    width: 100%;
+    min-width: 0;
     font: inherit;
     font-size: 16px;
     color: var(--text);

@@ -80,30 +80,29 @@
     {/if}
   </p>
 
-  <div class="grid" role="group" aria-label="選擇借用時段">
-    <!-- Hour labels fill the first row (two cells each); cells flow into the second. -->
-    {#each cells.filter((index) => index % 2 === 0) as index (index)}
-      <span class="hour figure" aria-hidden="true"
-        >{cellTime(index).slice(0, 2)}</span
-      >
-    {/each}
-    {#each cells as index (index)}
-      <button
-        type="button"
-        class="cell"
-        class:hour-start={index % 2 === 0}
-        class:busy={busySet.has(index)}
-        class:past={pastSet.has(index)}
-        class:pending={pendingSet.has(index)}
-        class:chosen={chosen.has(index)}
-        class:first={pick.selection?.start === index}
-        class:last={pick.selection?.end === index + 1}
-        disabled={disabled || busySet.has(index) || pastSet.has(index)}
-        aria-pressed={chosen.has(index)}
-        aria-label={cellLabel(index)}
-        onclick={() => update(pickCell(pick, index))}
-      ></button>
-    {/each}
+  <div class="timeline">
+    <div class="cells" role="group" aria-label="選擇借用時段">
+      {#each cells as index (index)}
+        <button
+          type="button"
+          class="cell"
+          class:hour-end={index % 2 === 1}
+          class:busy={busySet.has(index)}
+          class:past={pastSet.has(index)}
+          class:pending={pendingSet.has(index)}
+          class:chosen={chosen.has(index)}
+          disabled={disabled || busySet.has(index) || pastSet.has(index)}
+          aria-pressed={chosen.has(index)}
+          aria-label={cellLabel(index)}
+          onclick={() => update(pickCell(pick, index))}
+        ></button>
+      {/each}
+    </div>
+    <div class="hours" aria-hidden="true">
+      {#each cells.filter((index) => index % 2 === 0) as index (index)}
+        <span class="figure">{cellTime(index).slice(0, 2)}</span>
+      {/each}
+    </div>
   </div>
 
   <div class="quick" role="group" aria-label="快速長度">
@@ -139,9 +138,9 @@
 
   <ul class="legend" aria-label="圖例">
     <li><span class="swatch free"></span>可借</li>
-    <li><span class="swatch chosen"></span>已選</li>
-    <li><span class="swatch pending"></span>有人申請中</li>
-    <li><span class="swatch busy"></span>已占用</li>
+    <li><span class="swatch busy"></span>已核准占用</li>
+    <li><span class="swatch pending"></span>有人申請審核中</li>
+    <li><span class="swatch chosen"></span>你選的時段</li>
   </ul>
 </div>
 
@@ -166,87 +165,85 @@
     font-size: 22px;
     line-height: 1;
   }
-  .grid {
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cells {
     display: grid;
     grid-template-columns: repeat(28, minmax(0, 1fr));
-    row-gap: 4px;
+    height: 72px;
+    border: var(--border) solid var(--board);
+    background: var(--paper);
   }
-  .hour {
-    grid-column: span 2;
-    padding-left: 4px;
-    border-left: 1px solid var(--line-strong);
-    font-size: 13px;
-    line-height: 1.2;
+  .hours {
+    display: grid;
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+    font-size: 14px;
+    font-weight: 500;
     color: var(--text-muted);
   }
+  /* Half-hour seams faint, hour seams stronger. */
   .cell {
-    height: 44px;
     min-width: 0;
-    border: 1px solid var(--line);
-    border-left-width: 0;
+    padding: 0;
+    border: 0;
+    border-right: 1px solid var(--sand-deep);
+    border-radius: 0;
     background: var(--paper);
     cursor: pointer;
     transition: background var(--duration-fast) var(--ease-out);
   }
-  .cell.hour-start {
-    border-left: 1px solid var(--line-strong);
+  .cell.hour-end {
+    border-right-color: var(--line-strong);
   }
-  .cell:disabled {
-    opacity: 1; /* legacy app.css dims every disabled button */
+  .cell:last-child {
+    border-right: 0;
   }
   .cell:hover:not(:disabled) {
-    background: var(--gold-pale);
+    outline: 2px solid var(--gold-line);
+    outline-offset: -2px;
+  }
+  .cell.chosen,
+  .swatch.chosen {
+    --hatch-base: var(--gold);
+    background: var(--gold);
+  }
+  .cell.chosen {
+    box-shadow:
+      inset 0 3px 0 var(--gold-line),
+      inset 0 -3px 0 var(--gold-line);
   }
   .cell.pending,
   .swatch.pending {
     background: repeating-linear-gradient(
-      -45deg,
-      var(--lamp-wait) 0 2px,
-      var(--lamp-wait-halo) 2px 7px
+      135deg,
+      var(--lamp-wait) 0 4px,
+      var(--hatch-base, var(--paper)) 4px 9px
     );
   }
   .cell.busy,
   .swatch.busy {
     background: repeating-linear-gradient(
-      -45deg,
-      var(--lamp-busy) 0 2px,
-      var(--lamp-busy-halo) 2px 7px
+      135deg,
+      var(--lamp-busy) 0 4px,
+      var(--paper) 4px 9px
     );
+  }
+  .cell.busy,
+  .cell.past,
+  .disabled .cell {
     cursor: not-allowed;
   }
   .cell.past {
     background: var(--sand-deep);
-    border-color: var(--sand-deep);
-    cursor: not-allowed;
-  }
-  .cell.chosen,
-  .swatch.chosen {
-    background: var(--gold);
-    border-color: var(--gold-line);
-  }
-  /* One continuous gold bar: half-hour seams vanish, hour seams stay faint. */
-  .cell.chosen {
-    border-color: var(--gold-line);
-    border-left-color: var(--gold);
-    border-right-color: var(--gold);
-  }
-  .cell.chosen.hour-start {
-    border-left-color: var(--gold-line);
-  }
-  .cell.chosen.first {
-    box-shadow: inset 4px 0 0 var(--board);
-  }
-  .cell.chosen.last {
-    border-right-color: var(--gold-line);
   }
   .cell:focus-visible {
-    outline: 3px solid var(--board);
-    outline-offset: 1px;
     position: relative;
     z-index: 1;
-  }
-  .disabled .cell {
-    cursor: not-allowed;
+    outline: 3px solid var(--board);
+    outline-offset: 0;
   }
   .quick {
     display: flex;
@@ -275,7 +272,6 @@
   }
   .quick button:disabled {
     border-color: var(--line-strong);
-    opacity: 1; /* legacy app.css dims every disabled button */
     border-style: dashed;
     color: var(--text-muted);
     cursor: not-allowed;
@@ -325,6 +321,15 @@
     width: 18px;
     height: 14px;
     border: 1px solid var(--line-strong);
+  }
+  .swatch.busy {
+    border-color: var(--lamp-busy);
+  }
+  .swatch.pending {
+    border-color: var(--lamp-wait);
+  }
+  .swatch.chosen {
+    border-color: var(--gold-line);
   }
   .swatch.free {
     background: var(--paper);

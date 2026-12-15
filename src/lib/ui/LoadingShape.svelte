@@ -99,7 +99,10 @@
           {/each}
         </div>
         <Bone w={200} h={22} />
-        <Bone h={62} />
+        <div class="col tight">
+          <Bone h={72} />
+          <Bone h={16} />
+        </div>
         <div class="row">
           {#each Array.from({ length: 6 }, (_, i) => i) as i (i)}
             <Bone w={64} h={36} />

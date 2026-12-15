@@ -94,10 +94,17 @@
 
 <style>
   .skip-link {
+    position: fixed;
+    top: -60px;
+    left: 20px;
+    padding: 10px 18px;
     background: var(--gold);
     color: var(--on-gold);
     font-weight: 700;
     z-index: calc(var(--z-header) + 1);
+  }
+  .skip-link:focus {
+    top: 12px;
   }
   .notices {
     display: flex;
