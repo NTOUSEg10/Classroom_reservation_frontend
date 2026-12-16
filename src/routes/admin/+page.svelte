@@ -36,7 +36,7 @@
   import Select from "$lib/ui/Select.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
-  import Toast from "$lib/ui/Toast.svelte";
+  import { showToast } from "$lib/ui/toast";
   import { lampForStatus, lampText } from "$lib/ui/lamps";
   import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
   import {
@@ -114,8 +114,8 @@
   ];
   let loading = $state(true);
   let busy = $state("");
-  let error = $state("");
-  let success = $state("");
+  let error = $state(""); // loading failed: shown where the tab content goes
+  let formError = $state(""); // the open tab's form: shown by its button
   let records = $state<Reservation[]>([]);
   let users = $state<Profile[]>([]);
   let violations = $state<Violation[]>([]);
@@ -168,7 +168,6 @@
   let confirm = $state<Confirm | null>(null);
   let confirmOpen = $state(false);
   let modalError = $state("");
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   // Page size for every admin table, remembered on this browser (API max 100).
   const PAGE_SIZES = [10, 20, 50, 100];
   const SIZE_KEY = "admin-page-size";
@@ -233,18 +232,11 @@
   onDestroy(() => {
     active = false;
     generation++;
-    clearTimeout(toastTimer);
   });
   $effect(() => {
     if ($profile?.role === "admin") void load();
     else loading = !$ready;
   });
-
-  function toast(text: string) {
-    success = text;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (success = ""), 5000);
-  }
 
   // quiet: refresh after an action without swapping the table for bones.
   async function load(quiet = false) {
@@ -316,7 +308,7 @@
     recordOffset = 0;
     userOffset = 0;
     violationOffset = 0;
-    success = "";
+    formError = "";
     void load();
   }
   function ask(next: Confirm) {
@@ -327,7 +319,7 @@
   }
   function done(text: string) {
     confirmOpen = false;
-    toast(text);
+    showToast(text);
   }
 
   async function updateStatus(record: Reservation, action: Action) {
@@ -378,9 +370,9 @@
     }
   }
   function reviewViolation() {
-    error = "";
+    formError = "";
     if (!violationUser) {
-      error = "請選擇違規借用人。";
+      formError = "請選擇違規借用人。";
       return;
     }
     ask({ kind: "violation" });
@@ -429,13 +421,13 @@
     }
   }
   function reviewMap() {
-    error = "";
+    formError = "";
     if (!file) return;
     if (
       !["image/png", "image/webp"].includes(file.type) ||
       file.size > 2 * 1024 * 1024
     ) {
-      error = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
+      formError = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
       return;
     }
     if (mapRoomInfo?.map_url) ask({ kind: "map" });
@@ -445,7 +437,7 @@
     if (!file) return;
     busy = "map";
     modalError = "";
-    error = "";
+    formError = "";
     try {
       const form = new FormData();
       form.append("file", file);
@@ -456,7 +448,7 @@
       done("教室圖資已上傳至受保護的儲存空間。");
     } catch (cause) {
       if (confirmOpen) modalError = message(cause);
-      else error = message(cause);
+      else showToast(message(cause), "error");
     } finally {
       busy = "";
     }
@@ -552,8 +544,6 @@
 </PageTitle>
 
 <div class="page">
-  {#if error}<p class="flash" role="alert">{error}</p>{/if}
-
   {#if !$profile && !loading}
     <EmptyState
       icon="shield"
@@ -609,6 +599,8 @@
           headers={recordColumns}
           label="正在載入借用紀錄"
         />
+      {:else if error}
+        {@render loadError()}
       {:else if records.length}
         <div class="table-wrap">
           <table>
@@ -724,6 +716,8 @@
         actions={1}
         label="正在載入使用者"
       />
+    {:else if tab === "users" && error}
+      {@render loadError()}
     {:else if tab === "users"}
       <div class="table-wrap">
         <table>
@@ -867,6 +861,7 @@
               required
               placeholder="例如：未依時歸還鑰匙"></textarea>
           </Field>
+          {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
           <div>
             <Button
               variant="danger"
@@ -885,6 +880,8 @@
           actions={1}
           label="正在載入違規紀錄"
         />
+      {:else if error}
+        {@render loadError()}
       {:else if violations.length}
         <div class="table-wrap">
           <table>
@@ -962,6 +959,8 @@
           body="新增的違規及結案情況會保存在這裡。"
         />
       {/if}
+    {:else if tab === "maps" && error}
+      {@render loadError()}
     {:else if tab === "maps"}
       <section class="card narrow" aria-labelledby="map-title">
         <span class="eyebrow">MAP・教室圖資</span>
@@ -1007,6 +1006,7 @@
           {#if mapRoomInfo?.map_url}<p class="note warn">
               此教室已設定圖資；上傳後會取代目前圖檔。
             </p>{/if}
+          {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
           <div>
             <Button
               variant="board"
@@ -1064,6 +1064,19 @@
     <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
     <p class="sum">新檔案：{file?.name}</p>
   {/if}
+{/snippet}
+
+{#snippet loadError()}
+  <EmptyState
+    icon="shield"
+    tone="error"
+    title="目前無法載入管理資料"
+    body={error}
+  >
+    {#snippet actions()}<Button variant="primary" onclick={() => load()}
+        >重新載入</Button
+      >{/snippet}
+  </EmptyState>
 {/snippet}
 
 <ConfirmModal
@@ -1146,10 +1159,6 @@
   {/if}
   {#if modalError}<p class="flash" role="alert">{modalError}</p>{/if}
 </ConfirmModal>
-
-{#if success}
-  <Toast message={success} tone="ok" ondismiss={() => (success = "")} />
-{/if}
 
 <style>
   .page {

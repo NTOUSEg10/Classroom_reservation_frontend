@@ -13,7 +13,7 @@
   } = $props();
 </script>
 
-<div class="toast" role={tone === "busy" ? "alert" : "status"}>
+<div class="toast {tone}" role={tone === "busy" ? "alert" : "status"}>
   <Light {tone} />
   <p>{message}</p>
   {#if ondismiss}
@@ -40,6 +40,10 @@
        unbroken stripe from top to bottom. */
     border-left: 6px solid var(--gold);
     animation: rise var(--duration-slow) var(--ease-out);
+  }
+  /* Errors: red edge; they stay until closed. */
+  .toast.busy {
+    border-left-color: var(--lamp-busy);
   }
   p {
     flex: 1;

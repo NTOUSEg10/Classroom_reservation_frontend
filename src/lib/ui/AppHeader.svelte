@@ -11,6 +11,8 @@
     demo = false,
     userLoading = false,
     onlogout,
+    offline = "",
+    onreconnect,
   }: {
     path: string;
     signedIn: boolean;
@@ -22,6 +24,9 @@
     /** Signed in, profile not back yet: the name line is a placeholder. */
     userLoading?: boolean;
     onlogout?: () => void;
+    /** Connection lost: the message, shown on the red tag's tooltip. */
+    offline?: string;
+    onreconnect?: () => void;
   } = $props();
 
   const items = $derived(
@@ -93,6 +98,19 @@
     {/each}
   </nav>
   <div class="side">
+    {#if offline}
+      <button
+        type="button"
+        class="offline"
+        aria-describedby="offline-note"
+        onclick={onreconnect}
+        ><span class="long">連線中斷</span><span class="short">斷線</span><span
+          class="demo-note offline-note"
+          id="offline-note"
+          role="tooltip">{offline}・點擊重新連線</span
+        ></button
+      >
+    {/if}
     {#if demo}
       <!-- Sits before the account controls: arriving late (config is
            fetched) it takes the menu's spare room, so nothing moves. -->
@@ -182,11 +200,33 @@
       opacity var(--duration-fast) var(--ease-out),
       visibility var(--duration-fast);
   }
+  .offline {
+    position: relative;
+    align-self: center;
+    padding: 1px 6px;
+    border: 0;
+    border-radius: 0;
+    background: var(--lamp-busy);
+    color: var(--paper);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.5;
+    cursor: pointer;
+  }
+  .offline-note {
+    background: var(--paper);
+    color: var(--lamp-busy);
+    border-color: var(--lamp-busy);
+  }
+  .offline:hover .demo-note,
+  .offline:focus-visible .demo-note,
   .demo:hover .demo-note,
   .demo:focus-visible .demo-note {
     opacity: 1;
     visibility: visible;
   }
+  .offline:focus-visible,
   .demo:focus-visible {
     outline: 3px solid var(--paper);
     outline-offset: 2px;
@@ -366,6 +406,17 @@
     .demo-note {
       white-space: normal;
       width: min(280px, calc(100vw - 24px));
+    }
+  }
+  .offline .short {
+    display: none;
+  }
+  @media (max-width: 720px) {
+    .offline .long {
+      display: none;
+    }
+    .offline .short {
+      display: inline;
     }
   }
 </style>

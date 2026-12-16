@@ -27,9 +27,26 @@
   } from "$lib/api";
   import AppHeader from "$lib/ui/AppHeader.svelte";
   import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
+  import Toast from "$lib/ui/Toast.svelte";
+  import { dismissToast, showToast, toastMessage } from "$lib/ui/toast";
+  import { afterNavigate } from "$app/navigation";
   import { motion } from "$lib/motion";
   let { children } = $props();
-  let logoutError = $state("");
+  // Connection loss: the header keeps a red tag; the toast says it once.
+  let toldOffline = false;
+  $effect(() => {
+    const lost = $connectionError;
+    if (lost && !toldOffline) showToast(lost, "error");
+    toldOffline = !!lost;
+  });
+  // An error toast belongs to the page it came from.
+  afterNavigate(({ from, to }) => {
+    if (
+      $toastMessage?.tone === "error" &&
+      from?.url?.pathname !== to?.url?.pathname
+    )
+      dismissToast();
+  });
   const unread = $derived($notices.filter((item) => !item.read_at).length);
   const roleLabel = $derived(
     $profile
@@ -67,7 +84,7 @@
     try {
       await enablePush();
     } catch (cause) {
-      logoutError = message(cause);
+      showToast(message(cause), "error");
     } finally {
       enablingPush = false;
       askPush = false;
@@ -80,12 +97,11 @@
   let confirmLogout = $state(false);
   let loggingOut = $state(false);
   async function logout() {
-    logoutError = "";
     loggingOut = true;
     try {
       await signOut();
     } catch (cause) {
-      logoutError = `已在此裝置登出，但遠端清理未完成：${message(cause)}`;
+      showToast(`已在此裝置登出，但遠端清理未完成：${message(cause)}`, "error");
     } finally {
       loggingOut = false;
       confirmLogout = false;
@@ -112,6 +128,8 @@
     demo={!!$config?.demo_data}
     userLoading={!!$session && !$identity && !$connectionError}
     onlogout={() => (confirmLogout = true)}
+    offline={$connectionError ?? ""}
+    onreconnect={reconnect}
   />
   <ConfirmModal
     bind:open={confirmLogout}
@@ -140,18 +158,6 @@
       這台裝置之前開過推播。開啟後，借用審核結果關掉網頁也收得到；之後可在帳號頁調整。
     </p>
   </ConfirmModal>
-  {#if $connectionError || logoutError}
-    <div class="notices">
-      {#if $connectionError}<p class="notice error" role="alert">
-          {$connectionError}<button type="button" onclick={reconnect}
-            >重新連線</button
-          >
-        </p>{/if}
-      {#if logoutError}<p class="notice error" role="alert">
-          {logoutError}
-        </p>{/if}
-    </div>
-  {/if}
   <main id="main" use:motion={{ kind: "page", key: page.url.pathname }}>
     {#key page.url.pathname === "/auth/callback" ? "callback" : `${$session?.user.id ?? "guest"}:${$profile?.role === "admin" ? "admin" : "borrower"}`}
       {@render children()}
@@ -163,6 +169,11 @@
     >
     <span>發展者：林品希、陳佳昀、林良承、李曜年、侯屏嘉、洪于宸</span>
   </footer>
+  {#if $toastMessage}{#key $toastMessage.id}<Toast
+        message={$toastMessage.text}
+        tone={$toastMessage.tone === "error" ? "busy" : "ok"}
+        ondismiss={() => dismissToast()}
+      />{/key}{/if}
 </div>
 
 <style>
@@ -182,34 +193,6 @@
   }
   .skip-link:focus {
     top: 12px;
-  }
-  .notices {
-    display: flex;
-    flex-direction: column;
-  }
-  .notice {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0;
-    padding: 8px var(--page-pad-x);
-    font-size: 14px;
-    font-weight: 700;
-  }
-  .error {
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-bottom: 1px solid var(--lamp-busy);
-  }
-  .error button {
-    margin-left: auto;
-    border: 1px solid currentColor;
-    border-radius: var(--radius);
-    background: var(--paper);
-    color: inherit;
-    padding: 4px 12px;
-    font: inherit;
-    cursor: pointer;
   }
   .shell {
     display: flex;

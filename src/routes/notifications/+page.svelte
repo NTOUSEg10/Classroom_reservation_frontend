@@ -27,14 +27,12 @@
   import { motion } from "$lib/motion";
   import Segmented from "$lib/ui/Segmented.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import Toast from "$lib/ui/Toast.svelte";
+  import { showToast } from "$lib/ui/toast";
 
   let loading = $state(true);
   let busy = $state("");
   let error = $state("");
-  let success = $state("");
   let filter = $state<"all" | "unread">("all");
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const unread = $derived($notices.filter((notice) => !notice.read_at));
   const filtered = $derived(filter === "unread" ? unread : $notices);
@@ -75,13 +73,7 @@
     if ($profile?.id) void load();
     else loading = false;
   });
-  $effect(() => () => clearTimeout(toastTimer));
 
-  function toast(text: string) {
-    success = text;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (success = ""), 4000);
-  }
   async function load() {
     loading = true;
     error = "";
@@ -103,7 +95,7 @@
       });
       await refreshNotifications();
     } catch (cause) {
-      error = message(cause);
+      showToast(message(cause), "error");
     } finally {
       busy = "";
     }
@@ -111,7 +103,6 @@
   // No bulk endpoint: marks each unread notice with the existing PATCH.
   async function readAll() {
     busy = "all";
-    error = "";
     try {
       for (const notice of unread)
         await api(`/notifications/${notice.id}/read`, {
@@ -119,9 +110,9 @@
           body: json({}),
         });
       await refreshNotifications();
-      toast("已全部標為已讀。");
+      showToast("已全部標為已讀。");
     } catch (cause) {
-      error = message(cause);
+      showToast(message(cause), "error");
       await refreshNotifications().catch(() => {});
     } finally {
       busy = "";
@@ -129,12 +120,11 @@
   }
   async function push() {
     busy = "push";
-    error = "";
     try {
       await enablePush();
-      toast("背景推播已啟用，你可以在此裝置接收借用狀態通知。");
+      showToast("背景推播已啟用，你可以在此裝置接收借用狀態通知。");
     } catch (cause) {
-      error = message(cause);
+      showToast(message(cause), "error");
     } finally {
       status = await pushStatus().catch(() => status);
       busy = "";
@@ -155,8 +145,6 @@
 </PageTitle>
 
 <div class="page">
-  {#if error}<p class="flash" role="alert">{error}</p>{/if}
-
   {#if !$profile && !loading}
     <EmptyState
       icon="bell"
@@ -206,6 +194,17 @@
 
     {#if loading}
       <LoadingShape kind="notice" count={3} label="正在載入通知" />
+    {:else if error}
+      <EmptyState
+        icon="bell"
+        tone="error"
+        title="目前無法載入通知"
+        body={error}
+      >
+        {#snippet actions()}<Button variant="primary" onclick={load}
+            >重新載入</Button
+          >{/snippet}
+      </EmptyState>
     {:else if !shown.length}
       <EmptyState
         icon="bell"
@@ -273,24 +272,12 @@
   {/if}
 </div>
 
-{#if success}
-  <Toast message={success} tone="ok" ondismiss={() => (success = "")} />
-{/if}
-
 <style>
   .page {
     display: flex;
     flex-direction: column;
     gap: 20px;
     margin-top: 24px;
-  }
-  .flash {
-    margin: 0;
-    padding: 12px 16px;
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-left: 4px solid var(--lamp-busy);
-    font-weight: 700;
   }
   .push {
     display: flex;

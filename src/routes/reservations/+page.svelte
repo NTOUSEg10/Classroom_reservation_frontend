@@ -22,7 +22,7 @@
   import { motion } from "$lib/motion";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
-  import Toast from "$lib/ui/Toast.svelte";
+  import { showToast } from "$lib/ui/toast";
   import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
   import {
     lampForReservation,
@@ -84,12 +84,10 @@
   let loading = $state(true);
   let busy = $state("");
   let error = $state("");
-  let success = $state("");
   let target = $state<Reservation | null>(null);
   let confirmOpen = $state(false);
   let generation = 0;
   let active = true;
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const tabs: { id: Filter; label: string }[] = [
     { id: "all", label: "全部" },
@@ -104,7 +102,6 @@
   onDestroy(() => {
     active = false;
     generation++;
-    clearTimeout(toastTimer);
   });
   $effect(() => {
     if ($profile?.id) void load();
@@ -180,7 +177,6 @@
     if (!target) return;
     const id = target.id;
     busy = id;
-    error = "";
     try {
       await api(`/reservations/${id}/status`, {
         method: "PATCH",
@@ -188,12 +184,10 @@
       });
       confirmOpen = false;
       await load();
-      success = "借用申請已取消。";
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => (success = ""), 4000);
+      showToast("借用申請已取消。");
     } catch (cause) {
       confirmOpen = false;
-      error = message(cause);
+      showToast(message(cause), "error");
     } finally {
       busy = "";
     }
@@ -219,12 +213,6 @@
 </PageTitle>
 
 <div class="page">
-  {#if error}
-    <p class="flash" role="alert">
-      {error}<button type="button" onclick={load}>重新載入</button>
-    </p>
-  {/if}
-
   {#if !$profile && !loading}
     <EmptyState
       icon="calendar"
@@ -252,6 +240,18 @@
 
     {#if loading}
       <LoadingShape kind="record" count={3} label="正在載入借用紀錄" />
+    {:else if error}
+      <!-- Failed to load: say so where the list goes, not "no records". -->
+      <EmptyState
+        icon="calendar"
+        tone="error"
+        title="目前無法載入借用紀錄"
+        body={error}
+      >
+        {#snippet actions()}<Button variant="primary" onclick={load}
+            >重新載入</Button
+          >{/snippet}
+      </EmptyState>
     {:else if !records.length}
       <div class="list">
         <EmptyState
@@ -407,37 +407,12 @@
   </p>
 </ConfirmModal>
 
-{#if success}
-  <Toast message={success} tone="ok" ondismiss={() => (success = "")} />
-{/if}
-
 <style>
   .page {
     display: flex;
     flex-direction: column;
     gap: 20px;
     margin-top: 24px;
-  }
-  .flash {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0;
-    padding: 12px 16px;
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-left: 4px solid var(--lamp-busy);
-    font-weight: 700;
-  }
-  .flash button {
-    margin-left: auto;
-    border: 1px solid currentColor;
-    border-radius: var(--radius);
-    background: var(--paper);
-    color: inherit;
-    font: inherit;
-    padding: 4px 12px;
-    cursor: pointer;
   }
   .list {
     display: flex;

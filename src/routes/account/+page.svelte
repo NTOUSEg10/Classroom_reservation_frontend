@@ -17,31 +17,24 @@
   import Light from "$lib/ui/Light.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import Toast from "$lib/ui/Toast.svelte";
+  import { showToast } from "$lib/ui/toast";
   import PushSwitch from "$lib/ui/PushSwitch.svelte";
 
   let loading = $state(true);
   let busy = $state(false);
-  let error = $state("");
-  let success = $state("");
+  let error = $state(""); // loading failed: shown in place of the cards
+  let formError = $state(""); // register / verify: shown by the button
   let eligibility = $state<Eligibility | null>(null);
   let name = $state("");
   let phone = $state("");
   let department = $state("");
   let institutionalId = $state("");
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const points = $derived(eligibility?.violation_points ?? 0);
 
   onMount(() => {
     void load();
-    return () => clearTimeout(toastTimer);
   });
-  function toast(text: string) {
-    success = text;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (success = ""), 5000);
-  }
   async function load(): Promise<boolean> {
     loading = true;
     error = "";
@@ -66,8 +59,7 @@
   }
   async function register() {
     busy = true;
-    error = "";
-    success = "";
+    formError = "";
     try {
       await api("/auth/register", {
         method: "POST",
@@ -78,25 +70,24 @@
           institutional_id: institutionalId.trim(),
         }),
       });
-      if (await load()) toast("基本資料已完成，你現在可以提出借用申請。");
+      if (await load()) showToast("基本資料已完成，你現在可以提出借用申請。");
     } catch (cause) {
-      error = message(cause);
+      formError = message(cause);
     } finally {
       busy = false;
     }
   }
   async function verify() {
     busy = true;
-    error = "";
-    success = "";
+    formError = "";
     try {
       await api("/me/verify", {
         method: "POST",
         body: json({ institutional_id: institutionalId.trim() }),
       });
-      if (await load()) toast("校園身分驗證完成，你現在可以提出借用申請。");
+      if (await load()) showToast("校園身分驗證完成，你現在可以提出借用申請。");
     } catch (cause) {
-      error = message(cause);
+      formError = message(cause);
     } finally {
       busy = false;
     }
@@ -108,14 +99,19 @@
 <PageTitle eyebrow="ACCOUNT・帳號" title="帳號與基本資料" />
 
 <div class="page">
-  {#if error}
-    <p class="flash" role="alert">
-      {error}<button type="button" onclick={load}>重新載入</button>
-    </p>
-  {/if}
-
   {#if loading}
     <LoadingShape kind="account" label="正在確認帳號資訊" />
+  {:else if error}
+    <EmptyState
+      icon="user"
+      tone="error"
+      title="目前無法載入帳號資料"
+      body={error}
+    >
+      {#snippet actions()}<Button variant="primary" onclick={load}
+          >重新載入</Button
+        >{/snippet}
+    </EmptyState>
   {:else if $identity?.onboarding_required}
     <div class="grid">
       <section class="card" aria-labelledby="onboarding-title">
@@ -186,6 +182,7 @@
               />
             </Field>
           </div>
+          {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
           <div>
             <Button variant="primary" size="lg" type="submit" disabled={busy}
               >{busy ? "正在儲存…" : "完成資料並啟用借用 →"}</Button
@@ -280,7 +277,10 @@
         <p class="lead">
           開啟後，借用審核結果會推播到這台裝置，關掉網頁也收得到。每台裝置分開設定。
         </p>
-        <PushSwitch ondone={toast} onerror={(text) => (error = text)} />
+        <PushSwitch
+          ondone={(text) => showToast(text)}
+          onerror={(text) => showToast(text, "error")}
+        />
       </section>
       {#if !$profile.verified}
         <section class="card next" aria-labelledby="verify-title">
@@ -302,6 +302,7 @@
                 required
               />
             </Field>
+            {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
             <div>
               <Button variant="primary" type="submit" disabled={busy}
                 >{busy ? "正在驗證…" : "確認校園身分"}</Button
@@ -318,10 +319,6 @@
   {/if}
 </div>
 
-{#if success}
-  <Toast message={success} tone="ok" ondismiss={() => (success = "")} />
-{/if}
-
 <style>
   .page {
     display: flex;
@@ -330,25 +327,12 @@
     margin-top: 24px;
   }
   .flash {
-    display: flex;
-    align-items: center;
-    gap: 12px;
     margin: 0;
     padding: 12px 16px;
     background: var(--lamp-busy-halo);
     color: var(--lamp-busy-text);
     border-left: 4px solid var(--lamp-busy);
     font-weight: 700;
-  }
-  .flash button {
-    margin-left: auto;
-    border: 1px solid currentColor;
-    border-radius: var(--radius);
-    background: var(--paper);
-    color: inherit;
-    font: inherit;
-    padding: 4px 12px;
-    cursor: pointer;
   }
   .grid {
     display: grid;

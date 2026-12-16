@@ -73,7 +73,8 @@
   let veilTimer: ReturnType<typeof setTimeout> | undefined;
   // Bumped when results should hang in again: after a veil, or new rooms.
   let answer = $state(0);
-  let error = $state("");
+  let error = $state(""); // the query failed: shown in the results area
+  let slotError = $state(""); // the window itself is invalid: shown under 時段
   let marked = $state("");
   let queried = $state({ ...initial });
 
@@ -161,11 +162,12 @@
       capacity,
       equipment: [...equipment],
     };
-    error = validateSlot(snapshot.date, snapshot.start, snapshot.end);
-    if (error) {
+    slotError = validateSlot(snapshot.date, snapshot.start, snapshot.end);
+    if (slotError) {
       loading = false;
       return;
     }
+    error = "";
     loading = true;
     clearTimeout(veilTimer);
     if (answered)
@@ -384,6 +386,7 @@
           onclick={useNow}>現在</button
         >
       </div>
+      {#if slotError}<p class="slot-error" role="alert">{slotError}</p>{/if}
     </div>
     <div class="filter by-period">
       <span class="eyebrow"
@@ -460,12 +463,6 @@
   </div>
 </form>
 
-{#if error}
-  <p class="flash" role="alert">
-    {error}<button type="button" onclick={() => load()}>重新查詢</button>
-  </p>
-{/if}
-
 <div class="layout">
   <section class="results" aria-label="教室列表" aria-busy={loading}>
     <header class="results-head">
@@ -488,14 +485,22 @@
       <LoadingShape kind="plate" count={3} label="正在查詢教室" />
     {:else}<div class="body">
         {#if veiled}<div class="veil" aria-hidden="true"></div>{/if}
-        {#if !shown.length}
+        {#if error}
           <EmptyState
             icon="search"
-            tone={error ? "error" : "plain"}
-            title={error ? "目前無法取得教室資訊" : "沒有符合條件的教室"}
-            body={error
-              ? "請重新查詢，或稍後再試。"
-              : "試著放寬樓層、設備或人數限制，或選擇其他系館。"}
+            tone="error"
+            title="目前無法取得教室資訊"
+            body={error}
+          >
+            {#snippet actions()}<Button variant="primary" onclick={() => load()}
+                >重新查詢</Button
+              >{/snippet}
+          </EmptyState>
+        {:else if !shown.length}
+          <EmptyState
+            icon="search"
+            title="沒有符合條件的教室"
+            body="試著放寬樓層、設備或人數限制，或選擇其他系館。"
           >
             {#snippet actions()}<Button variant="secondary" onclick={reset}
                 >清除條件並重新查詢</Button
@@ -675,27 +680,6 @@
     font-weight: 700;
     text-decoration: underline;
     text-underline-offset: 4px;
-    cursor: pointer;
-  }
-  .flash {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 20px 0 0;
-    padding: 12px 16px;
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-left: 4px solid var(--lamp-busy);
-    font-weight: 700;
-  }
-  .flash button {
-    margin-left: auto;
-    border: 1px solid currentColor;
-    border-radius: var(--radius);
-    background: var(--paper);
-    color: inherit;
-    font: inherit;
-    padding: 4px 12px;
     cursor: pointer;
   }
   .layout {
@@ -937,5 +921,11 @@
     .map-slot {
       min-height: 180px;
     }
+  }
+  .slot-error {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--lamp-busy-text);
   }
 </style>
