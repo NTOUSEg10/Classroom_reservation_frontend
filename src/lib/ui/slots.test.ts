@@ -1,98 +1,126 @@
 import { describe, expect, it } from "vitest";
 import {
-  CELL_COUNT,
-  MAX_CELLS,
-  cellTime,
-  cellsBetween,
-  checkSelection,
-  emptyPick,
+  DAY_END,
+  DAY_START,
+  checkWindow,
+  clockOf,
   lengthLabel,
   minutesOf,
-  pickCell,
-  selectionTimes,
-  setLength,
+  segments,
+  withLength,
+  type Span,
 } from "./slots";
 
-describe("slot grid", () => {
-  it("covers 08:00–22:00 in 30-minute cells", () => {
-    expect(CELL_COUNT).toBe(28);
-    expect(cellTime(0)).toBe("08:00");
-    expect(cellTime(1)).toBe("08:30");
-    expect(cellTime(CELL_COUNT)).toBe("22:00");
-  });
+const m = minutesOf;
+const spans: Span[] = [
+  { from: m("09:10"), to: m("10:00"), kind: "busy" },
+  { from: m("10:45"), to: m("11:15"), kind: "busy" },
+  { from: m("13:20"), to: m("14:30"), kind: "pending" },
+];
 
-  it("starts with nothing selected", () => {
-    expect(emptyPick.selection).toBeNull();
-    expect(checkSelection(null, [], []).valid).toBe(false);
+describe("times in minutes", () => {
+  it("converts between HH:MM and minutes", () => {
+    expect(minutesOf("08:10")).toBe(490);
+    expect(clockOf(490)).toBe("08:10");
+    expect(clockOf(DAY_END)).toBe("22:00");
+    expect(clockOf(702.611)).toBe("11:43");
+    expect(clockOf(719.6)).toBe("12:00");
   });
-
-  it("selects 30 minutes on the first click and extends on the second", () => {
-    const first = pickCell(emptyPick, 12);
-    expect(selectionTimes(first.selection)).toEqual({
-      start: "14:00",
-      end: "14:30",
+  it("labels lengths in hours and minutes", () => {
+    expect(lengthLabel(30)).toBe("30 分鐘");
+    expect(lengthLabel(60)).toBe("1 小時");
+    expect(lengthLabel(100)).toBe("1 小時 40 分鐘");
+  });
+  it("sets a length from the start, clipped to closing time", () => {
+    expect(withLength(m("10:20"), 60)).toEqual({
+      start: m("10:20"),
+      end: m("11:20"),
     });
-    expect(first.awaitingEnd).toBe(true);
-    const second = pickCell(first, 15);
-    expect(selectionTimes(second.selection)).toEqual({
-      start: "14:00",
-      end: "16:00",
-    });
-    expect(second.awaitingEnd).toBe(false);
+    expect(withLength(m("21:20"), 120).end).toBe(DAY_END);
   });
+});
 
-  it("restarts when the second click is before the start", () => {
-    const state = pickCell(pickCell(emptyPick, 12), 4);
-    expect(state.selection).toEqual({ start: 4, end: 5 });
-    expect(state.awaitingEnd).toBe(true);
+describe("checking a window against the day", () => {
+  it("needs a window", () => {
+    expect(checkWindow(null, spans).valid).toBe(false);
   });
-
-  it("restarts after a completed selection", () => {
-    const done = pickCell(pickCell(emptyPick, 2), 5);
-    expect(pickCell(done, 20).selection).toEqual({ start: 20, end: 21 });
+  it("accepts a free window that touches a booking edge", () => {
+    // 11:15 is when the 10:45 booking ends: a window from 11:20 fits.
+    expect(
+      checkWindow({ start: m("11:20"), end: m("12:30") }, spans).valid,
+    ).toBe(true);
+    expect(
+      checkWindow({ start: m("10:00"), end: m("10:40") }, spans).valid,
+    ).toBe(true);
   });
-
-  it("sets a quick length and clamps to 22:00", () => {
-    const start = pickCell(emptyPick, 24);
-    expect(setLength(start, 2).selection).toEqual({ start: 24, end: 26 });
-    expect(setLength(start, 8).selection).toEqual({ start: 24, end: 28 });
-    expect(setLength(emptyPick, 4)).toBe(emptyPick);
+  it("rejects overlap with an approved booking by even ten minutes", () => {
+    const check = checkWindow({ start: m("11:00"), end: m("12:00") }, spans);
+    expect(check.conflict).toBe(true);
+    expect(check.valid).toBe(false);
   });
-
-  it("allows 30 minutes to 8 hours", () => {
-    expect(checkSelection({ start: 0, end: 1 }, [], []).valid).toBe(true);
-    expect(checkSelection({ start: 0, end: MAX_CELLS }, [], []).valid).toBe(
-      true,
+  it("allows but flags overlap with someone's pending request", () => {
+    const check = checkWindow({ start: m("14:00"), end: m("15:00") }, spans);
+    expect(check.pendingOverlap).toBe(true);
+    expect(check.valid).toBe(true);
+  });
+  it("enforces 30 minutes to 8 hours", () => {
+    expect(
+      checkWindow({ start: m("15:00"), end: m("15:20") }, spans).tooShort,
+    ).toBe(true);
+    expect(
+      checkWindow({ start: m("08:00"), end: m("16:10") }, []).tooLong,
+    ).toBe(true);
+  });
+  it("rejects a start that is already over", () => {
+    const check = checkWindow(
+      { start: m("10:00"), end: m("10:40") },
+      [],
+      m("10:12"),
     );
-    const tooLong = checkSelection({ start: 0, end: MAX_CELLS + 1 }, [], []);
-    expect(tooLong.tooLong).toBe(true);
-    expect(tooLong.valid).toBe(false);
+    expect(check.past).toBe(true);
+    expect(check.valid).toBe(false);
   });
+});
 
-  it("rejects overlaps with approved bookings and warns on pending ones", () => {
-    const conflict = checkSelection({ start: 2, end: 4 }, [3], []);
-    expect(conflict.conflict).toBe(true);
-    expect(conflict.valid).toBe(false);
-    const pending = checkSelection({ start: 2, end: 4 }, [], [3]);
-    expect(pending.pendingOverlap).toBe(true);
-    expect(pending.valid).toBe(true);
+describe("segments of the day for drawing and hover", () => {
+  it("partitions 08:00–22:00 at true minutes, approved over pending", () => {
+    const parts = segments(
+      [...spans, { from: m("13:00"), to: m("13:40"), kind: "busy" }],
+      m("08:30"),
+    );
+    expect(parts[0]).toEqual({ from: DAY_START, to: m("08:30"), kind: "past" });
+    expect(parts.at(-1)).toEqual({
+      from: m("14:30"),
+      to: DAY_END,
+      kind: "free",
+    });
+    expect(parts).toContainEqual({
+      from: m("10:45"),
+      to: m("11:15"),
+      kind: "busy",
+    });
+    expect(parts).toContainEqual({
+      from: m("13:00"),
+      to: m("13:40"),
+      kind: "busy",
+    });
+    expect(parts).toContainEqual({
+      from: m("13:40"),
+      to: m("14:30"),
+      kind: "pending",
+    });
+    const covered = parts.reduce((sum, part) => sum + part.to - part.from, 0);
+    expect(covered).toBe(DAY_END - DAY_START);
   });
-
-  it("maps half-open minute intervals to cells", () => {
-    expect(cellsBetween(minutesOf("08:00"), minutesOf("10:00"))).toEqual([
-      0, 1, 2, 3,
+  it("merges neighbours of the same kind", () => {
+    const parts = segments([
+      { from: m("09:00"), to: m("10:00"), kind: "busy" },
+      { from: m("10:00"), to: m("11:00"), kind: "busy" },
     ]);
-    expect(cellsBetween(minutesOf("09:15"), minutesOf("09:45"))).toEqual([
-      2, 3,
-    ]);
-    expect(cellsBetween(minutesOf("07:00"), minutesOf("08:00"))).toEqual([]);
-    expect(cellsBetween(minutesOf("21:30"), minutesOf("23:00"))).toEqual([27]);
-  });
-
-  it("labels lengths in Chinese", () => {
-    expect(lengthLabel(1)).toBe("30 分鐘");
-    expect(lengthLabel(2)).toBe("1 小時");
-    expect(lengthLabel(3)).toBe("1 小時 30 分鐘");
-    expect(lengthLabel(16)).toBe("8 小時");
+    expect(parts).toContainEqual({
+      from: m("09:00"),
+      to: m("11:00"),
+      kind: "busy",
+    });
   });
 });

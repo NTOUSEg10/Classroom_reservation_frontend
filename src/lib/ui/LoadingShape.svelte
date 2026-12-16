@@ -89,26 +89,52 @@
         </div>
         <Bone h={200} />
       </div>
-      <div class="card">
+      <!-- Mirrors the room page's 選擇時段 card: heading and mode, dates,
+           summary, 時段 + 快速長度, 節次, day track, legend, rules. -->
+      <div class="card slot">
         <div class="row between">
-          <Bone w={110} h={26} />
-          <Bone w={260} h={44} />
+          <Bone w={110} h={28} />
+          <Bone w={348} h={44} />
         </div>
-        <div class="row">
+        <div class="row tight-row s16">
           {#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
-            <Bone w={i === 7 ? 108 : 64} h={70} />
+            <Bone w={i === 7 ? 108 : 64} h={71} />
           {/each}
         </div>
-        <Bone w={200} h={22} />
-        <div class="col tight">
+        <div class="pad32 s16"><Bone w={220} h={22} /></div>
+        <div class="row fields s14">
+          <div class="col tight">
+            <Bone w={90} h={18} />
+            <div class="row times">
+              <Bone w={64} h={44} /><Bone w={64} h={44} /><i></i><Bone
+                w={64}
+                h={44}
+              /><Bone w={64} h={44} />
+            </div>
+          </div>
+          <div class="col tight">
+            <Bone w={130} h={18} />
+            <div class="row tight-row">
+              {#each Array.from({ length: 6 }, (_, i) => i) as i (i)}
+                <Bone w={i === 0 ? 62 : 67} h={44} />
+              {/each}
+            </div>
+          </div>
+        </div>
+        <div class="col tight s14">
+          <Bone w={100} h={18} />
+          <div class="row chips">
+            {#each Array.from({ length: 11 }, (_, i) => i) as i (i)}
+              <Bone w={48} h={44} />
+            {/each}
+          </div>
+        </div>
+        <div class="col track s28">
           <Bone h={72} />
-          <Bone h={16} />
+          <Bone h={20} />
         </div>
-        <div class="row">
-          {#each Array.from({ length: 6 }, (_, i) => i) as i (i)}
-            <Bone w={64} h={36} />
-          {/each}
-        </div>
+        <div class="s14"><Bone w={460} h={21} /></div>
+        <div class="s16"><Bone w={420} h={21} /></div>
       </div>
     </div>
   {:else if kind === "record"}
@@ -124,6 +150,7 @@
             <Bone w={110} h={22} />
           </div>
           <Bone w={240} h={16} />
+          <Bone w={180} h={12} />
         </div>
         <div class="rec-state">
           <Bone w={72} h={16} />
@@ -255,6 +282,46 @@
     background: var(--paper);
     border: var(--border) solid var(--line-strong);
   }
+  /* Room detail's slot card: the same steps as SlotPicker, so nothing
+     moves when it arrives. */
+  .card.slot {
+    gap: 0;
+  }
+  .s14 {
+    margin-top: 14px;
+  }
+  .s16 {
+    margin-top: 16px;
+  }
+  .s28 {
+    margin-top: 28px;
+  }
+  .pad32 {
+    display: flex;
+    align-items: center;
+    height: 32px;
+  }
+  .tight-row {
+    gap: 8px;
+  }
+  .row.fields {
+    align-items: flex-start;
+    gap: 16px 32px;
+  }
+  /* hh : mm – hh : mm */
+  .row.times {
+    flex-wrap: nowrap;
+    gap: 13px;
+  }
+  .row.times i {
+    width: 3px;
+  }
+  .row.chips {
+    gap: 6px;
+  }
+  .col.track {
+    gap: 6px;
+  }
   /* DoorPlate */
   .plate {
     display: flex;
@@ -294,7 +361,7 @@
   .rec {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr) auto;
-    min-height: 88px;
+    height: var(--record-height);
     background: var(--paper);
     border: var(--border) solid var(--line-strong);
   }

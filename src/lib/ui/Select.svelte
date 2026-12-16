@@ -1,9 +1,17 @@
 <script lang="ts" generics="T extends string">
   import { tick } from "svelte";
   import Bone from "./Bone.svelte";
+  import { matches } from "./buildings";
+  import { fitMenu } from "./menu";
   // Custom dropdown (button + listbox) so the menu matches the design on every
   // platform instead of the native macOS/iOS picker.
-  type Option = { value: T; label: string; hint?: string };
+  type Option = {
+    value: T;
+    label: string;
+    hint?: string;
+    /** Extra text a search should also match, e.g. a short code. */
+    keywords?: string;
+  };
   let {
     label,
     options,
@@ -11,6 +19,9 @@
     placeholder = "請選擇",
     disabled = false,
     loading = false,
+    suggested = false,
+    searchable = false,
+    searchPlaceholder = "輸入以搜尋",
     hint,
     error,
     onchange,
@@ -22,6 +33,11 @@
     disabled?: boolean;
     /** Options still loading: keep label and hint, draw the control as a bone. */
     loading?: boolean;
+    /** Value filled in for the user, not picked by them: drawn lighter. */
+    suggested?: boolean;
+    /** Show a search box above the options (matches label, hint, keywords). */
+    searchable?: boolean;
+    searchPlaceholder?: string;
     hint?: string;
     error?: string;
     onchange?: (value: T) => void;
@@ -38,34 +54,53 @@
   let root: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
   let list: HTMLUListElement | undefined = $state();
+  let search: HTMLInputElement | undefined = $state();
+  let query = $state("");
 
+  // Options on show: all of them, or those the search matches.
+  const shown = $derived(
+    searchable && query.trim()
+      ? options.filter((option) =>
+          matches(query, option.label, option.hint, option.keywords),
+        )
+      : options,
+  );
   const selectedIndex = $derived(
-    options.findIndex((option) => option.value === value),
+    shown.findIndex((option) => option.value === value),
   );
-  const selected = $derived(
-    selectedIndex >= 0 ? options[selectedIndex] : undefined,
-  );
+  const selected = $derived(options.find((option) => option.value === value));
 
-  async function show(start = selectedIndex) {
+  async function show(start?: number) {
     if (disabled || !options.length) return;
-    active = start >= 0 ? start : 0;
+    query = "";
+    await tick();
+    const at = start ?? selectedIndex;
+    active = at >= 0 ? at : 0;
     open = true;
     await tick();
-    list?.focus();
+    (searchable ? search : list)?.focus();
   }
   function hide(focusButton = true) {
     open = false;
+    query = "";
     if (focusButton) button?.focus();
   }
   function choose(index: number) {
-    const option = options[index];
+    const option = shown[index];
     if (!option) return;
     value = option.value;
     onchange?.(option.value);
     hide();
   }
   function move(index: number) {
-    active = Math.max(0, Math.min(options.length - 1, index));
+    active = Math.max(0, Math.min(shown.length - 1, index));
+  }
+  function searchKey(event: KeyboardEvent) {
+    // Typing goes into the box; only list keys are taken over.
+    if (event.key === "Home" || event.key === "End" || event.key === " ")
+      return;
+    if (event.key.length === 1) return;
+    listKey(event);
   }
 
   function buttonKey(event: KeyboardEvent) {
@@ -73,6 +108,11 @@
       event.preventDefault();
       const fallback = event.key === "ArrowUp" ? options.length - 1 : 0;
       show(selectedIndex >= 0 ? selectedIndex : fallback);
+    } else if (searchable && event.key.length === 1 && event.key !== " ") {
+      // Start typing on the closed control: open and search for it.
+      event.preventDefault();
+      const key = event.key;
+      void show(0).then(() => (query = key));
     }
   }
   function listKey(event: KeyboardEvent) {
@@ -87,7 +127,7 @@
         move(0);
         break;
       case "End":
-        move(options.length - 1);
+        move(shown.length - 1);
         break;
       case "Enter":
       case " ":
@@ -104,13 +144,13 @@
         if (event.key.length !== 1) return;
         const key = event.key.toLowerCase();
         const order = [
-          ...options.slice(active + 1),
-          ...options.slice(0, active + 1),
+          ...shown.slice(active + 1),
+          ...shown.slice(0, active + 1),
         ];
         const match = order.find((option) =>
           option.label.toLowerCase().startsWith(key),
         );
-        if (match) active = options.indexOf(match);
+        if (match) active = shown.indexOf(match);
         break;
       }
     }
@@ -142,7 +182,7 @@
         id={buttonId}
         type="button"
         class="trigger"
-        class:placeholder={!selected}
+        class:placeholder={!selected || suggested}
         {disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -158,40 +198,70 @@
       </button>
 
       {#if open}
-        <ul
-          bind:this={list}
-          id={listId}
-          role="listbox"
-          tabindex="-1"
-          aria-labelledby={labelId}
-          aria-activedescendant={optionId(active)}
-          onkeydown={listKey}
-          onblur={(event) => {
-            if (!root?.contains(event.relatedTarget as Node)) hide(false);
-          }}
-        >
-          {#each options as option, index (option.value)}
-            <!-- Keyboard handled on the listbox via aria-activedescendant. -->
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <li
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === selectedIndex}
-              class:active={index === active}
-              onpointermove={() => (active = index)}
-              onclick={() => choose(index)}
-            >
-              <span class="mark" aria-hidden="true"
-                >{index === selectedIndex ? "✓" : ""}</span
+        <div class="pop" use:fitMenu>
+          {#if searchable}
+            <input
+              bind:this={search}
+              bind:value={query}
+              class="search"
+              type="search"
+              role="combobox"
+              autocomplete="off"
+              placeholder={searchPlaceholder}
+              aria-label="搜尋{label}"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={shown.length
+                ? optionId(active)
+                : undefined}
+              oninput={() => (active = 0)}
+              onkeydown={searchKey}
+              onblur={(event) => {
+                if (!root?.contains(event.relatedTarget as Node)) hide(false);
+              }}
+            />
+          {/if}
+          <ul
+            bind:this={list}
+            id={listId}
+            role="listbox"
+            tabindex="-1"
+            aria-labelledby={labelId}
+            aria-activedescendant={searchable || !shown.length
+              ? undefined
+              : optionId(active)}
+            onkeydown={listKey}
+            onblur={(event) => {
+              if (!root?.contains(event.relatedTarget as Node)) hide(false);
+            }}
+          >
+            {#each shown as option, index (option.value)}
+              <!-- Keyboard handled on the listbox via aria-activedescendant. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <li
+                id={optionId(index)}
+                role="option"
+                aria-selected={option.value === value}
+                class:active={index === active}
+                onpointermove={() => (active = index)}
+                onpointerdown={(event) => event.preventDefault()}
+                onclick={() => choose(index)}
               >
-              <span class="text">
-                <span>{option.label}</span>
-                {#if option.hint}<span class="option-hint">{option.hint}</span
-                  >{/if}
-              </span>
-            </li>
-          {/each}
-        </ul>
+                <span class="mark" aria-hidden="true"
+                  >{option.value === value ? "✓" : ""}</span
+                >
+                <span class="text">
+                  <span class="option-label">{option.label}</span>
+                  {#if option.hint}<span class="option-hint">{option.hint}</span
+                    >{/if}
+                </span>
+              </li>
+            {:else}
+              <li class="none" role="presentation">找不到「{query.trim()}」</li>
+            {/each}
+          </ul>
+        </div>
       {/if}
     </div>
   {/if}
@@ -273,30 +343,67 @@
   .open .caret {
     transform: rotate(180deg);
   }
-  ul {
+  .pop {
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
     right: 0;
     z-index: calc(var(--z-header) + 1);
-    max-height: 280px;
-    overflow-y: auto;
-    margin: 0;
-    padding: 4px 0;
-    list-style: none;
+    min-width: 220px;
     background: var(--paper);
     border: var(--border) solid var(--board);
     box-shadow: var(--shadow-raise);
     animation: drop var(--duration-base) var(--ease-out);
   }
+  .pop:global([data-side="up"]) {
+    top: auto;
+    bottom: calc(100% + 4px);
+    display: flex;
+    flex-direction: column;
+  }
+  .pop:global([data-side="up"]) ul {
+    flex: 1;
+    min-height: 0;
+  }
+  .search {
+    display: block;
+    width: 100%;
+    height: var(--control-height);
+    padding: 8px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: var(--sand);
+    color: var(--text);
+    font: inherit;
+  }
+  .search:focus {
+    outline: none;
+    background: var(--paper);
+    box-shadow: inset 0 -3px 0 var(--gold-line);
+  }
+  ul {
+    max-height: 280px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+  }
+  li.none {
+    padding: 10px 12px;
+    color: var(--text-muted);
+    cursor: default;
+  }
   ul:focus {
     outline: none;
   }
+  /* One line per option, so every row is the same height. */
   li {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
-    padding: 10px 12px 10px 8px;
+    height: var(--control-height);
+    padding: 0 12px 0 8px;
     cursor: pointer;
   }
   li.active {
@@ -314,10 +421,22 @@
   }
   .text {
     display: flex;
-    flex-direction: column;
+    flex: 1;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .option-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .option-hint {
-    font-size: 13px;
+    flex: none;
+    margin-left: auto;
+    font-family: var(--font-figure);
+    letter-spacing: 0.04em;
+    font-size: 14px;
     font-weight: 400;
     color: var(--text-muted);
   }

@@ -65,3 +65,34 @@ export function addDays(date: string, days: number) {
     new Date(new Date(`${date}T12:00:00+08:00`).getTime() + days * 86_400_000),
   );
 }
+
+const OPEN = 8 * 60;
+const CLOSE = 22 * 60;
+const STEP = 5;
+const MIN_LENGTH = 30;
+const DEFAULT_LENGTH = 120;
+const clockOf = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/**
+ * Search window offered before the user picks a time: two hours from the
+ * next 5-minute mark today, clipped to 22:00; once less than 30 minutes are
+ * left today (after 21:30), tomorrow from opening.
+ */
+export function defaultWindow(now = new Date()) {
+  const today = dateInput(now);
+  const minutes =
+    (now.getTime() - new Date(taipeiISO(today, "00:00")).getTime()) / 60_000;
+  const start = Math.max(OPEN, Math.ceil(minutes / STEP) * STEP);
+  if (start > CLOSE - MIN_LENGTH)
+    return {
+      date: addDays(today, 1),
+      start: clockOf(OPEN),
+      end: clockOf(OPEN + DEFAULT_LENGTH),
+    };
+  return {
+    date: today,
+    start: clockOf(start),
+    end: clockOf(Math.min(start + DEFAULT_LENGTH, CLOSE)),
+  };
+}

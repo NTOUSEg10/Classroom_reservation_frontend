@@ -1,87 +1,18 @@
-// 30-minute slot grid for 08:00–22:00 (Asia/Taipei), used by SlotPicker.
+// Day model for 08:00–22:00 (Asia/Taipei) in plain minutes after midnight.
+// Class periods start at x:05–x:20 (see periods.ts), so nothing snaps to half
+// hours: windows are picked in 5-minute steps, bookings drawn at true minutes.
 export const DAY_START = 8 * 60;
 export const DAY_END = 22 * 60;
-export const SLOT_MINUTES = 30;
-export const CELL_COUNT = (DAY_END - DAY_START) / SLOT_MINUTES; // 28
-export const MIN_CELLS = 1; // 30 minutes
-export const MAX_CELLS = (8 * 60) / SLOT_MINUTES; // 8 hours = 16 cells
+export const STEP = 5;
+export const MIN_LENGTH = 30;
+export const MAX_LENGTH = 8 * 60;
 
-export type Selection = { start: number; end: number } | null;
-export type PickState = { selection: Selection; awaitingEnd: boolean };
-
-export const emptyPick: PickState = { selection: null, awaitingEnd: false };
-
-export const cellTime = (index: number) => {
-  const minutes = DAY_START + index * SLOT_MINUTES;
-  const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
-  const mm = String(minutes % 60).padStart(2, "0");
-  return `${hh}:${mm}`;
-};
-
-/** First click chooses the start (30 minutes); a later click extends to that cell. */
-export function pickCell(state: PickState, index: number): PickState {
-  const { selection, awaitingEnd } = state;
-  if (!selection || !awaitingEnd || index < selection.start)
-    return { selection: { start: index, end: index + 1 }, awaitingEnd: true };
-  return {
-    selection: { start: selection.start, end: index + 1 },
-    awaitingEnd: false,
-  };
-}
-
-/** Sets the length from the current start, clamped to the end of the day. */
-export function setLength(state: PickState, cells: number): PickState {
-  if (!state.selection) return state;
-  const end = Math.min(CELL_COUNT, state.selection.start + cells);
-  return {
-    selection: { start: state.selection.start, end },
-    awaitingEnd: false,
-  };
-}
-
-export const selectionCells = (selection: Selection) => {
-  const cells: number[] = [];
-  if (!selection) return cells;
-  for (let i = selection.start; i < selection.end; i++) cells.push(i);
-  return cells;
-};
-
-export const lengthLabel = (cells: number) => {
-  const hours = Math.floor(cells / 2);
-  const half = cells % 2 === 1;
-  if (!hours) return "30 分鐘";
-  return half ? `${hours} 小時 30 分鐘` : `${hours} 小時`;
-};
-
-export type SlotCheck = {
-  empty: boolean;
-  conflict: boolean;
-  tooLong: boolean;
-  pendingOverlap: boolean;
-  valid: boolean;
-};
-
-export function checkSelection(
-  selection: Selection,
-  busy: Iterable<number>,
-  pending: Iterable<number>,
-): SlotCheck {
-  const cells = selectionCells(selection);
-  const busySet = new Set(busy);
-  const pendingSet = new Set(pending);
-  const empty = cells.length === 0;
-  const conflict = cells.some((cell) => busySet.has(cell));
-  const tooLong = cells.length > MAX_CELLS;
-  const pendingOverlap =
-    !conflict && cells.some((cell) => pendingSet.has(cell));
-  return {
-    empty,
-    conflict,
-    tooLong,
-    pendingOverlap,
-    valid: !empty && !conflict && !tooLong,
-  };
-}
+/** Someone else's booking: approved (busy) or still awaiting review. */
+export type Span = { from: number; to: number; kind: "busy" | "pending" };
+/** The user's chosen window, half-open [start, end). */
+export type Window = { start: number; end: number };
+export type SegmentKind = "past" | "busy" | "pending" | "free";
+export type Segment = { from: number; to: number; kind: SegmentKind };
 
 /** "HH:MM" → minutes after midnight. */
 export const minutesOf = (time: string) => {
@@ -89,18 +20,105 @@ export const minutesOf = (time: string) => {
   return hh * 60 + mm;
 };
 
-/** Cells overlapped by the half-open interval [from, to) given in minutes. */
-export function cellsBetween(from: number, to: number) {
-  const cells: number[] = [];
-  for (let i = 0; i < CELL_COUNT; i++) {
-    const cellStart = DAY_START + i * SLOT_MINUTES;
-    const cellEnd = cellStart + SLOT_MINUTES;
-    if (cellStart < to && from < cellEnd) cells.push(i);
-  }
-  return cells;
+/** Minutes after midnight → "HH:MM" (a live clock's fraction is rounded). */
+export const clockOf = (minutes: number) => {
+  const whole = Math.round(minutes);
+  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+};
+
+export const lengthLabel = (minutes: number) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest} 分鐘`;
+  return rest ? `${hours} 小時 ${rest} 分鐘` : `${hours} 小時`;
+};
+
+/** A window of `minutes` from `start`, clipped to closing time. */
+export const withLength = (start: number, minutes: number): Window => ({
+  start,
+  end: Math.min(DAY_END, start + minutes),
+});
+
+const overlaps = (a: { from: number; to: number }, b: Window) =>
+  a.from < b.end && b.start < a.to;
+
+export type WindowCheck = {
+  empty: boolean;
+  past: boolean;
+  tooShort: boolean;
+  tooLong: boolean;
+  conflict: boolean;
+  pendingOverlap: boolean;
+  valid: boolean;
+};
+
+/** Checks a window against bookings and, for today, the minute it is now. */
+export function checkWindow(
+  window: Window | null,
+  spans: Span[],
+  pastUntil = 0,
+): WindowCheck {
+  if (!window)
+    return {
+      empty: true,
+      past: false,
+      tooShort: false,
+      tooLong: false,
+      conflict: false,
+      pendingOverlap: false,
+      valid: false,
+    };
+  const length = window.end - window.start;
+  const past = window.start < pastUntil;
+  const tooShort = length < MIN_LENGTH;
+  const tooLong = length > MAX_LENGTH;
+  const conflict = spans.some(
+    (span) => span.kind === "busy" && overlaps(span, window),
+  );
+  const pendingOverlap =
+    !conflict &&
+    spans.some((span) => span.kind === "pending" && overlaps(span, window));
+  return {
+    empty: false,
+    past,
+    tooShort,
+    tooLong,
+    conflict,
+    pendingOverlap,
+    valid: !past && !tooShort && !tooLong && !conflict,
+  };
 }
 
-export const selectionTimes = (selection: Selection) =>
-  selection
-    ? { start: cellTime(selection.start), end: cellTime(selection.end) }
-    : null;
+/**
+ * Splits the day into consecutive segments at true minutes, for drawing and
+ * for telling what lies under the pointer. Past beats busy beats pending.
+ */
+export function segments(spans: Span[], pastUntil = 0): Segment[] {
+  const clamp = (value: number) =>
+    Math.max(DAY_START, Math.min(DAY_END, value));
+  const cuts = new Set([DAY_START, DAY_END, clamp(pastUntil)]);
+  for (const span of spans) {
+    cuts.add(clamp(span.from));
+    cuts.add(clamp(span.to));
+  }
+  const points = [...cuts].sort((a, b) => a - b);
+  const parts: Segment[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const from = points[i];
+    const to = points[i + 1];
+    if (to <= from) continue;
+    const covering = spans.filter((span) => span.from < to && from < span.to);
+    const kind: SegmentKind =
+      to <= pastUntil
+        ? "past"
+        : covering.some((span) => span.kind === "busy")
+          ? "busy"
+          : covering.length
+            ? "pending"
+            : "free";
+    const last = parts.at(-1);
+    if (last && last.kind === kind && last.to === from) last.to = to;
+    else parts.push({ from, to, kind });
+  }
+  return parts;
+}

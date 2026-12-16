@@ -16,7 +16,7 @@
   import Toast from "$lib/ui/Toast.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import { lampForRoom, lampForStatus } from "$lib/ui/lamps";
-  import { cellsBetween, emptyPick, minutesOf } from "$lib/ui/slots";
+  import { minutesOf, type Span, type Window } from "$lib/ui/slots";
   import type { Status } from "$lib/types";
 
   const statuses: Status[] = [
@@ -41,18 +41,19 @@
     { from: minutesOf("13:00"), to: minutesOf("14:30"), kind: "wait" as const },
     { from: minutesOf("18:00"), to: minutesOf("20:00"), kind: "busy" as const },
   ];
-  const busyCells = [
-    ...cellsBetween(minutesOf("09:00"), minutesOf("11:00")),
-    ...cellsBetween(minutesOf("18:00"), minutesOf("20:00")),
+  // Class-period style times: bookings start at x:10 / x:20, not half hours.
+  const spans: Span[] = [
+    { from: minutesOf("09:10"), to: minutesOf("11:00"), kind: "busy" },
+    { from: minutesOf("13:20"), to: minutesOf("14:30"), kind: "pending" },
+    { from: minutesOf("18:20"), to: minutesOf("20:10"), kind: "busy" },
   ];
-  const pendingCells = cellsBetween(minutesOf("13:00"), minutesOf("14:30"));
 
   let date = $state("2026-12-16");
   let building = $state<"all" | "cs" | "ee">("all");
   let tab = $state<"pending" | "active" | "history">("pending");
   let projector = $state(true);
   let mic = $state(false);
-  let pick = $state(emptyPick);
+  let picked = $state<Window | null>(null);
   let purpose = $state("");
   let people = $state(30);
   let selectBuilding = $state("cs");
@@ -217,9 +218,9 @@
   <section>
     <h2 class="lab-h">SlotPicker</h2>
     <div class="panel">
-      <SlotPicker busy={busyCells} pending={pendingCells} bind:pick />
+      <SlotPicker {spans} pastUntil={minutesOf("08:50")} bind:value={picked} />
     </div>
-    <p class="note">selection={JSON.stringify(pick.selection)}</p>
+    <p class="note">value={JSON.stringify(picked)}</p>
   </section>
 
   <section>

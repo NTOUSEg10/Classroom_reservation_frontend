@@ -25,14 +25,14 @@
   import { lampForStatus } from "$lib/ui/lamps";
   import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
   import {
-    CELL_COUNT,
+    DAY_END,
     DAY_START,
-    SLOT_MINUTES,
-    cellsBetween,
-    emptyPick,
+    STEP,
+    checkWindow,
+    clockOf,
     minutesOf,
-    selectionTimes,
-    type PickState,
+    type Span,
+    type Window,
   } from "$lib/ui/slots";
 
   let room = $state<Room | null>(null);
@@ -42,15 +42,21 @@
   let error = $state("");
   let formError = $state("");
   let date = $state(dateInput());
-  let pick = $state<PickState>(emptyPick);
+  let picked = $state<Window | null>(null);
   let mode = $state<"scheduled" | "immediate">("scheduled");
-  let immediateStart = $state("");
+  // Clock for everything "now"-based on this page; ticks while it stays open.
+  let now = $state(nowMinutes());
+  // Immediate borrowing starts at the next 5-minute mark and moves with time.
+  const immediateMinutes = $derived(Math.ceil(now / 5) * 5);
   let immediateLength = $state("60");
   let attendees = $state(1);
   let purpose = $state("");
   let created = $state<Reservation | null>(null);
   let confirmOpen = $state(false);
-  let busy = $state<number[]>([]);
+  // Bookings on the shown day, swapped in together with that day, so "past"
+  // and the bookings never belong to different days on screen.
+  let spans = $state<Span[]>([]);
+  let spansDay = $state("");
   let scheduleError = $state("");
   let requestId = crypto.randomUUID();
   let lastPayload = "";
@@ -65,6 +71,9 @@
   const clock = (minutes: number) =>
     `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
+  const immediateStart = $derived(
+    mode === "immediate" ? clock(immediateMinutes) : "",
+  );
   // The requested slot in "HH:MM", from the grid or from "now + length".
   const slot = $derived.by(() => {
     if (mode === "immediate") {
@@ -75,25 +84,30 @@
       );
       return { start: immediateStart, end: clock(end) };
     }
-    return selectionTimes(pick.selection);
+    return picked
+      ? { start: clockOf(picked.start), end: clockOf(picked.end) }
+      : null;
   });
   const slotMinutes = $derived(
     slot ? minutesOf(slot.end) - minutesOf(slot.start) : 0,
   );
-  const past = $derived.by(() => {
-    if (date !== dateInput()) return [];
-    const now = nowMinutes() - 5;
-    return Array.from({ length: CELL_COUNT }, (_, index) => index).filter(
-      (index) => DAY_START + index * SLOT_MINUTES < now,
-    );
-  });
-  const backLink = $derived(
-    `/?${new URLSearchParams({
+  // Today, starts more than 5 minutes ago are over (as the server rules).
+  const pastUntil = $derived(spansDay === dateInput() ? now - 5 : 0);
+  // Back to search with the same day; the time only if one was carried here.
+  const backLink = $derived.by(() => {
+    const params = new URLSearchParams({
       date: page.url.searchParams.get("date") || date,
-      start: page.url.searchParams.get("start") || "09:00",
-      end: page.url.searchParams.get("end") || "11:00",
-    })}`,
-  );
+    });
+    const start = page.url.searchParams.get("start");
+    const end = page.url.searchParams.get("end");
+    if (start && end) {
+      params.set("start", start);
+      params.set("end", end);
+      if (page.url.searchParams.get("by") === "period")
+        params.set("by", "period");
+    }
+    return `/?${params}`;
+  });
   const lengths = [
     { value: "30", label: "30 分" },
     { value: "60", label: "1 小時" },
@@ -104,7 +118,8 @@
 
   onMount(() => {
     date = page.url.searchParams.get("date") || date;
-    // Carry the searched window over only when it sits on the 30-minute grid.
+    // Carry a searched window over when it is on the 10-minute grid, inside
+    // opening hours and not started yet.
     const start = page.url.searchParams.get("start");
     const end = page.url.searchParams.get("end");
     if (
@@ -113,18 +128,21 @@
       /^\d{2}:\d{2}$/.test(start) &&
       /^\d{2}:\d{2}$/.test(end)
     ) {
-      const from = (minutesOf(start) - DAY_START) / SLOT_MINUTES;
-      const to = (minutesOf(end) - DAY_START) / SLOT_MINUTES;
+      const from = minutesOf(start);
+      const to = minutesOf(end);
       if (
-        Number.isInteger(from) &&
-        Number.isInteger(to) &&
-        from >= 0 &&
-        to <= CELL_COUNT &&
-        to > from
+        from % STEP === 0 &&
+        to % STEP === 0 &&
+        from >= DAY_START &&
+        to <= DAY_END &&
+        to > from &&
+        !(date === dateInput() && from < now - 5)
       )
-        pick = { selection: { start: from, end: to }, awaitingEnd: false };
+        picked = { start: from, end: to };
     }
+    const tick = setInterval(() => (now = nowMinutes()), 15_000);
     void load();
+    return () => clearInterval(tick);
   });
 
   async function load() {
@@ -153,21 +171,22 @@
         `/rooms/${room.id}/schedule?${new URLSearchParams({ start: taipeiISO(day, "08:00"), end: taipeiISO(day, "22:00") })}`,
       );
       if (current !== scheduleRequest) return;
-      busy = result.items.flatMap((item) =>
-        cellsBetween(
-          minutesInDay(item.starts_at, day),
-          minutesInDay(item.ends_at, day),
-        ),
-      );
+      spans = result.items.map((item) => ({
+        from: minutesInDay(item.starts_at, day),
+        to: minutesInDay(item.ends_at, day),
+        kind: item.status === "pending" ? "pending" : "busy",
+      }));
+      spansDay = day;
     } catch (cause) {
       if (current !== scheduleRequest) return;
-      busy = [];
+      spans = [];
+      spansDay = day;
       scheduleError = `無法載入當日占用：${message(cause)}`;
     }
   }
 
   function changeDate(next: string) {
-    pick = emptyPick;
+    picked = null;
     formError = "";
     void loadDay(next);
   }
@@ -176,11 +195,10 @@
     mode = value;
     formError = "";
     if (value === "immediate") {
-      const minutes = Math.ceil(nowMinutes() / 5) * 5;
+      now = nowMinutes();
       date = dateInput();
-      immediateStart = clock(minutes);
       void loadDay(date);
-      if (minutes < 480 || minutes > 1290)
+      if (immediateMinutes < 480 || immediateMinutes > 1290)
         formError = "目前不在可即時借用時段，請改用預約借用。";
     }
   }
@@ -190,6 +208,12 @@
     formError = slot
       ? validateSlot(date, slot.start, slot.end, new Date(), true)
       : "請先在時段表選擇開始與結束時段。";
+    if (
+      !formError &&
+      mode === "scheduled" &&
+      checkWindow(picked, spans, pastUntil).conflict
+    )
+      formError = "所選時段與已核准的借用重疊，請調整時間。";
     if (!formError && !purpose.trim()) formError = "請填寫借用事由。";
     if (!formError && (attendees < 1 || attendees > room.capacity))
       formError = `借用人數需介於 1 至 ${room.capacity} 人。`;
@@ -328,9 +352,10 @@
                 {scheduleError}
               </p>{/if}
             <SlotPicker
-              {busy}
-              {past}
-              bind:pick
+              {spans}
+              {pastUntil}
+              byPeriod={page.url.searchParams.get("by") === "period"}
+              bind:value={picked}
               onchange={() => (formError = "")}
             />
           {:else}

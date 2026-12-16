@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { api, message } from "$lib/api";
-  import { dateInput, taipeiISO, validateSlot } from "$lib/time";
+  import { dateInput, defaultWindow, taipeiISO, validateSlot } from "$lib/time";
   import type { Room, Collection, Reservation } from "$lib/types";
   import { motion } from "$lib/motion";
   import Button from "$lib/ui/Button.svelte";
@@ -11,20 +11,40 @@
   import DoorPlate from "$lib/ui/DoorPlate.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
-  import Segmented from "$lib/ui/Segmented.svelte";
   import Select from "$lib/ui/Select.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import ToggleChip from "$lib/ui/ToggleChip.svelte";
   import { lampForRoom } from "$lib/ui/lamps";
-  import { minutesInDay, shortDate } from "$lib/ui/dates";
-  import { cellTime, minutesOf, CELL_COUNT } from "$lib/ui/slots";
+  import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
+  import {
+    DAY_END,
+    DAY_START,
+    MIN_LENGTH,
+    clockOf,
+    minutesOf,
+  } from "$lib/ui/slots";
+  import TimeRange from "$lib/ui/TimeRange.svelte";
+  import PeriodPicker from "$lib/ui/PeriodPicker.svelte";
+  import { buildingCode } from "$lib/ui/buildings";
 
   type Range = { from: number; to: number; kind: "busy" | "wait" };
 
-  let date = $state(dateInput());
-  let start = $state("09:00");
-  let end = $state("11:00");
+  // Until the user picks a time, the window follows the clock.
+  const initial = defaultWindow();
+  let date = $state(initial.date);
+  let start = $state(initial.start);
+  let end = $state(initial.end);
+  // Only a time the user picked (or opened via a link) goes to the room page.
+  let timeChosen = $state(false);
+  let now = $state(nowMinutes());
+  const isToday = $derived(date === dateInput());
+  // Same rule as the room page: a slot that started over 5 minutes ago is past.
+  const isPast = (time: string) => isToday && minutesOf(time) < now - 5;
   let building = $state("");
+  let periods: PeriodPicker | undefined = $state();
+  let periodNote = $state("");
+  let adoptPeriods = $state(false);
+  let periodApplied = $state(false);
   let floor = $state("");
   let capacity = $state<number | undefined>(undefined);
   let equipment = $state<string[]>([]);
@@ -47,28 +67,27 @@
   let answer = $state(0);
   let error = $state("");
   let marked = $state("");
-  let queried = $state({ date: dateInput(), start: "09:00", end: "11:00" });
+  let queried = $state({ ...initial });
 
-  const times = Array.from({ length: CELL_COUNT + 1 }, (_, index) =>
-    cellTime(index),
-  );
-  const startOptions = times
-    .slice(0, -1)
-    .map((time) => ({ value: time, label: time }));
-  const endOptions = $derived(
-    times
-      .filter((time) => time > start)
-      .map((time) => ({ value: time, label: time })),
+  // Today, no start that is already over; once nothing is left, any time.
+  const earliest = $derived(
+    isToday && now - 5 <= DAY_END - MIN_LENGTH ? now - 5 : DAY_START,
   );
   const buildings = $derived([
     ...new Set(allRooms.map((room) => room.building)),
   ]);
   const buildingOptions = $derived([
-    { value: "", label: "全部" },
-    ...buildings.map((item) => ({ value: item, label: item })),
+    { value: "", label: "全部系館" },
+    ...buildings.map((item) => {
+      const code = buildingCode(
+        item,
+        allRooms.filter((room) => room.building === item).map((r) => r.code),
+      );
+      return { value: item, label: item, hint: code, keywords: code };
+    }),
   ]);
   const floorOptions = $derived([
-    { value: "", label: "全部" },
+    { value: "", label: "全部樓層" },
     ...[
       ...new Set(
         allRooms
@@ -96,10 +115,20 @@
   let request = 0;
   onMount(() => {
     date = page.url.searchParams.get("date") || date;
-    start = page.url.searchParams.get("start") || start;
-    end = page.url.searchParams.get("end") || end;
+    const linkedStart = page.url.searchParams.get("start");
+    const linkedEnd = page.url.searchParams.get("end");
+    if (linkedStart && linkedEnd) {
+      adoptPeriods = page.url.searchParams.get("by") === "period";
+      start = linkedStart;
+      end = linkedEnd;
+      timeChosen = true;
+    }
     void load();
-    return () => clearTimeout(veilTimer);
+    const tick = setInterval(() => (now = nowMinutes()), 60_000);
+    return () => {
+      clearTimeout(veilTimer);
+      clearInterval(tick);
+    };
   });
 
   async function load() {
@@ -196,10 +225,52 @@
     return next;
   }
 
-  function changeStart(next: string) {
-    if (end <= next) {
-      end = clock(Math.min(minutesOf(next) + 60, 22 * 60));
+  function changeDate() {
+    // Moving onto today must not leave the window in the past.
+    if (isPast(start)) {
+      const fresh = defaultWindow();
+      if (fresh.date === date) {
+        start = fresh.start;
+        end = fresh.end;
+        timeChosen = false;
+      }
     }
+    void load();
+  }
+  function changeTime() {
+    timeChosen = true;
+    void load();
+  }
+  // Today from the next 5-minute mark, keeping the length already set.
+  const nowWindow = $derived.by(() => {
+    const fresh = defaultWindow();
+    if (fresh.date !== dateInput()) return null;
+    const from = minutesOf(fresh.start)!;
+    const length = minutesOf(end)! - minutesOf(start)!;
+    const to = Math.min(from + length, DAY_END);
+    void now; // re-evaluate as the clock moves
+    return {
+      start: fresh.start,
+      end: to - from >= MIN_LENGTH ? clockOf(to) : fresh.end,
+    };
+  });
+  function useNow() {
+    if (!nowWindow) return;
+    periods?.clear();
+    date = dateInput();
+    start = nowWindow.start;
+    end = nowWindow.end;
+    timeChosen = true;
+    void load();
+  }
+  // Drop the periods: back to the time suggested from the clock.
+  function clearPeriods() {
+    periods?.clear();
+    const fresh = defaultWindow();
+    if (date === dateInput()) date = fresh.date;
+    start = fresh.start;
+    end = fresh.end;
+    timeChosen = false;
     void load();
   }
   function changeBuilding() {
@@ -219,15 +290,31 @@
     equipment = [];
     void load();
   }
-  const roomLink = (room: Room) =>
-    `/rooms/${room.id}?${new URLSearchParams({ date: queried.date, start: queried.start, end: queried.end })}`;
+  const roomLink = (room: Room) => {
+    const params = new URLSearchParams({ date: queried.date });
+    const stale =
+      queried.date === dateInput() && minutesOf(queried.start) < now - 5;
+    if (timeChosen && !stale) {
+      params.set("start", queried.start);
+      params.set("end", queried.end);
+      if (periodApplied && queried.start === start && queried.end === end)
+        params.set("by", "period");
+    }
+    return `/rooms/${room.id}?${params}`;
+  };
+  const pastUntil = $derived(queried.date === dateInput() ? now : undefined);
   const clock = (minutes: number) =>
     `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(Math.round(minutes % 60)).padStart(2, "0")}`;
   const busyLabel = (room: Room) => {
     const ranges = schedules[room.id];
+    const over =
+      pastUntil && pastUntil > 8 * 60
+        ? `${clock(Math.floor(Math.min(pastUntil, 22 * 60)))} 前已過；`
+        : "";
     if (!ranges) return `${room.code} 當日占用載入中`;
-    if (!ranges.length) return `${room.code} 當日 08:00–22:00 沒有已核准的借用`;
-    return `${room.code} 當日已占用：${ranges
+    if (!ranges.length)
+      return `${room.code} ${over}當日 08:00–22:00 沒有已核准的借用`;
+    return `${room.code} ${over}當日已占用：${ranges
       .map((range) => `${clock(range.from)}–${clock(range.to)}`)
       .join("、")}`;
   };
@@ -248,26 +335,79 @@
   <div class="filter-row">
     <div class="filter date">
       <span class="eyebrow">DATE・日期</span>
-      <DatePicker bind:value={date} label="借用日期" onchange={() => load()} />
+      <DatePicker bind:value={date} label="借用日期" onchange={changeDate} />
     </div>
+  </div>
+  <div class="filter-row">
     <div class="filter time">
-      <span class="eyebrow">TIME・時段</span>
-      <div class="time-pair">
-        <Select
-          label="開始時間"
-          options={startOptions}
-          bind:value={start}
-          onchange={changeStart}
+      <span class="eyebrow"
+        >TIME・時段{#if !timeChosen}<span class="auto">依現在時間</span
+          >{/if}</span
+      >
+      <div class="time-line">
+        <TimeRange
+          bind:start={
+            () => minutesOf(start), (next) => (start = clockOf(next!))
+          }
+          bind:end={() => minutesOf(end), (next) => (end = clockOf(next!))}
+          {earliest}
+          suggested={!timeChosen}
+          onchange={changeTime}
         />
-        <span class="dash" aria-hidden="true">–</span>
-        <Select
-          label="結束時間"
-          options={endOptions}
-          bind:value={end}
-          onchange={() => load()}
-        />
+        <button
+          class="now"
+          type="button"
+          disabled={!nowWindow}
+          title={nowWindow
+            ? `改為今天 ${nowWindow.start}–${nowWindow.end}`
+            : "今天已過可借用時間"}
+          onclick={useNow}>現在</button
+        >
       </div>
     </div>
+    <div class="filter by-period">
+      <span class="eyebrow"
+        >PERIOD・節次<span
+          class="auto"
+          class:applied={periodApplied}
+          aria-live="polite">{periodNote}</span
+        >{#if periodApplied}<button
+            class="clear"
+            type="button"
+            onclick={clearPeriods}>清除</button
+          >{/if}</span
+      >
+      <PeriodPicker
+        bind:this={periods}
+        bind:start={() => minutesOf(start), (next) => (start = clockOf(next!))}
+        bind:end={() => minutesOf(end), (next) => (end = clockOf(next!))}
+        {earliest}
+        compact
+        adopt={adoptPeriods}
+        bind:note={periodNote}
+        bind:applied={periodApplied}
+        onchange={changeTime}
+      />
+    </div>
+  </div>
+  <div class="filter-row">
+    <div class="filter building">
+      <span class="eyebrow">BUILDING・系館</span>
+      <Select
+        label="系館"
+        options={buildingOptions}
+        bind:value={building}
+        searchable
+        searchPlaceholder="中文名稱或代號，如 INS"
+        onchange={changeBuilding}
+      />
+    </div>
+    {#if floorOptions.length > 2}
+      <div class="filter floor">
+        <span class="eyebrow">FLOOR・樓層</span>
+        <Select label="樓層" options={floorOptions} bind:value={floor} />
+      </div>
+    {/if}
     <label class="filter seats">
       <span class="eyebrow">SEATS・人數</span>
       <span class="seats-input">
@@ -282,23 +422,6 @@
         /><span>人以上</span>
       </span>
     </label>
-  </div>
-  <div class="filter-row">
-    <div class="filter">
-      <span class="eyebrow">BUILDING・系館</span>
-      <Segmented
-        label="系館"
-        options={buildingOptions}
-        bind:value={building}
-        onchange={changeBuilding}
-      />
-    </div>
-    {#if floorOptions.length > 2}
-      <div class="filter">
-        <span class="eyebrow">FLOOR・樓層</span>
-        <Segmented label="樓層" options={floorOptions} bind:value={floor} />
-      </div>
-    {/if}
     {#if equipmentChoices.length}
       <div class="filter">
         <span class="eyebrow">EQUIPMENT・設備</span>
@@ -378,6 +501,7 @@
                   <DayBar
                     ranges={schedules[room.id] ?? []}
                     selection={searched}
+                    past={pastUntil}
                     label={busyLabel(room)}
                   />
                 {/snippet}
@@ -436,23 +560,26 @@
     gap: 8px;
     min-width: 0;
   }
-  .time-pair {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  /* 時段 and 節次 are two ways to set one window: a rule joins them. */
+  .by-period {
+    padding-left: 32px;
+    border-left: 1px solid var(--line-strong);
   }
-  .time-pair :global(.select) {
-    width: 116px;
+  .building {
+    width: 260px;
   }
-  .time-pair :global(.field-label) {
+  /* Select draws its own label; the eyebrow above already names it. */
+  .floor {
+    width: 140px;
+  }
+  .building :global(.field-label),
+  .floor :global(.field-label) {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-  .dash {
-    font-weight: 700;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .seats-input {
     display: flex;
@@ -602,6 +729,65 @@
     .veil {
       animation: none;
     }
+  }
+  .auto {
+    margin-left: 10px;
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--text-muted);
+  }
+  /* Label above, inputs and 現在 in one line: the column's width comes from
+     the inputs, so the label's note coming and going never moves 節次. */
+  .time-line {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+  }
+  .now {
+    height: var(--control-height);
+    padding: 0 14px;
+    border: var(--border) solid var(--board);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .now:hover:not(:disabled) {
+    background: var(--gold-pale);
+  }
+  .now:disabled {
+    border-style: dashed;
+    border-color: var(--line-strong);
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+  .now:focus-visible,
+  .clear:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: 2px;
+  }
+  .clear {
+    margin-left: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-soft);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .auto.applied {
+    font-weight: 700;
+    color: var(--text);
   }
   .list {
     display: flex;

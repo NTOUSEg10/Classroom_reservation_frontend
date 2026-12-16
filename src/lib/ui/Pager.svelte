@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "./Button.svelte";
+  import Select from "./Select.svelte";
   // "1–20 / 57 筆  ‹ 上一頁  下一頁 ›" for offset/limit lists.
   let {
     offset,
@@ -8,7 +9,9 @@
     unit = "筆",
     label,
     disabled = false,
+    sizes,
     onpage,
+    onsize,
   }: {
     offset: number;
     limit: number;
@@ -16,11 +19,28 @@
     unit?: string;
     label: string;
     disabled?: boolean;
+    /** Page sizes to offer; omit for a fixed size. */
+    sizes?: number[];
     onpage: (delta: -1 | 1) => void;
+    onsize?: (size: number) => void;
   } = $props();
+  const sizeOptions = $derived(
+    (sizes ?? []).map((size) => ({ value: String(size), label: String(size) })),
+  );
 </script>
 
 <nav class="pager" aria-label={label}>
+  {#if sizes?.length}
+    <span class="size"
+      >每頁<Select
+        label="每頁筆數"
+        options={sizeOptions}
+        value={String(limit)}
+        {disabled}
+        onchange={(value) => onsize?.(Number(value))}
+      />{unit}</span
+    >
+  {/if}
   <span
     ><span class="figure"
       >{total ? offset + 1 : 0}–{Math.min(offset + limit, total)}</span
@@ -52,5 +72,21 @@
   }
   .figure {
     font-size: 18px;
+  }
+  .size {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: auto;
+  }
+  .size :global(.select) {
+    width: 84px;
+  }
+  .size :global(.field-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
   }
 </style>

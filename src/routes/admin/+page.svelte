@@ -110,7 +110,21 @@
   let confirmOpen = $state(false);
   let modalError = $state("");
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const limit = 20;
+  // Page size for every admin table, remembered on this browser (API max 100).
+  const PAGE_SIZES = [10, 20, 50, 100];
+  const SIZE_KEY = "admin-page-size";
+  const storedSize = Number(
+    typeof localStorage === "undefined" ? 0 : localStorage.getItem(SIZE_KEY),
+  );
+  let limit = $state(PAGE_SIZES.includes(storedSize) ? storedSize : 20);
+  function setLimit(size: number) {
+    limit = size;
+    localStorage.setItem(SIZE_KEY, String(size));
+    recordOffset = 0;
+    userOffset = 0;
+    violationOffset = 0;
+    void load();
+  }
   let generation = 0;
   let active = true;
 
@@ -609,6 +623,8 @@
         </div>
         <Pager
           label="借用紀錄分頁"
+          sizes={PAGE_SIZES}
+          onsize={setLimit}
           offset={recordOffset}
           {limit}
           total={recordTotal}
@@ -683,6 +699,8 @@
       </div>
       <Pager
         label="使用者分頁"
+        sizes={PAGE_SIZES}
+        onsize={setLimit}
         offset={userOffset}
         {limit}
         total={userTotal}
@@ -835,6 +853,8 @@
         </div>
         <Pager
           label="違規紀錄分頁"
+          sizes={PAGE_SIZES}
+          onsize={setLimit}
           offset={violationOffset}
           {limit}
           total={violationTotal}

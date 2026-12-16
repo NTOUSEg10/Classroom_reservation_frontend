@@ -132,6 +132,17 @@
   const day = (iso: string) => dateInput(new Date(iso));
   const cancellable = (record: Reservation) =>
     record.status === "pending" || record.status === "approved";
+  // Admin note and key times folded into one line (full text on hover).
+  const noteOf = (record: Reservation) =>
+    [
+      record.decision_reason && `管理員說明：${record.decision_reason}`,
+      record.key_handed_at &&
+        `交付鑰匙：${formatDateTime(record.key_handed_at)}`,
+      record.key_returned_at &&
+        `歸還鑰匙：${formatDateTime(record.key_returned_at)}`,
+    ]
+      .filter(Boolean)
+      .join("・");
 </script>
 
 <svelte:head><title>我的借用 | 海大教室借用平台</title></svelte:head>
@@ -189,6 +200,8 @@
         {#each records as record (record.id)}
           {@const lamp = lampForStatus(record.status)}
           {@const date = day(record.starts_at)}
+          {@const meta = `${record.mode === "immediate" ? "即時借用" : "預約借用"}・${record.purpose}・${record.attendees} 人`}
+          {@const note = noteOf(record)}
           <li class="res" class:faded={lamp.tone === "off"} data-motion="item">
             <div class="when">
               <span class="wk">{weekdayLabel(date)}</span>
@@ -203,22 +216,11 @@
                   ></span
                 >
               </p>
-              <p class="meta">
-                {record.mode === "immediate"
-                  ? "即時借用"
-                  : "預約借用"}・{record.purpose}・<span class="figure"
-                  >{record.attendees}</span
-                > 人
+              <p class="meta" title={meta}>{meta}</p>
+              <!-- One note line on every card, empty or not, so all states share a height. -->
+              <p class="note" title={note || undefined} aria-hidden={!note}>
+                {note || "\u00a0"}
               </p>
-              {#if record.decision_reason}<p class="note">
-                  管理員說明：{record.decision_reason}
-                </p>{/if}
-              {#if record.key_handed_at}<p class="note">
-                  交付鑰匙：{formatDateTime(record.key_handed_at)}
-                </p>{/if}
-              {#if record.key_returned_at}<p class="note">
-                  歸還鑰匙：{formatDateTime(record.key_returned_at)}
-                </p>{/if}
             </div>
             <div class="state">
               {#if cancellable(record)}
@@ -336,7 +338,7 @@
   .res {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr) auto;
-    min-height: 88px;
+    height: var(--record-height);
     background: var(--paper);
     border: var(--border) solid var(--board);
   }
@@ -375,7 +377,8 @@
   }
   .title {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow: hidden;
     align-items: baseline;
     gap: 4px 14px;
     margin: 0;
@@ -384,10 +387,16 @@
   .time .figure {
     font-size: 22px;
   }
+  /* Single lines with ellipsis: every card keeps the same height. */
+  .meta,
+  .note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .meta {
     margin: 0;
     color: var(--text-soft);
-    overflow-wrap: anywhere;
   }
   .note {
     margin: 0;
