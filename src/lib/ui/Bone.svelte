@@ -37,11 +37,13 @@
       var(--bone-base, var(--sand-deep)) 100%
     );
     background-size: 200% 100%;
-    animation: shimmer 1.4s linear infinite;
+    animation:
+      shimmer 1.4s linear infinite,
+      late 0s 200ms both;
   }
   .dark {
     background: var(--board-line);
-    animation: none;
+    animation: late 0s 200ms both;
     opacity: 0.7;
   }
   .round {
@@ -56,7 +58,8 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .bone {
+    .bone,
+    .dark {
       animation: none;
     }
   }

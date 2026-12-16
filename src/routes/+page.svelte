@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
-  import { api, message } from "$lib/api";
+  import { api, message, session } from "$lib/api";
+  import { recall, remember } from "$lib/recall";
   import {
     dateInput,
     defaultWindow,
@@ -45,7 +46,9 @@
   import {
     PAGE_SIZES,
     clampOffset,
-    revealTop,
+    fitRows,
+    skeletonRows,
+    turnPage,
     saveSize,
     savedSize,
   } from "$lib/ui/paging";
@@ -156,6 +159,8 @@
   });
   const pageStart = $derived(clampOffset(offset, limit, shown.length));
   const pageRooms = $derived(shown.slice(pageStart, pageStart + limit));
+  // Fewer rooms than the smallest page: no pager at all.
+  const paged = $derived(shown.length > PAGE_SIZES[0]);
   const availableCount = $derived(
     shown.filter((room) => room.available).length,
   );
@@ -210,6 +215,14 @@
     timeChosen = false;
   }
 
+  // Remembered answers (memory only) belong to whoever is signed in.
+  type Answer = {
+    rooms: Room[];
+    schedules: Record<string, Range[]>;
+    catalogue: Room[];
+  };
+  const viewer = () => $session?.user.id ?? "guest";
+
   async function load() {
     // A window already started (an old link, a late visit) moves forward.
     if (date < dateInput() || isPast(start) || (isToday && todayClosed())) {
@@ -232,6 +245,31 @@
       return;
     }
     error = "";
+    // Back on the page with a query answered before: its rooms at once, and
+    // the fresh answer goes in like a background round.
+    // Untracked: load may run inside an effect that must not rerun on these.
+    const kept = untrack(() => {
+      const kept = answered
+        ? undefined
+        : recall<Answer>(viewer(), availabilityPath(snapshot));
+      if (kept) {
+        ({ rooms, schedules } = kept);
+        allRooms = kept.catalogue;
+        queried = {
+          date: snapshot.date,
+          start: snapshot.start,
+          end: snapshot.end,
+        };
+        lastQuery = snapshot;
+        answered = true;
+        loading = false;
+      }
+      return kept;
+    });
+    if (kept) {
+      void refresh().catch(() => {});
+      return;
+    }
     loading = true;
     clearTimeout(veilTimer);
     if (answered)
@@ -267,6 +305,11 @@
       };
       schedules = nextSchedules;
       lastQuery = snapshot;
+      remember(viewer(), availabilityPath(snapshot), {
+        rooms: result.items,
+        schedules: nextSchedules,
+        catalogue: catalogue.items,
+      });
     } catch (cause) {
       if (currentRequest === request) {
         rooms = [];
@@ -295,6 +338,11 @@
     for (const room of result.items)
       if (!fresh[room.id] && schedules[room.id])
         fresh[room.id] = schedules[room.id];
+    remember(viewer(), availabilityPath(query), {
+      rooms: result.items,
+      schedules: fresh,
+      catalogue: allRooms,
+    });
     const diff = diffById(rooms, result.items);
     if (!staysInPlace(diff)) {
       pending = {
@@ -582,7 +630,11 @@
     </header>
 
     {#if firstLoad}
-      <LoadingShape kind="plate" count={3} label="正在查詢教室" />
+      <LoadingShape
+        kind="plate"
+        count={skeletonRows(limit, 0, 0, fitRows("plate"))}
+        label="正在查詢教室"
+      />
     {:else}<div class="body">
         {#if veiled}<div class="veil" aria-hidden="true"></div>{/if}
         {#if error}
@@ -621,6 +673,7 @@
               >{/snippet}
           </EmptyState>
         {:else}
+          {#if paged}<div class="pages top">{@render pager(true)}</div>{/if}
           <div
             class="list"
             use:motion={{
@@ -660,27 +713,7 @@
               </DoorPlate>
             {/each}
           </div>
-          {#if shown.length > PAGE_SIZES[0]}
-            <div class="pages">
-              <Pager
-                label="查詢結果分頁"
-                offset={pageStart}
-                {limit}
-                total={shown.length}
-                unit="間"
-                sizes={PAGE_SIZES}
-                onpage={(delta) => {
-                  offset = pageStart + delta * limit;
-                  revealTop(".results");
-                }}
-                onsize={(size) => {
-                  limit = size;
-                  offset = 0;
-                  saveSize(SIZE_KEY, size);
-                }}
-              />
-            </div>
-          {/if}
+          {#if paged}<div class="pages">{@render pager(false)}</div>{/if}
         {/if}
       </div>
     {/if}
@@ -700,6 +733,29 @@
     </p>
   </aside>
 </div>
+
+<!-- Above the plates with the page size; below them, count and turns. -->
+{#snippet pager(top: boolean)}
+  <Pager
+    label={top ? "查詢結果分頁" : "查詢結果分頁（列表下方）"}
+    offset={pageStart}
+    {limit}
+    total={shown.length}
+    unit="間"
+    sizes={top ? PAGE_SIZES : undefined}
+    onpage={(delta) => {
+      const next = pageStart + delta * limit;
+      void turnPage(".results", () => {
+        offset = next;
+      });
+    }}
+    onsize={(size) => {
+      limit = size;
+      offset = 0;
+      saveSize(SIZE_KEY, size);
+    }}
+  />
+{/snippet}
 
 <style>
   .filters {
@@ -808,7 +864,19 @@
     justify-content: flex-end;
     margin-top: 16px;
   }
+  .pages.top {
+    display: block;
+    margin: 0 0 16px;
+  }
+  /* Stays under the page header while the results scroll (within them):
+     the count, the window asked about and refresh stay at hand. */
   .results-head {
+    position: sticky;
+    top: var(--header-height);
+    z-index: 3;
+    padding-top: 12px;
+    margin-top: -12px;
+    background: var(--sand);
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;

@@ -7,6 +7,7 @@ import {
   type Session,
   type RealtimeChannel,
 } from "@supabase/supabase-js";
+import { forget } from "./recall";
 
 export interface PublicConfig {
   supabase_url: string;
@@ -61,6 +62,7 @@ function mutateAuth<T>(generation: number, work: () => Promise<T>): Promise<T> {
 const supersededSignIn = () => new Error("登入流程已變更，請重新登入。");
 
 function clearPrivateState() {
+  forget();
   identity.set(null);
   profile.set(null);
   notices.set([]);

@@ -22,6 +22,7 @@
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import { motion } from "$lib/motion";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
+  import { recall, remember } from "$lib/recall";
   import Tabs from "$lib/ui/Tabs.svelte";
   import { showToast } from "$lib/ui/toast";
   import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
@@ -32,6 +33,7 @@
   } from "$lib/ui/reservationInfo";
   import { shortDate, weekdayLabel } from "$lib/ui/dates";
   import Pager from "$lib/ui/Pager.svelte";
+  import PagerBone from "$lib/ui/PagerBone.svelte";
   import { flip } from "svelte/animate";
   import { closeGap } from "$lib/motion";
   import { diffById, diffCount } from "$lib/refresh";
@@ -39,7 +41,9 @@
   import {
     PAGE_SIZES,
     clampOffset,
-    revealTop,
+    turnPage,
+    fitRows,
+    skeletonRows,
     saveSize,
     savedSize,
   } from "$lib/ui/paging";
@@ -95,6 +99,8 @@
   // Bumped by loads the user starts: the list hangs in again. Background
   // updates keep it, so only the rows that changed move.
   let shownVersion = $state(0);
+  // The tab the list on hand belongs to (its size sizes the bones).
+  let loadedStatus = $state<Filter | null>(null);
   let arriving = false;
   // A row added in the background fades in; others slide to make room.
   function arrive(_node: Element) {
@@ -149,11 +155,25 @@
     return items;
   }
 
+  // A tab seen before shows its last rows at once (no bones) while the
+  // fresh ones come; those then go in like a background update.
   async function load() {
     if (!active) return;
     const current = ++generation;
-    loading = true;
+    // Untracked: load runs inside an effect that must not rerun on these.
+    const { key, kept } = untrack(() => {
+      const key = `reservations:${status}`;
+      const kept = recall<Reservation[]>($session?.user.id, key);
+      if (kept) {
+        all = kept;
+        loadedStatus = status;
+        shownVersion++;
+        offset = clampOffset(offset, limit, kept.length);
+      }
+      return { key, kept };
+    });
     error = "";
+    loading = !kept;
     try {
       await initialize();
       const owner = $session?.user.id;
@@ -161,15 +181,29 @@
       const items = await fetchTab(current);
       if (!items) return;
       if (active && current === generation && $session?.user.id === owner) {
-        all = items;
-        shownVersion++;
-        offset = clampOffset(offset, limit, items.length);
+        remember(owner, key, items);
+        if (kept) await settle(items);
+        else {
+          all = items;
+          loadedStatus = status;
+          shownVersion++;
+          offset = clampOffset(offset, limit, items.length);
+        }
       }
     } catch (cause) {
       if (active && current === generation) error = message(cause);
     } finally {
       if (active && current === generation) loading = false;
     }
+  }
+  // Fresh rows over the ones on hand: only what changed moves.
+  async function settle(items: Reservation[]) {
+    if (!diffCount(diffById(all, items))) return;
+    arriving = true;
+    all = items;
+    offset = clampOffset(offset, limit, items.length);
+    await tick();
+    arriving = false;
   }
 
   // Status changes arrive as notifications (Realtime, else catch-up polling):
@@ -190,12 +224,8 @@
     try {
       const items = await fetchTab(current);
       if (!items || loading || $session?.user.id !== owner) return;
-      if (!diffCount(diffById(all, items))) return;
-      arriving = true;
-      all = items;
-      offset = clampOffset(offset, limit, items.length);
-      await tick();
-      arriving = false;
+      remember(owner, `reservations:${status}`, items);
+      await settle(items);
     } catch {
       // The next notification or visit tries again.
     }
@@ -207,8 +237,10 @@
     void load();
   }
   function page(delta: number) {
-    offset = Math.max(0, offset + delta * limit);
-    revealTop(".records");
+    const next = Math.max(0, offset + delta * limit);
+    void turnPage(".paged", () => {
+      offset = next;
+    });
   }
   function setSize(size: number) {
     limit = size;
@@ -293,7 +325,20 @@
     </Tabs>
 
     {#if loading}
-      <LoadingShape kind="record" count={3} label="正在載入借用紀錄" />
+      <div class="paged">
+        <PagerBone />
+        <LoadingShape
+          kind="record"
+          count={skeletonRows(
+            limit,
+            loadedStatus === status ? all.length : 0,
+            offset,
+            fitRows("record"),
+          )}
+          label="正在載入借用紀錄"
+        />
+        <PagerBone sizes={false} />
+      </div>
     {:else if error}
       <!-- Failed to load: say so where the list goes, not "no records". -->
       <EmptyState
@@ -321,80 +366,7 @@
         </EmptyState>
       </div>
     {:else}
-      <ol
-        class="list records"
-        aria-label="借用紀錄"
-        use:motion={{
-          kind: "results",
-          key: `${status}:${shownVersion}:${offset}:${limit}:${sort}`,
-        }}
-      >
-        {#each records as record (record.id)}
-          {@const lamp = lampForReservation(record)}
-          {@const date = day(record.starts_at)}
-          {@const note = latestReply(record)}
-          <!-- The text is the keyboard way in; a click anywhere else on the
-               card (bar its buttons) opens the same sheet. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <li
-            class="res"
-            class:faded={lamp.tone === "off"}
-            data-motion="item"
-            transition:arrive
-            animate:slide
-            onclick={(event) => {
-              if (!(event.target as HTMLElement).closest("button"))
-                showDetail(record);
-            }}
-          >
-            <div class="when">
-              <span class="wk">{weekdayLabel(date)}</span>
-              <span class="figure md">{date.slice(5).replace("-", "/")}</span>
-            </div>
-            <button
-              type="button"
-              class="what"
-              aria-haspopup="dialog"
-              onclick={() => showDetail(record)}
-            >
-              <span class="title">
-                <b>{record.room_name || "教室借用"}</b>
-                <span class="time"
-                  ><span class="figure">{formatTime(record.starts_at)}</span
-                  >–<span class="figure">{formatTime(record.ends_at)}</span
-                  ></span
-                >
-              </span>
-              <span class="meta"
-                >{modeLabel(record.mode)}・{record.attendees} 人・<span
-                  class="purpose">{record.purpose}</span
-                ></span
-              >
-              <!-- One note line on every card, empty or not, so all states share a height. -->
-              <span class="note" aria-hidden={!note}>
-                {note || "\u00a0"}
-              </span>
-            </button>
-            <div class="state">
-              {#if cancellable(record)}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy === record.id}
-                  onclick={() => askCancel(record)}>取消借用</Button
-                >
-              {/if}
-              <Light
-                tone={lamp.tone}
-                label={lamp.label}
-                detail={lamp.detail}
-                pulse={lamp.pulse}
-              />
-            </div>
-          </li>
-        {/each}
-      </ol>
-      <div class="pager">
+      <div class="paged">
         <Pager
           label="借用紀錄分頁"
           {offset}
@@ -404,10 +376,92 @@
           onpage={page}
           onsize={setSize}
         />
+        <ol
+          class="list records"
+          aria-label="借用紀錄"
+          use:motion={{
+            kind: "results",
+            key: `${status}:${shownVersion}:${offset}:${limit}:${sort}`,
+          }}
+        >
+          {#each records as record (record.id)}
+            {@const lamp = lampForReservation(record)}
+            {@const date = day(record.starts_at)}
+            {@const note = latestReply(record)}
+            <!-- The text is the keyboard way in; a click anywhere else on the
+               card (bar its buttons) opens the same sheet. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <li
+              class="res"
+              class:faded={lamp.tone === "off"}
+              data-motion="item"
+              transition:arrive
+              animate:slide
+              onclick={(event) => {
+                if (!(event.target as HTMLElement).closest("button"))
+                  showDetail(record);
+              }}
+            >
+              <div class="when">
+                <span class="wk">{weekdayLabel(date)}</span>
+                <span class="figure md">{date.slice(5).replace("-", "/")}</span>
+              </div>
+              <button
+                type="button"
+                class="what"
+                aria-haspopup="dialog"
+                onclick={() => showDetail(record)}
+              >
+                <span class="title">
+                  <b>{record.room_name || "教室借用"}</b>
+                  <span class="time"
+                    ><span class="figure">{formatTime(record.starts_at)}</span
+                    >–<span class="figure">{formatTime(record.ends_at)}</span
+                    ></span
+                  >
+                </span>
+                <span class="meta"
+                  >{modeLabel(record.mode)}・{record.attendees} 人・<span
+                    class="purpose">{record.purpose}</span
+                  ></span
+                >
+                <!-- One note line on every card, empty or not, so all states share a height. -->
+                <span class="note" aria-hidden={!note}>
+                  {note || "\u00a0"}
+                </span>
+              </button>
+              <div class="state">
+                {#if cancellable(record)}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy === record.id}
+                    onclick={() => askCancel(record)}>取消借用</Button
+                  >
+                {/if}
+                <Light
+                  tone={lamp.tone}
+                  label={lamp.label}
+                  detail={lamp.detail}
+                  pulse={lamp.pulse}
+                />
+              </div>
+            </li>
+          {/each}
+        </ol>
+        <div class="foot">
+          <p class="hint">
+            審核中與已核准的借用可在這裡取消；交付鑰匙後需由管理員處理。
+          </p>
+          <Pager
+            label="借用紀錄分頁（列表下方）"
+            {offset}
+            {limit}
+            {total}
+            onpage={page}
+          />
+        </div>
       </div>
-      <p class="hint">
-        審核中與已核准的借用可在這裡取消；交付鑰匙後需由管理員處理。
-      </p>
     {/if}
   {/if}
 </div>
@@ -597,12 +651,24 @@
     gap: 14px;
     padding: 14px 20px;
   }
-  .pager {
+  /* Pager, list, then the note with the pager again: one block. */
+  .paged {
     display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
-    font-weight: 700;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .foot .hint {
+    flex: 1 1 280px;
+  }
+  .foot :global(.pager) {
+    margin-left: auto;
   }
   .sort {
     display: flex;

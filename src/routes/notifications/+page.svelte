@@ -13,10 +13,13 @@
   } from "$lib/api";
   import { onMount } from "svelte";
   import Pager from "$lib/ui/Pager.svelte";
+  import PagerBone from "$lib/ui/PagerBone.svelte";
   import {
     PAGE_SIZES,
     clampOffset,
-    revealTop,
+    fitRows,
+    skeletonRows,
+    turnPage,
     saveSize,
     savedSize,
   } from "$lib/ui/paging";
@@ -192,8 +195,18 @@
       </div>
     </div>
 
-    {#if loading}
-      <LoadingShape kind="notice" count={3} label="正在載入通知" />
+    <!-- Notices on hand (kept by the app) show at once; bones only before
+         the first ones ever came. -->
+    {#if loading && !$notices.length}
+      <div class="paged">
+        <PagerBone />
+        <LoadingShape
+          kind="notice"
+          count={skeletonRows(limit, 0, 0, fitRows("notice"))}
+          label="正在載入通知"
+        />
+        <PagerBone sizes={false} />
+      </div>
     {:else if error}
       <EmptyState
         icon="bell"
@@ -212,65 +225,79 @@
         body="借用申請與審核更新會顯示在這裡。"
       />
     {:else}
-      <ol
-        class="list notices"
-        aria-label="通知列表"
-        aria-live="polite"
-        use:motion={{ kind: "results", key: filter }}
-      >
-        {#each shown as notice (notice.id)}
-          <li class="notice" class:unread={!notice.read_at} data-motion="item">
-            <span
-              class="dot"
-              role="img"
-              aria-label={notice.read_at ? "已讀" : "未讀"}
-            ></span>
-            <div class="body">
-              <p class="title">
-                <b>{notice.title}</b>
-                {#if !notice.read_at}<span class="tag">未讀</span>{/if}
-              </p>
-              <p class="text">{notice.body}</p>
-              <p class="meta">
-                <time datetime={notice.created_at}
-                  >{formatDateTime(notice.created_at)}</time
+      <div class="paged">
+        {@render pager(true)}
+        <ol
+          class="list notices"
+          aria-label="通知列表"
+          aria-live="polite"
+          use:motion={{ kind: "results", key: filter }}
+        >
+          {#each shown as notice (notice.id)}
+            <li
+              class="notice"
+              class:unread={!notice.read_at}
+              data-motion="item"
+            >
+              <span
+                class="dot"
+                role="img"
+                aria-label={notice.read_at ? "已讀" : "未讀"}
+              ></span>
+              <div class="body">
+                <p class="title">
+                  <b>{notice.title}</b>
+                  {#if !notice.read_at}<span class="tag">未讀</span>{/if}
+                </p>
+                <p class="text">{notice.body}</p>
+                <p class="meta">
+                  <time datetime={notice.created_at}
+                    >{formatDateTime(notice.created_at)}</time
+                  >
+                  {#if notice.reservation_id}<a href="/reservations"
+                      >查看借用紀錄 →</a
+                    >{/if}
+                </p>
+              </div>
+              {#if !notice.read_at}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy === notice.id || busy === "all"}
+                  onclick={() => read(notice.id)}>標記已讀</Button
                 >
-                {#if notice.reservation_id}<a href="/reservations"
-                    >查看借用紀錄 →</a
-                  >{/if}
-              </p>
-            </div>
-            {#if !notice.read_at}
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy === notice.id || busy === "all"}
-                onclick={() => read(notice.id)}>標記已讀</Button
-              >
-            {/if}
-          </li>
-        {/each}
-      </ol>
-      <Pager
-        label="通知分頁"
-        offset={clampOffset(offset, limit, filtered.length)}
-        {limit}
-        total={filtered.length}
-        unit="則"
-        sizes={PAGE_SIZES}
-        onpage={(delta) => {
-          offset = clampOffset(offset, limit, filtered.length) + delta * limit;
-          revealTop(".notices");
-        }}
-        onsize={(size) => {
-          limit = size;
-          offset = 0;
-          saveSize(SIZE_KEY, size);
-        }}
-      />
+              {/if}
+            </li>
+          {/each}
+        </ol>
+        <div class="foot">{@render pager(false)}</div>
+      </div>
     {/if}
   {/if}
 </div>
+
+<!-- Above the list with the page size; below it, count and turns again. -->
+{#snippet pager(top: boolean)}
+  <Pager
+    label={top ? "通知分頁" : "通知分頁（列表下方）"}
+    offset={clampOffset(offset, limit, filtered.length)}
+    {limit}
+    total={filtered.length}
+    unit="則"
+    sizes={top ? PAGE_SIZES : undefined}
+    onpage={(delta) => {
+      const next = clampOffset(offset, limit, filtered.length) + delta * limit;
+      void turnPage(".paged", () => {
+        offset = next;
+      });
+    }}
+    onsize={(size) => {
+      limit = size;
+      offset = 0;
+      saveSize(SIZE_KEY, size);
+    }}
+  />
+{/snippet}
 
 <style>
   .page {
@@ -324,6 +351,16 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+  }
+  /* Pager, list, pager again: one block. */
+  .paged {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .foot {
+    display: flex;
+    justify-content: flex-end;
   }
   .list {
     display: flex;

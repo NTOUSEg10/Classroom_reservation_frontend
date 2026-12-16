@@ -282,6 +282,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    animation: late 0s 200ms both;
   }
   .shape[data-kind="lines"] {
     gap: 10px;

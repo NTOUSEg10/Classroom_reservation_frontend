@@ -74,6 +74,17 @@ html::-webkit-scrollbar-thumb:hover,
 body::-webkit-scrollbar-thumb:hover {
   background: var(--board-muted);
 }
+/* Skeletons stay unseen for their first 200ms (DESIGN.md: a load quicker
+   than that shows none), but already take their room, so nothing shifts
+   when they do show. Reduced motion drops animations: shown at once. */
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

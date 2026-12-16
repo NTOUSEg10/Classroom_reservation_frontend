@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { tabFrom, tabHref } from "$lib/ui/tabParam";
@@ -35,8 +35,11 @@
   import Pager from "$lib/ui/Pager.svelte";
   import Select from "$lib/ui/Select.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
+  import { recall, remember } from "$lib/recall";
   import Tabs from "$lib/ui/Tabs.svelte";
   import UpdatePill from "$lib/ui/UpdatePill.svelte";
+  import PagerBone from "$lib/ui/PagerBone.svelte";
+  import { fitRows, skeletonRows, turnPage } from "$lib/ui/paging";
   import {
     autoRefresh,
     diffById,
@@ -255,10 +258,19 @@
   });
 
   // quiet: refresh after an action without swapping the table for bones.
-  async function load(quiet = false) {
+  // A view seen before (tab, filter, page) shows its last answer at once
+  // while the fresh one comes; not after an action, whose rows it predates.
+  async function load(quiet = false, reuse = !quiet) {
     if (!active) return;
     const current = ++generation;
-    if (!quiet) loading = true;
+    // Untracked: load runs inside an effect that must not rerun on these.
+    const { key, kept } = untrack(() => {
+      const key = viewKey();
+      const kept = reuse ? recall<Snapshot>($session?.user.id, key) : undefined;
+      if (kept) applySnapshot(kept);
+      return { key, kept };
+    });
+    if (!quiet) loading = !kept;
     error = "";
     pending = null;
     try {
@@ -278,6 +290,7 @@
         $profile?.role === "admin";
       const snapshot = await fetchTab();
       if (!valid()) return;
+      remember(owner, key, snapshot);
       applySnapshot(snapshot);
     } catch (cause) {
       if (active && current === generation) error = message(cause);
@@ -286,6 +299,15 @@
     }
   }
 
+  // What a fetch of the open tab depends on: one remembered answer each.
+  const viewKey = () =>
+    tab === "users"
+      ? `admin:users:${limit}:${userOffset}`
+      : tab === "violations"
+        ? `admin:violations:${limit}:${violationOffset}`
+        : tab === "maps"
+          ? "admin:rooms"
+          : `admin:${tab}:${tab === "records" ? filterStatus : ""}:${limit}:${recordOffset}`;
   // The open tab's rows, from the server, at the current page.
   async function fetchTab(): Promise<Snapshot> {
     if (tab === "pending" || tab === "records") {
@@ -370,9 +392,11 @@
     if ($profile?.role !== "admin") return;
     const current = generation;
     const owner = $session?.user.id;
+    const key = viewKey();
     const snapshot = await fetchTab();
     if (!active || current !== generation || loading) return;
     if ($session?.user.id !== owner || snapshot.kind === "rooms") return;
+    remember(owner, key, snapshot);
     const shown = shownRows(snapshot.kind);
     const diff = diffById(shown, snapshot.items);
     const sameOrder =
@@ -389,6 +413,55 @@
         count: pageChanges(diff, shownTotal(snapshot.kind), snapshot.total),
       };
   }
+  // The open tab's paging, for the pagers above and below its table.
+  const paging = $derived(
+    tab === "users"
+      ? {
+          label: "使用者分頁",
+          offset: userOffset,
+          total: userTotal,
+          unit: "人",
+          disabled: false,
+        }
+      : tab === "violations"
+        ? {
+            label: "違規紀錄分頁",
+            offset: violationOffset,
+            total: violationTotal,
+            unit: "筆",
+            disabled: busy !== "",
+          }
+        : {
+            label: "借用紀錄分頁",
+            offset: recordOffset,
+            total: recordTotal,
+            unit: "筆",
+            disabled: false,
+          },
+  );
+  // Page turns keep the table on screen (dimmed if slow) instead of bones,
+  // and its rows are swapped without the leave slide; from the pager below
+  // a long table, scroll back up first, then swap.
+  let turning = $state(false);
+  let swapping = false;
+  async function goPage(delta: -1 | 1) {
+    if (swapping) return;
+    swapping = true;
+    await turnPage(".paged", async () => {
+      if (tab === "users") userOffset += delta * limit;
+      else if (tab === "violations") violationOffset += delta * limit;
+      else recordOffset += delta * limit;
+      turning = true;
+      await load(true, true);
+      await tick();
+      turning = false;
+    });
+    swapping = false;
+  }
+  // A handled row slides out; a whole page swapped does not.
+  const leaveRow = (node: Element) =>
+    swapping ? { duration: 0 } : leave(node);
+  const closeRows = () => (swapping ? { duration: 0 } : closeGap());
   function applyPending() {
     if (!pending) return;
     applySnapshot(pending.snapshot);
@@ -398,6 +471,8 @@
 
   function changeTab() {
     replaceState(tabHref(page.url, tab, "pending"), page.state);
+    // 借用審核 and 借用紀錄 share the record list: its size is unknown now.
+    recordTotal = 0;
     recordOffset = 0;
     userOffset = 0;
     violationOffset = 0;
@@ -609,8 +684,39 @@
   });
 </script>
 
-<!-- Waiting rows: the pill sits in the pager row under the table; with the
-     pager scrolled out of view it waits above the screen's bottom edge. -->
+<!-- Above the table: size, waiting rows, count, page turns. Below it: the
+     notes, and the count and page turns again for long pages. -->
+{#snippet pagerTop()}
+  {@render pill()}
+  <Pager
+    label={paging.label}
+    sizes={PAGE_SIZES}
+    onsize={setLimit}
+    offset={paging.offset}
+    {limit}
+    total={paging.total}
+    unit={paging.unit}
+    disabled={paging.disabled}
+    onpage={goPage}
+  />
+{/snippet}
+{#snippet pagerFoot(note: string)}
+  <div class="foot">
+    {#if note}<p class="note">{note}</p>{/if}
+    <Pager
+      label="{paging.label}（表格下方）"
+      offset={paging.offset}
+      {limit}
+      total={paging.total}
+      unit={paging.unit}
+      disabled={paging.disabled}
+      onpage={goPage}
+    />
+  </div>
+{/snippet}
+
+<!-- Waiting rows: the pill lies in the pager row above the table and, as
+     the table scrolls up, stays just under the page header. -->
 {#snippet pill()}
   {#if pending}<div class="pill-slot">
       <UpdatePill count={pending.count} onapply={applyPending} />
@@ -686,121 +792,127 @@
     </Tabs>
 
     {#if tab === "pending" || tab === "records"}
-      {#if tab === "pending"}
-        <div class="toolbar">
-          <p class="note">
-            依申請時間排序，先到先審。「檢查」只比對本頁列出的申請。
-          </p>
-        </div>
-      {/if}
       {#if loading}
-        <LoadingShape
-          kind="table"
-          count={4}
-          headers={recordColumns}
-          label="正在載入借用紀錄"
-        />
+        <div class="paged" class:turning>
+          <PagerBone />
+          <LoadingShape
+            kind="table"
+            count={skeletonRows(
+              limit,
+              paging.total,
+              paging.offset,
+              fitRows("table"),
+            )}
+            headers={recordColumns}
+            label="正在載入借用紀錄"
+          />
+          <PagerBone sizes={false} />
+        </div>
       {:else if error}
         {@render loadError()}
       {:else if records.length}
-        <div class="table-wrap">
-          <table>
-            {@render tableHead(recordColumns)}
-            <tbody use:motion={{ kind: "results", key: tab }}>
-              {#each records as record (record.id)}
-                {@const lamp = lampForReservation(record)}
-                {@const note = latestReply(record)}
-                <tr data-motion="item" out:leave animate:flip={closeGap()}>
-                  <th scope="row">
-                    <span class="line"
-                      ><b>{record.user_name || record.user_id}</b></span
-                    >
-                    <span class="sub mono" title="紀錄編號"
-                      >{record.id.slice(0, 8)}</span
-                    >
-                  </th>
-                  <td>
-                    <span class="line" title={record.room_name}
-                      ><b>{record.room_name || "教室借用"}</b></span
-                    >
-                  </td>
-                  <td>
-                    <span class="line figure t"
-                      >{formatTime(record.starts_at)}–{formatTime(
-                        record.ends_at,
-                      )}</span
-                    >
-                    <span class="sub">{shortDate(day(record.starts_at))}</span>
-                  </td>
-                  <td class="num">
-                    <span class="line figure t">{record.attendees}</span>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      class="line open"
-                      aria-haspopup="dialog"
-                      title="查看借用詳情"
-                      onclick={() => showDetail(record)}
-                      >{record.purpose}</button
-                    >
-                    {#if note}<span class="sub">{note}</span>{/if}
-                  </td>
-                  <td>
-                    <span class="line box">
-                      {#if tab === "pending"}
-                        {#if overlaps.has(record.id)}
-                          <Light tone="wait" label="與其他申請重疊" size="sm" />
+        <div class="paged" class:turning>
+          {@render pagerTop()}
+          <div class="table-wrap">
+            <table>
+              {@render tableHead(recordColumns)}
+              <tbody use:motion={{ kind: "results", key: tab }}>
+                {#each records as record (record.id)}
+                  {@const lamp = lampForReservation(record)}
+                  {@const note = latestReply(record)}
+                  <tr
+                    data-motion="item"
+                    out:leaveRow
+                    animate:flip={closeRows()}
+                  >
+                    <th scope="row">
+                      <span class="line"
+                        ><b>{record.user_name || record.user_id}</b></span
+                      >
+                      <span class="sub mono" title="紀錄編號"
+                        >{record.id.slice(0, 8)}</span
+                      >
+                    </th>
+                    <td>
+                      <span class="line" title={record.room_name}
+                        ><b>{record.room_name || "教室借用"}</b></span
+                      >
+                    </td>
+                    <td>
+                      <span class="line figure t"
+                        >{formatTime(record.starts_at)}–{formatTime(
+                          record.ends_at,
+                        )}</span
+                      >
+                      <span class="sub">{shortDate(day(record.starts_at))}</span
+                      >
+                    </td>
+                    <td class="num">
+                      <span class="line figure t">{record.attendees}</span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="line open"
+                        aria-haspopup="dialog"
+                        title="查看借用詳情"
+                        onclick={() => showDetail(record)}
+                        >{record.purpose}</button
+                      >
+                      {#if note}<span class="sub">{note}</span>{/if}
+                    </td>
+                    <td>
+                      <span class="line box">
+                        {#if tab === "pending"}
+                          {#if overlaps.has(record.id)}
+                            <Light
+                              tone="wait"
+                              label="與其他申請重疊"
+                              size="sm"
+                            />
+                          {:else}
+                            <Light tone="ok" label="本頁無重疊" size="sm" />
+                          {/if}
                         {:else}
-                          <Light tone="ok" label="本頁無重疊" size="sm" />
+                          <Light
+                            tone={lamp.tone}
+                            label={lamp.label}
+                            pulse={lamp.pulse}
+                            size="sm"
+                          />
                         {/if}
-                      {:else}
-                        <Light
-                          tone={lamp.tone}
-                          label={lamp.label}
-                          pulse={lamp.pulse}
-                          size="sm"
-                        />
-                      {/if}
-                    </span>
-                    {#if tab !== "pending" && lamp.detail}<span class="sub"
-                        >{lamp.detail}</span
-                      >{/if}
-                  </td>
-                  <td>
-                    <div class="line box actions">
-                      {#each transitions[record.status] as action (action.next)}
-                        <Button
-                          variant={action.variant}
-                          size="sm"
-                          disabled={busy === record.id}
-                          onclick={() =>
-                            ask({ kind: "status", record, action })}
-                          >{action.label}</Button
-                        >
-                      {:else}
-                        <span class="dash">—</span>
-                      {/each}
-                    </div>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+                      </span>
+                      {#if tab !== "pending" && lamp.detail}<span class="sub"
+                          >{lamp.detail}</span
+                        >{/if}
+                    </td>
+                    <td>
+                      <div class="line box actions">
+                        {#each transitions[record.status] as action (action.next)}
+                          <Button
+                            variant={action.variant}
+                            size="sm"
+                            disabled={busy === record.id}
+                            onclick={() =>
+                              ask({ kind: "status", record, action })}
+                            >{action.label}</Button
+                          >
+                        {:else}
+                          <span class="dash">—</span>
+                        {/each}
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {@render pagerFoot(
+            tab === "pending"
+              ? "依申請時間排序，先到先審。「檢查」只比對本頁列出的申請。"
+              : "",
+          )}
         </div>
-        {@render pill()}
-        <Pager
-          label="借用紀錄分頁"
-          sizes={PAGE_SIZES}
-          onsize={setLimit}
-          offset={recordOffset}
-          {limit}
-          total={recordTotal}
-          onpage={(delta) => {
-            recordOffset += delta * limit;
-            void load();
-          }}
-        />
       {:else}
         <EmptyState
           icon="check"
@@ -811,88 +923,87 @@
         />
       {/if}
     {:else if tab === "users" && loading}
-      <LoadingShape
-        kind="table"
-        count={4}
-        headers={userColumns}
-        actions={1}
-        label="正在載入使用者"
-      />
+      <div class="paged" class:turning>
+        <PagerBone />
+        <LoadingShape
+          kind="table"
+          count={skeletonRows(
+            limit,
+            paging.total,
+            paging.offset,
+            fitRows("table"),
+          )}
+          headers={userColumns}
+          actions={1}
+          label="正在載入使用者"
+        />
+        <PagerBone sizes={false} />
+      </div>
     {:else if tab === "users" && error}
       {@render loadError()}
     {:else if tab === "users"}
-      <div class="table-wrap">
-        <table>
-          {@render tableHead(userColumns)}
-          <tbody use:motion={{ kind: "results", key: tab }}>
-            {#each users as user (user.id)}
-              <tr data-motion="item" out:leave animate:flip={closeGap()}>
-                <th scope="row">
-                  <span class="line box"
-                    ><b class="clip" title={user.name}>{user.name}</b><span
-                      class="role"
-                      >{user.role === "admin" ? "管理員" : "借用人"}</span
-                    ></span
-                  >
-                </th>
-                <td>
-                  <span class="line" title={user.department}
-                    >{user.department}</span
-                  >
-                  <span class="sub figure">{user.institutional_id}</span>
-                </td>
-                <td>
-                  <span class="line" title={user.email}>{user.email}</span>
-                  <span class="sub">{user.phone}</span>
-                </td>
-                <td>
-                  <span class="line box"
-                    ><Light
-                      tone={user.verified ? "ok" : "wait"}
-                      label={user.verified ? "已驗證" : "未驗證"}
-                      size="sm"
-                    /></span
-                  >
-                </td>
-                <td>
-                  <span class="line box"
-                    ><Light
-                      tone={user.suspended ? "busy" : "ok"}
-                      label={user.suspended ? "已停權" : "正常"}
-                      size="sm"
-                    /></span
-                  >
-                </td>
-                <td>
-                  <div class="line box actions">
-                    <Button
-                      variant={user.suspended ? "board" : "secondary"}
-                      size="sm"
-                      disabled={busy === user.id || user.id === $profile?.id}
-                      onclick={() => ask({ kind: "suspend", user })}
-                      >{user.suspended ? "恢復帳號" : "停權帳號"}</Button
+      <div class="paged" class:turning>
+        {@render pagerTop()}
+        <div class="table-wrap">
+          <table>
+            {@render tableHead(userColumns)}
+            <tbody use:motion={{ kind: "results", key: tab }}>
+              {#each users as user (user.id)}
+                <tr data-motion="item" out:leaveRow animate:flip={closeRows()}>
+                  <th scope="row">
+                    <span class="line box"
+                      ><b class="clip" title={user.name}>{user.name}</b><span
+                        class="role"
+                        >{user.role === "admin" ? "管理員" : "借用人"}</span
+                      ></span
                     >
-                  </div>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+                  </th>
+                  <td>
+                    <span class="line" title={user.department}
+                      >{user.department}</span
+                    >
+                    <span class="sub figure">{user.institutional_id}</span>
+                  </td>
+                  <td>
+                    <span class="line" title={user.email}>{user.email}</span>
+                    <span class="sub">{user.phone}</span>
+                  </td>
+                  <td>
+                    <span class="line box"
+                      ><Light
+                        tone={user.verified ? "ok" : "wait"}
+                        label={user.verified ? "已驗證" : "未驗證"}
+                        size="sm"
+                      /></span
+                    >
+                  </td>
+                  <td>
+                    <span class="line box"
+                      ><Light
+                        tone={user.suspended ? "busy" : "ok"}
+                        label={user.suspended ? "已停權" : "正常"}
+                        size="sm"
+                      /></span
+                    >
+                  </td>
+                  <td>
+                    <div class="line box actions">
+                      <Button
+                        variant={user.suspended ? "board" : "secondary"}
+                        size="sm"
+                        disabled={busy === user.id || user.id === $profile?.id}
+                        onclick={() => ask({ kind: "suspend", user })}
+                        >{user.suspended ? "恢復帳號" : "停權帳號"}</Button
+                      >
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {@render pagerFoot("")}
       </div>
-      {@render pill()}
-      <Pager
-        label="使用者分頁"
-        sizes={PAGE_SIZES}
-        onsize={setLimit}
-        offset={userOffset}
-        {limit}
-        total={userTotal}
-        unit="人"
-        onpage={(delta) => {
-          userOffset += delta * limit;
-          void load();
-        }}
-      />
     {:else if tab === "violations"}
       <section class="card" aria-labelledby="violation-form-title">
         <div class="card-head">
@@ -976,86 +1087,89 @@
       </section>
 
       {#if loading}
-        <LoadingShape
-          kind="table"
-          count={3}
-          headers={violationColumns}
-          actions={1}
-          label="正在載入違規紀錄"
-        />
+        <div class="paged" class:turning>
+          <PagerBone />
+          <LoadingShape
+            kind="table"
+            count={skeletonRows(
+              limit,
+              paging.total,
+              paging.offset,
+              fitRows("table"),
+            )}
+            headers={violationColumns}
+            actions={1}
+            label="正在載入違規紀錄"
+          />
+          <PagerBone sizes={false} />
+        </div>
       {:else if error}
         {@render loadError()}
       {:else if violations.length}
-        <div class="table-wrap">
-          <table>
-            {@render tableHead(violationColumns)}
-            <tbody use:motion={{ kind: "results", key: tab }}>
-              {#each violations as violation (violation.id)}
-                {@const who =
-                  violation.user_name ||
-                  users.find((user) => user.id === violation.user_id)?.name ||
-                  violation.user_id}
-                <tr data-motion="item" out:leave animate:flip={closeGap()}>
-                  <th scope="row">
-                    <span class="line" title={who}><b>{who}</b></span>
-                    {#if violation.institutional_id}<span class="sub figure"
-                        >{violation.institutional_id}</span
-                      >{/if}
-                  </th>
-                  <td class="num">
-                    <span class="line figure t">{violation.points}</span>
-                  </td>
-                  <td>
-                    <span class="line" title={violation.reason}
-                      >{violation.reason}</span
-                    >
-                  </td>
-                  <td>
-                    <span class="line"
-                      >{formatDateTime(violation.created_at)}</span
-                    >
-                  </td>
-                  <td>
-                    <span class="line box"
-                      ><Light
-                        tone={violation.resolved ? "off" : "wait"}
-                        label={violation.resolved ? "已結案" : "未結案"}
-                        size="sm"
-                      /></span
-                    >
-                  </td>
-                  <td>
-                    <div class="line box actions">
-                      {#if !violation.resolved}
-                        <Button
-                          variant="secondary"
+        <div class="paged" class:turning>
+          {@render pagerTop()}
+          <div class="table-wrap">
+            <table>
+              {@render tableHead(violationColumns)}
+              <tbody use:motion={{ kind: "results", key: tab }}>
+                {#each violations as violation (violation.id)}
+                  {@const who =
+                    violation.user_name ||
+                    users.find((user) => user.id === violation.user_id)?.name ||
+                    violation.user_id}
+                  <tr
+                    data-motion="item"
+                    out:leaveRow
+                    animate:flip={closeRows()}
+                  >
+                    <th scope="row">
+                      <span class="line" title={who}><b>{who}</b></span>
+                      {#if violation.institutional_id}<span class="sub figure"
+                          >{violation.institutional_id}</span
+                        >{/if}
+                    </th>
+                    <td class="num">
+                      <span class="line figure t">{violation.points}</span>
+                    </td>
+                    <td>
+                      <span class="line" title={violation.reason}
+                        >{violation.reason}</span
+                      >
+                    </td>
+                    <td>
+                      <span class="line"
+                        >{formatDateTime(violation.created_at)}</span
+                      >
+                    </td>
+                    <td>
+                      <span class="line box"
+                        ><Light
+                          tone={violation.resolved ? "off" : "wait"}
+                          label={violation.resolved ? "已結案" : "未結案"}
                           size="sm"
-                          disabled={busy === violation.id}
-                          onclick={() => ask({ kind: "resolve", violation })}
-                          >違規結案</Button
-                        >
-                      {:else}<span class="dash">—</span>{/if}
-                    </div>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+                        /></span
+                      >
+                    </td>
+                    <td>
+                      <div class="line box actions">
+                        {#if !violation.resolved}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busy === violation.id}
+                            onclick={() => ask({ kind: "resolve", violation })}
+                            >違規結案</Button
+                          >
+                        {:else}<span class="dash">—</span>{/if}
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {@render pagerFoot("")}
         </div>
-        {@render pill()}
-        <Pager
-          label="違規紀錄分頁"
-          sizes={PAGE_SIZES}
-          onsize={setLimit}
-          offset={violationOffset}
-          {limit}
-          total={violationTotal}
-          disabled={busy !== ""}
-          onpage={(delta) => {
-            violationOffset += delta * limit;
-            void load();
-          }}
-        />
       {:else}
         <EmptyState
           icon="list"
@@ -1279,12 +1393,6 @@
     border-left: 4px solid var(--lamp-busy);
     font-weight: 700;
   }
-  .toolbar {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-  }
   .inline-filter {
     display: flex;
     align-items: center;
@@ -1310,15 +1418,31 @@
     color: var(--lamp-wait-text);
     font-weight: 700;
   }
-  /* Zero height, so the column's 20px gap is taken back: the pill lies over
-     the pager's first line (44px high), centred, and sticks above the
-     viewport floor (toast distance) while the pager is below it. */
+  /* Pager, table, notes and the pager again, as one block: the pill's
+     sticky range ends with the table. */
+  .paged {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  /* A page turn keeps the old rows until the new ones arrive; dimmed only
+     if that takes a moment, so a quick turn does not flash. */
+  .paged .table-wrap {
+    transition: opacity 120ms ease;
+  }
+  .paged.turning .table-wrap {
+    opacity: 0.55;
+    transition-delay: 150ms;
+  }
+  /* Zero height (the gap after it is taken back): the pill lies over the
+     pager's first line (44px high), centred, and while the table scrolls
+     up it stays 20px under the page header. */
   .pill-slot {
     position: sticky;
-    bottom: calc(var(--footer-height) + 20px + 39px);
+    top: calc(var(--header-height) + 20px);
     z-index: 3;
     height: 0;
-    margin-bottom: -20px;
+    margin-bottom: -16px;
     display: flex;
     justify-content: center;
     pointer-events: none;
@@ -1327,6 +1451,20 @@
     flex: none;
     transform: translateY(5px);
     pointer-events: auto;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .foot .note {
+    flex: 1 1 280px;
+    margin: 0;
+  }
+  .foot :global(.pager) {
+    margin-left: auto;
   }
   .table-wrap {
     overflow-x: auto;
@@ -1579,6 +1717,13 @@
   @media (max-width: 720px) {
     .row3 {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  /* Phone: the pager's first line holds only 每頁; the pill sits on its
+     right. */
+  @media (max-width: 720px) {
+    .pill-slot {
+      justify-content: flex-end;
     }
   }
 </style>
