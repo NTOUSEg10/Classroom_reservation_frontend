@@ -408,8 +408,7 @@
     z-index: calc(var(--z-header) + 1);
     min-width: 220px;
     background: var(--paper);
-    border: var(--border) solid var(--board);
-    box-shadow: var(--shadow-raise);
+    border: var(--border) solid var(--board); /* flat: no offset shadow under a menu */
     animation: drop var(--duration-base) var(--ease-out);
   }
   .pop:global([data-side="up"]) {

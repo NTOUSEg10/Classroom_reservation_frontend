@@ -7,6 +7,8 @@
   --board: #1f3460;
   --board-muted: #b8c6dd; /* secondary text on board, 7.1:1 */
   --board-line: #5a6e95; /* outlines on board */
+  --board-rule: #758baf; /* header button bars at rest */
+  --gold-hover: #d9a441c7; /* header button bar on hover: gold, see-through */
 
   /* Gold: fills only (buttons, selected, current page) with dark text on top */
   --gold: #d9a441;

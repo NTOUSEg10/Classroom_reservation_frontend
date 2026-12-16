@@ -264,8 +264,7 @@
     max-width: calc(100vw - 32px);
     padding: 14px;
     background: var(--paper);
-    border: var(--border) solid var(--board);
-    box-shadow: var(--shadow-raise);
+    border: var(--border) solid var(--board); /* flat: no offset shadow under a menu */
     animation: drop var(--duration-base) var(--ease-out);
   }
   .calendar.end {

@@ -242,8 +242,7 @@
     padding: 4px 0;
     list-style: none;
     background: var(--paper);
-    border: var(--border) solid var(--board);
-    box-shadow: var(--shadow-raise);
+    border: var(--border) solid var(--board); /* flat: no offset shadow under a menu */
     animation: drop var(--duration-base) var(--ease-out);
   }
   li {

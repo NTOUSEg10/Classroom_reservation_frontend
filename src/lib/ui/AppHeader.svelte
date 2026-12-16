@@ -58,7 +58,21 @@
 
 <header class="app-header">
   <a class="logo" href="/">
-    <span class="mark" aria-hidden="true"><Icon name="arrow" size={20} /></span>
+    <!-- The site mark (as favicon.svg): a college gable over the sea. -->
+    <svg class="mark" viewBox="8 10 48 46" aria-hidden="true"
+      ><path d="M12 26L32 13l20 13z" fill="var(--gold)" /><path
+        d="M18 30v13M27 30v13M37 30v13M46 30v13"
+        stroke="var(--paper)"
+        stroke-width="4.5"
+        stroke-linecap="round"
+      /><path
+        d="M8 52c4-4 8-4 12 0s8 4 12 0 8-4 12 0 8 4 12 0"
+        fill="none"
+        stroke="var(--gold)"
+        stroke-width="4"
+        stroke-linecap="round"
+      /></svg
+    >
     <span class="brand-text">
       <strong>海大教室借用</strong>
       <span class="sub">NTOU ROOMS</span>
@@ -183,12 +197,10 @@
     gap: 12px;
   }
   .mark {
+    flex: none;
     width: 34px;
     height: 34px;
-    display: grid;
-    place-items: center;
-    background: var(--gold);
-    color: var(--on-gold);
+    overflow: visible;
   }
   .brand-text {
     display: flex;
@@ -206,26 +218,31 @@
     letter-spacing: 0.2em;
     color: var(--board-muted);
   }
+  /* No gap: the four bars join into one rule; each still lights alone. */
   nav {
     flex: 1;
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
   }
   .nav-item,
   .account {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 16px;
+    padding: 0 18px; /* +2px each side for the gap that went */
     border-top: 3px solid transparent;
-    border-bottom: 3px solid transparent;
+    border-bottom: 3px solid var(--board-rule);
     color: var(--board-muted);
-    transition: color var(--duration-fast) var(--ease-out);
+    transition:
+      color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out);
   }
+  /* Every header button stands on a grey-blue bar; hover lights it the
+     gold of the current page. */
   .nav-item:hover,
   .account:hover {
     color: var(--paper);
+    border-bottom-color: var(--gold-hover);
   }
   .nav-item.on,
   .account.on {

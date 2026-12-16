@@ -8,7 +8,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || "海大教室借用平台", {
       body: data.body || "您的借用狀態已更新，請至通知中心查看。",
-      icon: "/favicon.svg",
+      icon: "/icon-192.png", // PNG: Android notifications do not draw SVG
       tag: data.id || "reservation-update",
       data: { url: "/notifications" },
     }),

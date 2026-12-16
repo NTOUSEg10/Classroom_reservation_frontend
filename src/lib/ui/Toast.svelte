@@ -36,8 +36,9 @@
     padding: 14px 16px 14px 18px;
     background: var(--board);
     color: var(--paper);
+    /* No offset shadow: it ran past the gold edge, which should be one
+       unbroken stripe from top to bottom. */
     border-left: 6px solid var(--gold);
-    box-shadow: var(--shadow-raise);
     animation: rise var(--duration-slow) var(--ease-out);
   }
   p {
