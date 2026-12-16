@@ -13,6 +13,7 @@
   import Button from "$lib/ui/Button.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
+  import { motion } from "$lib/motion";
   import Segmented from "$lib/ui/Segmented.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Toast from "$lib/ui/Toast.svelte";
@@ -159,9 +160,14 @@
         body="借用申請與審核更新會顯示在這裡。"
       />
     {:else}
-      <ol class="list notices" aria-label="通知列表" aria-live="polite">
+      <ol
+        class="list notices"
+        aria-label="通知列表"
+        aria-live="polite"
+        use:motion={{ kind: "results", key: filter }}
+      >
         {#each shown as notice (notice.id)}
-          <li class="notice" class:unread={!notice.read_at}>
+          <li class="notice" class:unread={!notice.read_at} data-motion="item">
             <span
               class="dot"
               role="img"

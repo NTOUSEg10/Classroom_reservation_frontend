@@ -32,6 +32,19 @@
   let rooms = $state<Room[]>([]);
   let schedules = $state<Record<string, Range[]>>({});
   let loading = $state(true);
+  // After the first answer, later searches keep the old results on screen
+  // until the new ones arrive, instead of flashing bones.
+  let answered = $state(false);
+  const firstLoad = $derived(loading && !answered);
+  // Refresh veil: shown only if an answer takes longer than VEIL_DELAY,
+  // then held for at least VEIL_HOLD so it never blinks.
+  const VEIL_DELAY = 150;
+  const VEIL_HOLD = 300;
+  let veiled = $state(false);
+  let veiledAt = 0;
+  let veilTimer: ReturnType<typeof setTimeout> | undefined;
+  // Bumped when results should hang in again: after a veil, or new rooms.
+  let answer = $state(0);
   let error = $state("");
   let marked = $state("");
   let queried = $state({ date: dateInput(), start: "09:00", end: "11:00" });
@@ -86,6 +99,7 @@
     start = page.url.searchParams.get("start") || start;
     end = page.url.searchParams.get("end") || end;
     void load();
+    return () => clearTimeout(veilTimer);
   });
 
   async function load() {
@@ -104,6 +118,12 @@
       return;
     }
     loading = true;
+    clearTimeout(veilTimer);
+    if (answered)
+      veilTimer = setTimeout(() => {
+        veiled = true;
+        veiledAt = performance.now();
+      }, VEIL_DELAY);
     try {
       const params = new URLSearchParams({
         start: taipeiISO(snapshot.date, snapshot.start),
@@ -118,33 +138,43 @@
           ? Promise.resolve({ items: allRooms })
           : api<Collection<Room>>("/rooms"),
       ]);
-      if (currentRequest === request) {
-        rooms = result.items;
-        allRooms = catalogue.items;
-        queried = {
-          date: snapshot.date,
-          start: snapshot.start,
-          end: snapshot.end,
-        };
-        schedules = {};
-        void loadSchedules(currentRequest, result.items, snapshot.date);
+      // Fetch the day bars before swapping, so the page changes only once.
+      const nextSchedules = await loadSchedules(result.items, snapshot.date);
+      if (currentRequest !== request) return;
+      if (veiled) {
+        const wait = VEIL_HOLD - (performance.now() - veiledAt);
+        if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+        if (currentRequest !== request) return;
       }
+      const sameRooms =
+        result.items.map((room) => room.id).join() ===
+        rooms.map((room) => room.id).join();
+      if (veiled || !sameRooms) answer++;
+      rooms = result.items;
+      allRooms = catalogue.items;
+      queried = {
+        date: snapshot.date,
+        start: snapshot.start,
+        end: snapshot.end,
+      };
+      schedules = nextSchedules;
     } catch (cause) {
       if (currentRequest === request) {
         rooms = [];
         error = message(cause);
       }
     } finally {
-      if (currentRequest === request) loading = false;
+      if (currentRequest === request) {
+        clearTimeout(veilTimer);
+        veiled = false;
+        loading = false;
+        answered = true;
+      }
     }
   }
 
   // Day bars are a hint: a failed schedule request leaves that bar empty.
-  async function loadSchedules(
-    currentRequest: number,
-    list: Room[],
-    day: string,
-  ) {
+  async function loadSchedules(list: Room[], day: string) {
     const params = new URLSearchParams({
       start: taipeiISO(day, "08:00"),
       end: taipeiISO(day, "22:00"),
@@ -154,7 +184,6 @@
         api<Collection<Reservation>>(`/rooms/${room.id}/schedule?${params}`),
       ),
     );
-    if (currentRequest !== request) return;
     const next: Record<string, Range[]> = {};
     results.forEach((result, index) => {
       if (result.status !== "fulfilled") return;
@@ -164,7 +193,7 @@
         kind: "busy",
       }));
     });
-    schedules = next;
+    return next;
   }
 
   function changeStart(next: string) {
@@ -299,10 +328,10 @@
     <header class="results-head">
       <p class="count">
         符合條件 <span class="figure-unit"
-          ><b class="figure">{loading ? "–" : shown.length}</b><span>間</span
+          ><b class="figure">{firstLoad ? "–" : shown.length}</b><span>間</span
           ></span
         >
-        {#if !loading}<span class="sub"
+        {#if !firstLoad}<span class="sub"
             >其中 <b>{availableCount}</b> 間此時段可借</span
           >{/if}
       </p>
@@ -312,53 +341,60 @@
       </p>
     </header>
 
-    {#if loading}
+    {#if firstLoad}
       <LoadingShape kind="plate" count={3} label="正在查詢教室" />
-    {:else if !shown.length}
-      <EmptyState
-        icon="search"
-        tone={error ? "error" : "plain"}
-        title={error ? "目前無法取得教室資訊" : "沒有符合條件的教室"}
-        body={error
-          ? "請重新查詢，或稍後再試。"
-          : "試著放寬樓層、設備或人數限制，或選擇其他系館。"}
-      >
-        {#snippet actions()}<Button variant="secondary" onclick={reset}
-            >清除條件並重新查詢</Button
-          >{/snippet}
-      </EmptyState>
-    {:else}
-      <div class="list" use:motion={{ kind: "results" }}>
-        {#each shown as room (room.id)}
-          <DoorPlate
-            code={room.code}
-            building={room.building}
-            floor={room.floor}
-            name={room.name}
-            capacity={room.capacity}
-            equipment={room.equipment}
-            lamp={lampForRoom(room)}
-            inactive={!room.active}
+    {:else}<div class="body">
+        {#if veiled}<div class="veil" aria-hidden="true"></div>{/if}
+        {#if !shown.length}
+          <EmptyState
+            icon="search"
+            tone={error ? "error" : "plain"}
+            title={error ? "目前無法取得教室資訊" : "沒有符合條件的教室"}
+            body={error
+              ? "請重新查詢，或稍後再試。"
+              : "試著放寬樓層、設備或人數限制，或選擇其他系館。"}
           >
-            {#snippet timeline()}
-              <DayBar
-                ranges={schedules[room.id] ?? []}
-                selection={searched}
-                label={busyLabel(room)}
-              />
-            {/snippet}
-            {#snippet actions()}
-              <Button
-                variant="ghost"
-                size="sm"
-                onclick={() => (marked = room.code)}>在地圖標示</Button
+            {#snippet actions()}<Button variant="secondary" onclick={reset}
+                >清除條件並重新查詢</Button
+              >{/snippet}
+          </EmptyState>
+        {:else}
+          <div
+            class="list"
+            use:motion={{ kind: "results", key: `${answer}:${floor}` }}
+          >
+            {#each shown as room (room.id)}
+              <DoorPlate
+                code={room.code}
+                building={room.building}
+                floor={room.floor}
+                name={room.name}
+                capacity={room.capacity}
+                equipment={room.equipment}
+                lamp={lampForRoom(room)}
+                inactive={!room.active}
               >
-              <Button variant="primary" size="sm" href={roomLink(room)}
-                >查看與預約 →</Button
-              >
-            {/snippet}
-          </DoorPlate>
-        {/each}
+                {#snippet timeline()}
+                  <DayBar
+                    ranges={schedules[room.id] ?? []}
+                    selection={searched}
+                    label={busyLabel(room)}
+                  />
+                {/snippet}
+                {#snippet actions()}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onclick={() => (marked = room.code)}>在地圖標示</Button
+                  >
+                  <Button variant="primary" size="sm" href={roomLink(room)}
+                    >查看與預約 →</Button
+                  >
+                {/snippet}
+              </DoorPlate>
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
     <p class="note">
@@ -529,6 +565,43 @@
   .window .figure {
     font-size: 20px;
     color: var(--text);
+  }
+  /* Refresh veil: old results stay put under a see-through bone layer. */
+  .body {
+    position: relative;
+  }
+  .veil {
+    position: absolute;
+    inset: -4px;
+    z-index: 2;
+    background: linear-gradient(
+      100deg,
+      rgb(243 238 228 / 0.55) 30%,
+      rgb(255 255 255 / 0.75) 50%,
+      rgb(243 238 228 / 0.55) 70%
+    );
+    background-size: 300% 100%;
+    animation:
+      veil-in var(--duration-base) var(--ease-out) both,
+      veil-shine 1.4s linear infinite;
+  }
+  @keyframes veil-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes veil-shine {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .veil {
+      animation: none;
+    }
   }
   .list {
     display: flex;

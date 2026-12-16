@@ -57,40 +57,45 @@
   /></svelte:head
 >
 <a class="skip-link" href="#main">跳至主要內容</a>
-<AppHeader
-  path={page.url.pathname}
-  signedIn={!!$session}
-  isAdmin={$profile?.role === "admin"}
-  {unread}
-  userName={$profile?.name || "Google 帳號"}
-  userRole={roleLabel}
-  onlogout={logout}
-/>
-{#if $config?.demo_data || $connectionError || logoutError}
-  <div class="notices">
-    {#if $config?.demo_data}<p class="notice demo">
-        <span class="tag">DEMO</span
-        >此環境使用示範教室資料；位置尚未經校方確認。
-      </p>{/if}
-    {#if $connectionError}<p class="notice error" role="alert">
-        {$connectionError}<button type="button" onclick={reconnect}
-          >重新連線</button
-        >
-      </p>{/if}
-    {#if logoutError}<p class="notice error" role="alert">{logoutError}</p>{/if}
-  </div>
-{/if}
-<main id="main" use:motion={{ kind: "page", key: page.url.pathname }}>
-  {#key page.url.pathname === "/auth/callback" ? "callback" : `${$session?.user.id ?? "guest"}:${$profile?.role === "admin" ? "admin" : "borrower"}`}
-    {@render children()}
-  {/key}
-</main>
-<footer class="site-footer">
-  <span class="footer-brand"
-    >海大教室借用平台<span class="figure">NTOU ROOMS</span></span
-  >
-  <span>發展者：林品希、陳佳昀、林良承、李曜年、侯屏嘉、洪于宸</span>
-</footer>
+<!-- Column shell: short pages keep the footer on the viewport floor. -->
+<div class="shell">
+  <AppHeader
+    path={page.url.pathname}
+    signedIn={!!$session}
+    isAdmin={$profile?.role === "admin"}
+    {unread}
+    userName={$profile?.name || "Google 帳號"}
+    userRole={roleLabel}
+    onlogout={logout}
+  />
+  {#if $config?.demo_data || $connectionError || logoutError}
+    <div class="notices">
+      {#if $config?.demo_data}<p class="notice demo">
+          <span class="tag">DEMO</span
+          >此環境使用示範教室資料；位置尚未經校方確認。
+        </p>{/if}
+      {#if $connectionError}<p class="notice error" role="alert">
+          {$connectionError}<button type="button" onclick={reconnect}
+            >重新連線</button
+          >
+        </p>{/if}
+      {#if logoutError}<p class="notice error" role="alert">
+          {logoutError}
+        </p>{/if}
+    </div>
+  {/if}
+  <main id="main" use:motion={{ kind: "page", key: page.url.pathname }}>
+    {#key page.url.pathname === "/auth/callback" ? "callback" : `${$session?.user.id ?? "guest"}:${$profile?.role === "admin" ? "admin" : "borrower"}`}
+      {@render children()}
+    {/key}
+  </main>
+  <footer class="site-footer">
+    <span class="footer-brand"
+      >海大教室借用平台<span class="figure">NTOU ROOMS</span></span
+    >
+    <span>發展者：林品希、陳佳昀、林良承、李曜年、侯屏嘉、洪于宸</span>
+  </footer>
+</div>
 
 <style>
   .skip-link {
@@ -146,19 +151,31 @@
     font: inherit;
     cursor: pointer;
   }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
   main {
+    flex: 1 0 auto;
     width: 100%;
     max-width: var(--page-max);
-    min-height: calc(100vh - var(--header-height) - 72px);
     margin: 0 auto;
     padding: var(--page-pad-top) var(--page-pad-x) 72px;
   }
+  /* Always on screen, pinned to the viewport floor. */
   .site-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-header);
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 8px 24px;
-    padding: 20px var(--page-pad-x);
+    gap: 4px 24px;
+    min-height: var(--footer-height);
+    padding: 8px var(--page-pad-x);
     border-top: 4px solid var(--gold);
     background: var(--board);
     color: var(--board-muted);

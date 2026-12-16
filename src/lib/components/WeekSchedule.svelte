@@ -107,7 +107,11 @@
           {#each hours as hour (hour)}<i style:top="{((hour - 8) / 14) * 100}%"
             ></i>{/each}
           {#each events.filter( (event) => onDay(event, day) ) as event (event.id)}
-            <div class="event" style={eventStyle(event, day)}>
+            <div
+              class="event"
+              data-motion="item"
+              style={eventStyle(event, day)}
+            >
               <strong>已占用</strong><span
                 >{formatTime(event.starts_at)}–{formatTime(event.ends_at)}</span
               >

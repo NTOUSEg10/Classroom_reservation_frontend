@@ -1,5 +1,6 @@
 <script lang="ts">
   import Bone from "./Bone.svelte";
+  import { gridTracks, type Column } from "./columns";
   // Loading placeholders shaped like the real content of each page, so the
   // layout does not jump when data arrives. Controls (tabs, filters) stay real.
   type Kind =
@@ -17,8 +18,8 @@
     count?: number;
     /** Table columns; the last one is drawn as action buttons. */
     columns?: number;
-    /** Known column titles; drawn as real text, and set the column count. */
-    headers?: string[];
+    /** The real table's columns: titles drawn as text, same widths. */
+    headers?: Column[];
     /** Buttons drawn in the last column. */
     actions?: number;
     label?: string;
@@ -173,10 +174,17 @@
       </div>
     </div>
   {:else if kind === "table"}
-    <div class="table" style:--cols={total}>
+    <div
+      class="table"
+      style:--tracks={headers
+        ? gridTracks(headers)
+        : `repeat(${total - 1}, minmax(0, 1fr)) 200px`}
+    >
       <div class="tr head">
         {#each cols as col (col)}
-          {#if headers}<span class="th">{headers[col]}</span>
+          {#if headers}<span class="th" class:num={headers[col].num}
+              >{headers[col].label}</span
+            >
           {:else}<Bone dark w={col === 0 ? 56 : 40} h={12} />{/if}
         {/each}
       </div>
@@ -333,17 +341,28 @@
     gap: 16px;
   }
   /* Admin tables */
+  /* Mirrors the admin table: same frame, cell padding and column tracks. */
   .table {
     background: var(--paper);
-    border: var(--border) solid var(--line-strong);
+    border: var(--border) solid var(--board);
+    overflow: hidden;
   }
   .tr {
     display: grid;
-    grid-template-columns: repeat(calc(var(--cols) - 1), minmax(0, 1fr)) 200px;
+    grid-template-columns: var(--tracks);
     align-items: start;
-    gap: 14px;
-    padding: 12px 14px;
+    min-width: var(--table-min, 960px);
     border-top: 1px solid var(--line);
+  }
+  .tr > :global(*) {
+    min-width: 0;
+    margin: 12px 14px;
+  }
+  .tr.head > :global(*) {
+    margin: 10px 14px;
+  }
+  .th.num {
+    text-align: right;
   }
   .th {
     color: var(--paper);
@@ -354,7 +373,6 @@
   }
   .tr.head {
     align-items: center;
-    padding: 10px 14px;
     background: var(--board);
     border-top: 0;
   }

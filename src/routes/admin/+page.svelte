@@ -26,6 +26,9 @@
   import Field from "$lib/ui/Field.svelte";
   import Light from "$lib/ui/Light.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
+  import type { Column } from "$lib/ui/columns";
+  import { flip } from "svelte/animate";
+  import { closeGap, leave, motion } from "$lib/motion";
   import Pager from "$lib/ui/Pager.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Bone from "$lib/ui/Bone.svelte";
@@ -50,6 +53,32 @@
     | { kind: "map" };
 
   let tab = $state<Tab>("pending");
+  // Fixed column widths shared by each table and its loading skeleton.
+  const recordColumns: Column[] = $derived([
+    { label: "申請人", width: "10%" },
+    { label: "教室", width: "15%" },
+    { label: "時段", width: "13%" },
+    { label: "人數", width: "6%", num: true },
+    { label: "借用事由", width: "19%" },
+    { label: tab === "pending" ? "檢查" : "狀態", width: "13%" },
+    { label: "操作", width: "24%" },
+  ]);
+  const userColumns: Column[] = [
+    { label: "姓名", width: "17%" },
+    { label: "系所・證號", width: "16%" },
+    { label: "聯絡方式", width: "27%" },
+    { label: "身分", width: "12%" },
+    { label: "帳號", width: "12%" },
+    { label: "操作", width: "16%" },
+  ];
+  const violationColumns: Column[] = [
+    { label: "借用人", width: "12%" },
+    { label: "點數", width: "8%", num: true },
+    { label: "原因", width: "27%" },
+    { label: "記錄時間", width: "22%" },
+    { label: "狀態", width: "13%" },
+    { label: "操作", width: "18%" },
+  ];
   let loading = $state(true);
   let busy = $state("");
   let error = $state("");
@@ -143,10 +172,11 @@
     toastTimer = setTimeout(() => (success = ""), 5000);
   }
 
-  async function load() {
+  // quiet: refresh after an action without swapping the table for bones.
+  async function load(quiet = false) {
     if (!active) return;
     const current = ++generation;
-    loading = true;
+    if (!quiet) loading = true;
     error = "";
     try {
       await initialize();
@@ -249,7 +279,7 @@
           }),
         },
       );
-      await load();
+      await load(true);
       await refreshNotifications();
       done(`借用紀錄已更新為「${lampForStatus(updated.status).label}」。`);
     } catch (cause) {
@@ -266,7 +296,7 @@
         method: "PATCH",
         body: json({ suspended: !user.suspended }),
       });
-      await load();
+      await load(true);
       done(
         user.suspended
           ? "帳號已恢復借用資格。"
@@ -304,7 +334,7 @@
       violationReason = "";
       violationReservation = "";
       violationOffset = 0;
-      await load();
+      await load(true);
       done("違規已記錄；有效違規達 3 點的帳號會自動停權。");
     } catch (cause) {
       modalError = message(cause);
@@ -320,7 +350,7 @@
         method: "PATCH",
         body: json({ resolved: true }),
       });
-      await load();
+      await load(true);
       done("違規已結案。確認有效違規點數後，可至使用者頁恢復帳號。");
     } catch (cause) {
       modalError = message(cause);
@@ -352,7 +382,7 @@
       await api(`/admin/rooms/${mapRoom}/map`, { method: "POST", body: form });
       file = null;
       if (inputFile) inputFile.value = "";
-      await load();
+      await load(true);
       done("教室圖資已上傳至受保護的儲存空間。");
     } catch (cause) {
       if (confirmOpen) modalError = message(cause);
@@ -420,12 +450,29 @@
   });
 </script>
 
+{#snippet tableHead(columns: Column[])}
+  <colgroup>
+    {#each columns as column (column.label)}<col
+        style:width={column.width}
+      />{/each}
+  </colgroup>
+  <thead>
+    <tr>
+      {#each columns as column (column.label)}<th
+          scope="col"
+          class:num={column.num}>{column.label}</th
+        >{/each}
+    </tr>
+  </thead>
+{/snippet}
+
 <svelte:head><title>管理後台 | 海大教室借用平台</title></svelte:head>
 
 <PageTitle eyebrow="ADMIN・管理後台" title="借用管理">
   {#snippet actions()}
-    {#if $profile?.role === "admin"}<Button variant="secondary" onclick={load}
-        >重新整理</Button
+    {#if $profile?.role === "admin"}<Button
+        variant="secondary"
+        onclick={() => load()}>重新整理</Button
       >{/if}
   {/snippet}
 </PageTitle>
@@ -480,35 +527,17 @@
         <LoadingShape
           kind="table"
           count={4}
-          headers={[
-            "申請人",
-            "教室",
-            "時段",
-            "人數",
-            "借用事由",
-            tab === "pending" ? "檢查" : "狀態",
-            "操作",
-          ]}
+          headers={recordColumns}
           label="正在載入借用紀錄"
         />
       {:else if records.length}
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th scope="col">申請人</th>
-                <th scope="col">教室</th>
-                <th scope="col">時段</th>
-                <th scope="col" class="num">人數</th>
-                <th scope="col">借用事由</th>
-                <th scope="col">{tab === "pending" ? "檢查" : "狀態"}</th>
-                <th scope="col">操作</th>
-              </tr>
-            </thead>
-            <tbody>
+            {@render tableHead(recordColumns)}
+            <tbody use:motion={{ kind: "results", key: tab }}>
               {#each records as record (record.id)}
                 {@const lamp = lampForStatus(record.status)}
-                <tr>
+                <tr data-motion="item" out:leave animate:flip={closeGap()}>
                   <th scope="row">
                     <b>{record.user_name || record.user_id}</b>
                     <span class="sub mono" title="紀錄編號"
@@ -601,26 +630,17 @@
       <LoadingShape
         kind="table"
         count={4}
-        headers={["姓名", "系所・證號", "聯絡方式", "身分", "帳號", "操作"]}
+        headers={userColumns}
         actions={1}
         label="正在載入使用者"
       />
     {:else if tab === "users"}
       <div class="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th scope="col">姓名</th>
-              <th scope="col">系所・證號</th>
-              <th scope="col">聯絡方式</th>
-              <th scope="col">身分</th>
-              <th scope="col">帳號</th>
-              <th scope="col">操作</th>
-            </tr>
-          </thead>
-          <tbody>
+          {@render tableHead(userColumns)}
+          <tbody use:motion={{ kind: "results", key: tab }}>
             {#each users as user (user.id)}
-              <tr>
+              <tr data-motion="item" out:leave animate:flip={closeGap()}>
                 <th scope="row">
                   <b>{user.name}</b>
                   <span class="role"
@@ -763,26 +783,17 @@
         <LoadingShape
           kind="table"
           count={3}
-          headers={["借用人", "點數", "原因", "記錄時間", "狀態", "操作"]}
+          headers={violationColumns}
           actions={1}
           label="正在載入違規紀錄"
         />
       {:else if violations.length}
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th scope="col">借用人</th>
-                <th scope="col" class="num">點數</th>
-                <th scope="col">原因</th>
-                <th scope="col">記錄時間</th>
-                <th scope="col">狀態</th>
-                <th scope="col">操作</th>
-              </tr>
-            </thead>
-            <tbody>
+            {@render tableHead(violationColumns)}
+            <tbody use:motion={{ kind: "results", key: tab }}>
               {#each violations as violation (violation.id)}
-                <tr>
+                <tr data-motion="item" out:leave animate:flip={closeGap()}>
                   <th scope="row">
                     <b
                       >{violation.user_name ||
@@ -1031,11 +1042,15 @@
   }
   .table-wrap {
     overflow-x: auto;
+    overflow-y: hidden;
     background: var(--paper);
     border: var(--border) solid var(--board);
   }
+  /* Fixed layout: widths come from the shared columns, not the content. */
   table {
     width: 100%;
+    min-width: 960px;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: 14px;
   }
@@ -1051,6 +1066,7 @@
   tbody th,
   td {
     padding: 12px 14px;
+    overflow-wrap: anywhere;
     border-top: 1px solid var(--line);
     text-align: left;
     vertical-align: top;

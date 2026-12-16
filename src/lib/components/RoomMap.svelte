@@ -34,12 +34,11 @@
       />
       {#if mapState === "ready" && hasCoordinates}<div
           class="map-pin"
+          use:motion={{ kind: "location" }}
           style:left="{Math.max(0, Math.min(100, room.map_x!))}%"
           style:top="{Math.max(0, Math.min(100, room.map_y!))}%"
         >
-          <Icon name="location" size={26} /><span
-            use:motion={{ kind: "location" }}>{room.code}</span
-          >
+          <Icon name="location" size={26} /><span>{room.code}</span>
         </div>{/if}
       {#if mapState === "loading"}<span class="map-loading"
           >正在載入教室位置…</span

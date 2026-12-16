@@ -65,6 +65,7 @@
   --page-pad-top: 40px;
   --title-min-height: 88px;
   --header-height: 68px;
+  --footer-height: 44px; /* fixed footer; floating UI sits above it */
   --z-header: 50;
   --z-modal: 100;
 

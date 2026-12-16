@@ -12,7 +12,7 @@
 <section class="page-title">
   <div class="text">
     <Eyebrow text={eyebrow} />
-    <h1>{title}</h1>
+    <h1 data-motion="title">{title}</h1>
   </div>
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
 </section>

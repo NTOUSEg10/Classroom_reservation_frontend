@@ -218,10 +218,13 @@ components:
 
 時長與緩動取自 token（`--duration-*`、`--ease-out`）。`prefers-reduced-motion` 時全部歸零。
 
-- 換頁：淡入＋上移 8px，200ms。
-- 列表第一次出現依序淡入（每筆 30ms，最多前 10 筆）。
-- 篩選結果淡出淡入；分頁指示條滑動；Modal 與 Toast 滑入。
-- 燈號：pending 1.6s 慢閃。
+GSAP 動畫（`src/lib/motion.ts`）一律在 280ms 內結束，動畫中控制項照常可按。目標用 `data-motion` 屬性標記，不依賴類名。
+
+- 換頁：標題 `data-motion="title"` 像翻牌一樣由上往下翻下來，280ms。
+- 列表：`data-motion="item"` 由上往下掛上看板，依序錯開，總長 ≤280ms，最多前 12 筆；查詢結果、篩選或分頁改變時重播。
+- 燈號：狀態改變時亮一下（160ms），第一次出現不播。pending 1.6s 慢閃。
+- 地圖標記：落下並輕微回彈，280ms。
+- Modal 與 Toast 滑入；分頁指示條滑動。
 - 電梯轉場只用於之後的室內地圖切換樓層，不用於整站。
 
 ## Do's and Don'ts

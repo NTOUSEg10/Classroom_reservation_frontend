@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* Keep focused or scrolled-to content clear of the sticky header and footer. */
+html {
+  /* Always show the scrollbar track: page width never changes between short
+     and long pages. (A stable gutter alone would expose the navy root.) */
+  overflow-y: scroll;
+  scroll-padding-top: calc(var(--header-height) + 16px);
+  scroll-padding-bottom: calc(var(--footer-height) + 16px);
+}
+
 /*
  * Global base on top of Tailwind preflight. Design tokens live in
  * lib/styles/tokens.css and shared type helpers in lib/styles/ui.css;
@@ -42,6 +51,21 @@ textarea {
 }
 ::-webkit-scrollbar-track {
   background: var(--sand);
+}
+/* Page scrollbar: navy rail continuing the header and footer.
+   Chrome styles the viewport scrollbar from body, so name both roots. */
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: var(--board);
+}
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  background: var(--board-line);
+  border-color: var(--board);
+}
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
+  background: var(--board-muted);
 }
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { LampTone } from "./lamps";
+  import { motion } from "$lib/motion";
   let {
     tone,
     label,
@@ -13,7 +14,7 @@
   } = $props();
 </script>
 
-<span class="light {tone} {size}"
+<span class="light {tone} {size}" use:motion={{ kind: "status", key: tone }}
   ><span class="lamp" class:pulse aria-hidden="true"></span>{label ?? ""}</span
 >
 

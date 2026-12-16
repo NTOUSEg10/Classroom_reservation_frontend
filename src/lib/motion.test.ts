@@ -77,9 +77,18 @@ describe("motion respects preferences and component lifetime", () => {
     await flush();
     expect(engine.fromTo.mock.calls[0][0]).toHaveLength(12);
     expect(engine.fromTo.mock.calls[0][2]).toMatchObject({
-      duration: 0.22,
-      stagger: { amount: 0.06 },
+      duration: 0.2,
+      stagger: { amount: 0.08 },
     });
+    action.destroy();
+  });
+  it("finds targets by data-motion attribute, not by class name", async () => {
+    const action = motion(node, { kind: "page", key: "/" });
+    await flush();
+    expect(node.querySelector).toHaveBeenCalledWith('[data-motion="title"]');
+    action.update({ kind: "results", key: "a" });
+    await flush();
+    expect(node.querySelectorAll).toHaveBeenCalledWith('[data-motion="item"]');
     action.destroy();
   });
 });

@@ -27,7 +27,7 @@
   } = $props();
 </script>
 
-<article class="plate" class:inactive>
+<article class="plate" class:inactive data-motion="item">
   <div class="code-plate">
     <span class="tag">ROOM</span>
     <span class="code figure">{code}</span>

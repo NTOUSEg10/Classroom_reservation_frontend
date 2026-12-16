@@ -12,6 +12,38 @@
     onchange?: (value: T) => void;
   } = $props();
   let buttons: HTMLButtonElement[] = $state([]);
+  let bar = $state<HTMLDivElement>();
+  // Sliding plate under the current tab; null until first measured.
+  let plate = $state<{ x: number; y: number; w: number; h: number } | null>(
+    null,
+  );
+  let placed = $state(false);
+  function measure() {
+    const current = buttons[tabs.findIndex((tab) => tab.id === value)];
+    if (!current) return;
+    plate = {
+      x: current.offsetLeft,
+      y: current.offsetTop,
+      w: current.offsetWidth,
+      h: current.offsetHeight,
+    };
+  }
+  $effect(() => {
+    void value;
+    void tabs.map((tab) => tab.count);
+    measure();
+  });
+  $effect(() => {
+    if (!bar) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    // Enable sliding only after the first placement has painted.
+    const frame = requestAnimationFrame(() => (placed = true));
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
   function pick(next: T) {
     value = next;
     onchange?.(next);
@@ -27,7 +59,21 @@
   }
 </script>
 
-<div class="tabs" role="tablist" aria-label={label}>
+<div
+  class="tabs"
+  class:measured={plate !== null}
+  role="tablist"
+  aria-label={label}
+  bind:this={bar}
+>
+  {#if plate}<span
+      class="plate"
+      class:placed
+      aria-hidden="true"
+      style:transform="translate({plate.x}px, {plate.y}px)"
+      style:width="{plate.w}px"
+      style:height="{plate.h}px"
+    ></span>{/if}
   {#each tabs as tab, index (tab.id)}
     <button
       bind:this={buttons[index]}
@@ -47,11 +93,13 @@
 
 <style>
   .tabs {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     border-bottom: var(--border) solid var(--board);
   }
   button {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -73,6 +121,23 @@
     background: var(--board);
     color: var(--paper);
     box-shadow: inset 0 -4px 0 var(--gold);
+  }
+  /* Once measured, the sliding plate paints the current tab instead. */
+  .measured .on {
+    background: transparent;
+    box-shadow: none;
+  }
+  .plate {
+    position: absolute;
+    top: 0;
+    left: 0;
+    background: var(--board);
+    box-shadow: inset 0 -4px 0 var(--gold);
+  }
+  .plate.placed {
+    transition:
+      transform var(--duration-slow) var(--ease-out),
+      width var(--duration-slow) var(--ease-out);
   }
   .count {
     font-size: 17px;

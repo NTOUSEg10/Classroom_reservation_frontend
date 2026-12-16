@@ -6,6 +6,10 @@
   font-family: var(--font-body);
   line-height: 1.6;
   color: var(--text);
+  /* Overscroll past the header or footer shows the same navy. */
+  background: var(--board);
+}
+body {
   background: var(--sand);
 }
 ::selection {

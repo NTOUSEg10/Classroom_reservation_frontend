@@ -25,7 +25,7 @@
   .toast {
     position: fixed;
     left: 50%;
-    bottom: 32px;
+    bottom: calc(var(--footer-height) + 20px);
     z-index: var(--z-modal);
     transform: translateX(-50%);
     display: flex;

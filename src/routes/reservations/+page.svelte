@@ -16,6 +16,7 @@
   import EmptyState from "$lib/ui/EmptyState.svelte";
   import Light from "$lib/ui/Light.svelte";
   import PageTitle from "$lib/ui/PageTitle.svelte";
+  import { motion } from "$lib/motion";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import Toast from "$lib/ui/Toast.svelte";
@@ -177,11 +178,18 @@
         </EmptyState>
       </div>
     {:else}
-      <ol class="list records" aria-label="借用紀錄">
+      <ol
+        class="list records"
+        aria-label="借用紀錄"
+        use:motion={{
+          kind: "results",
+          key: `${status}:${records.map((record) => record.id).join()}`,
+        }}
+      >
         {#each records as record (record.id)}
           {@const lamp = lampForStatus(record.status)}
           {@const date = day(record.starts_at)}
-          <li class="res" class:faded={lamp.tone === "off"}>
+          <li class="res" class:faded={lamp.tone === "off"} data-motion="item">
             <div class="when">
               <span class="wk">{weekdayLabel(date)}</span>
               <span class="figure md">{date.slice(5).replace("-", "/")}</span>
