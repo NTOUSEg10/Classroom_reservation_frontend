@@ -69,6 +69,8 @@
   }
   // Which periods the time came from, so a lit chip never goes unexplained.
   const status = $derived.by(() => {
+    if (PERIODS.every((period) => period.start < earliest))
+      return "今天的節次都已過";
     if (!lit.length || start === null || end === null)
       return "點節次即套用該節上課時間";
     const first = lit[0];

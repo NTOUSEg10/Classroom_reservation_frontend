@@ -258,10 +258,7 @@
   ><title>{room?.name || "教室詳情"} | 海大教室借用平台</title></svelte:head
 >
 
-<PageTitle
-  eyebrow="ROOM DETAIL・教室詳情"
-  title={room ? `${room.code} ${room.name}` : "教室詳情"}
->
+<PageTitle eyebrow="ROOM DETAIL・教室詳情" title={room?.name || "教室詳情"}>
   {#snippet actions()}<Button variant="secondary" href={backLink}
       >← 回查詢結果</Button
     >{/snippet}
@@ -428,12 +425,14 @@
                   required
                 />
               </Field>
-              <Field label="借用事由">
+              <Field
+                label="借用事由"
+                count={{ length: purpose.length, max: 500 }}
+              >
                 <textarea
                   bind:value={purpose}
                   rows="3"
                   placeholder="例如：專題小組討論、系學會會議"
-                  minlength="2"
                   maxlength="500"
                   required></textarea>
               </Field>

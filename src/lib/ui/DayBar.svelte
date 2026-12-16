@@ -61,8 +61,7 @@
     bottom: 0;
   }
   .past {
-    background: var(--line-strong);
-    opacity: 0.55;
+    background: var(--past);
   }
   .busy {
     background: repeating-linear-gradient(

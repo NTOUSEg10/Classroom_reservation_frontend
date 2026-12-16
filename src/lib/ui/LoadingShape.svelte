@@ -228,18 +228,30 @@
         {/each}
       </div>
       {#each items as index (index)}
-        <div class="tr">
+        <!-- As the admin rows: a 36px first line, a second line, one height. -->
+        <div class="tr body">
           {#each cols as col (col)}
-            {#if col === total - 1}
-              <div class="row">
-                {#each buttons as button (button)}<Bone w={72} h={36} />{/each}
-              </div>
-            {:else}
-              <div class="col tight">
-                <Bone w={col === 0 ? 64 : "80%"} h={18} />
-                {#if col < 3}<Bone w={col === 0 ? 70 : 60} h={12} />{/if}
-              </div>
-            {/if}
+            <div class="cell" class:num={headers?.[col].num}>
+              {#if col === total - 1}
+                <div class="line">
+                  {#each buttons as button (button)}<Bone
+                      w={72}
+                      h={36}
+                    />{/each}
+                </div>
+              {:else}
+                <div class="line">
+                  <Bone
+                    w={col === 0 ? 64 : headers?.[col].num ? 28 : "80%"}
+                    h={18}
+                  />
+                </div>
+                {#if col < 3 && !headers?.[col].num}<Bone
+                    w={col === 0 ? 70 : 60}
+                    h={12}
+                  />{/if}
+              {/if}
+            </div>
           {/each}
         </div>
       {/each}
@@ -379,8 +391,8 @@
   }
   .board.date {
     align-items: center;
-    justify-content: center;
-    padding: 14px 8px;
+    justify-content: flex-start;
+    padding: 17px 8px 14px;
   }
   .rec-body {
     display: flex;
@@ -457,11 +469,34 @@
     min-width: 0;
     margin: 12px 14px;
   }
+  .tr.body {
+    height: var(--row-height);
+  }
+  .tr.body > .cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 10px 14px;
+  }
+  .cell .line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+  }
+  .cell.num {
+    align-items: flex-end;
+    margin-right: 28px;
+  }
+  .cell.num .line {
+    justify-content: flex-end;
+  }
   .tr.head > :global(*) {
     margin: 10px 14px;
   }
   .th.num {
     text-align: right;
+    margin-right: 28px;
   }
   .th {
     color: var(--paper);

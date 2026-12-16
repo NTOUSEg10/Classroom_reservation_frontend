@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
+  import Bone from "./Bone.svelte";
   let {
     path,
     signedIn,
@@ -7,6 +8,8 @@
     unread = 0,
     userName = "",
     userRole = "",
+    demo = false,
+    userLoading = false,
     onlogout,
   }: {
     path: string;
@@ -15,6 +18,9 @@
     unread?: number;
     userName?: string;
     userRole?: string;
+    demo?: boolean;
+    /** Signed in, profile not back yet: the name line is a placeholder. */
+    userLoading?: boolean;
     onlogout?: () => void;
   } = $props();
 
@@ -73,6 +79,15 @@
     {/each}
   </nav>
   <div class="side">
+    {#if demo}
+      <!-- Sits before the account controls: arriving late (config is
+           fetched) it takes the menu's spare room, so nothing moves. -->
+      <button type="button" class="demo" aria-describedby="demo-note"
+        >DEMO<span class="demo-note" id="demo-note" role="tooltip"
+          >此環境使用示範教室資料；位置尚未經校方確認。</span
+        ></button
+      >
+    {/if}
     {#if signedIn}
       <a
         class="account"
@@ -83,9 +98,14 @@
       >
         <Icon name="user" size={18} />
         <span class="who"
-          ><span class="label">帳號</span><span class="name"
-            >{userName || "Google 帳號"}{userRole ? `・${userRole}` : ""}</span
-          ></span
+          ><span class="label">帳號</span>{#if userLoading}<span
+              class="name bone-line"
+              aria-label="載入帳號資料"><Bone w={84} h={10} dark /></span
+            >{:else}<span class="name"
+              >{userName || "Google 帳號"}{userRole
+                ? `・${userRole}`
+                : ""}</span
+            >{/if}</span
         >
       </a>
       <button class="logout" type="button" onclick={onlogout}>登出</button>
@@ -113,6 +133,49 @@
   a {
     color: inherit;
     text-decoration: none;
+  }
+  .demo {
+    position: relative;
+    align-self: center;
+    padding: 1px 5px;
+    border: 0;
+    border-radius: 0;
+    background: var(--gold);
+    color: var(--on-gold);
+    font-family: var(--font-figure);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.4;
+    cursor: help;
+  }
+  .demo-note {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    padding: 8px 12px;
+    background: var(--gold-pale);
+    color: var(--gold-deep);
+    border: 1px solid var(--gold-line);
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0;
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--duration-fast) var(--ease-out),
+      visibility var(--duration-fast);
+  }
+  .demo:hover .demo-note,
+  .demo:focus-visible .demo-note {
+    opacity: 1;
+    visibility: visible;
+  }
+  .demo:focus-visible {
+    outline: 3px solid var(--paper);
+    outline-offset: 2px;
   }
   .logo {
     display: flex;
@@ -197,6 +260,12 @@
   .name {
     font-size: 12px;
     color: var(--board-muted);
+  }
+  /* Same height as the text line it stands in for. */
+  .bone-line {
+    display: flex;
+    align-items: center;
+    height: 1.2em;
   }
   .logout,
   .login {

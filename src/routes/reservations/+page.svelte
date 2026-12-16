@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page as route } from "$app/state";
+  import { tabFrom, tabHref } from "$lib/ui/tabParam";
   import {
     api,
     initialize,
@@ -20,7 +23,12 @@
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import Toast from "$lib/ui/Toast.svelte";
-  import { lampForStatus } from "$lib/ui/lamps";
+  import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
+  import {
+    lampForReservation,
+    latestReply,
+    modeLabel,
+  } from "$lib/ui/reservationInfo";
   import { shortDate, weekdayLabel } from "$lib/ui/dates";
   import Pager from "$lib/ui/Pager.svelte";
   import Select from "$lib/ui/Select.svelte";
@@ -63,7 +71,16 @@
   const sorted = $derived(sortReservations(all, sort));
   const total = $derived(sorted.length);
   const records = $derived(sorted.slice(offset, offset + limit));
-  let status = $state<Filter>("all");
+  const FILTERS: Filter[] = [
+    "all",
+    "pending",
+    "approved",
+    "checked_out",
+    "completed",
+    "rejected",
+    "cancelled",
+  ];
+  let status = $state<Filter>(tabFrom(route.url, FILTERS, "all"));
   let loading = $state(true);
   let busy = $state("");
   let error = $state("");
@@ -134,6 +151,7 @@
   }
 
   function changeTab() {
+    replaceState(tabHref(route.url, status, "all"), route.state);
     offset = 0;
     void load();
   }
@@ -184,16 +202,13 @@
   const cancellable = (record: Reservation) =>
     record.status === "pending" || record.status === "approved";
   // Admin note and key times folded into one line (full text on hover).
-  const noteOf = (record: Reservation) =>
-    [
-      record.decision_reason && `管理員說明：${record.decision_reason}`,
-      record.key_handed_at &&
-        `交付鑰匙：${formatDateTime(record.key_handed_at)}`,
-      record.key_returned_at &&
-        `歸還鑰匙：${formatDateTime(record.key_returned_at)}`,
-    ]
-      .filter(Boolean)
-      .join("・");
+  // The card shows one line of each; the detail sheet shows everything.
+  let detail = $state<Reservation | null>(null);
+  let detailOpen = $state(false);
+  function showDetail(record: Reservation) {
+    detail = record;
+    detailOpen = true;
+  }
 </script>
 
 <svelte:head><title>我的借用 | 海大教室借用平台</title></svelte:head>
@@ -261,30 +276,49 @@
         }}
       >
         {#each records as record (record.id)}
-          {@const lamp = lampForStatus(record.status)}
+          {@const lamp = lampForReservation(record)}
           {@const date = day(record.starts_at)}
-          {@const meta = `${record.mode === "immediate" ? "即時借用" : "預約借用"}・${record.purpose}・${record.attendees} 人`}
-          {@const note = noteOf(record)}
-          <li class="res" class:faded={lamp.tone === "off"} data-motion="item">
+          {@const note = latestReply(record)}
+          <!-- The text is the keyboard way in; a click anywhere else on the
+               card (bar its buttons) opens the same sheet. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <li
+            class="res"
+            class:faded={lamp.tone === "off"}
+            data-motion="item"
+            onclick={(event) => {
+              if (!(event.target as HTMLElement).closest("button"))
+                showDetail(record);
+            }}
+          >
             <div class="when">
               <span class="wk">{weekdayLabel(date)}</span>
               <span class="figure md">{date.slice(5).replace("-", "/")}</span>
             </div>
-            <div class="what">
-              <p class="title">
+            <button
+              type="button"
+              class="what"
+              aria-haspopup="dialog"
+              onclick={() => showDetail(record)}
+            >
+              <span class="title">
                 <b>{record.room_name || "教室借用"}</b>
                 <span class="time"
                   ><span class="figure">{formatTime(record.starts_at)}</span
                   >–<span class="figure">{formatTime(record.ends_at)}</span
                   ></span
                 >
-              </p>
-              <p class="meta" title={meta}>{meta}</p>
+              </span>
+              <span class="meta"
+                >{modeLabel(record.mode)}・{record.attendees} 人・<span
+                  class="purpose">{record.purpose}</span
+                ></span
+              >
               <!-- One note line on every card, empty or not, so all states share a height. -->
-              <p class="note" title={note || undefined} aria-hidden={!note}>
+              <span class="note" aria-hidden={!note}>
                 {note || "\u00a0"}
-              </p>
-            </div>
+              </span>
+            </button>
             <div class="state">
               {#if cancellable(record)}
                 <Button
@@ -335,6 +369,27 @@
     </p>
   {/if}
 {/snippet}
+
+<ConfirmModal
+  bind:open={detailOpen}
+  eyebrow="RESERVATION・借用詳情"
+  title={detail?.room_name || "教室借用"}
+  cancelLabel="關閉"
+  wide
+>
+  {#if detail}<ReservationDetail record={detail} />{/if}
+  {#snippet actions()}
+    {#if detail && cancellable(detail)}<Button
+        variant="secondary"
+        disabled={busy === detail.id}
+        onclick={() => {
+          const record = detail!;
+          detailOpen = false;
+          askCancel(record);
+        }}>取消借用</Button
+      >{/if}
+  {/snippet}
+</ConfirmModal>
 
 <ConfirmModal
   bind:open={confirmOpen}
@@ -404,13 +459,35 @@
   .res.faded {
     border-color: var(--line-strong);
   }
+  /* Lifts like a search result: the card opens its detail sheet. */
+  .res {
+    transition:
+      transform var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
+  }
+  .res {
+    cursor: pointer;
+  }
+  .res:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-raise);
+  }
+  .res.faded:hover {
+    box-shadow: 0 6px 0 var(--line-strong);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .res:hover {
+      transform: none;
+    }
+  }
+  /* Top-aligned like the text beside it: 週 sits on the title's line. */
   .when {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 4px;
-    padding: 14px 8px;
+    padding: 17px 8px 14px; /* centres 週 on the title, date on the meta */
     background: var(--board);
     color: var(--paper);
   }
@@ -427,12 +504,23 @@
   .md {
     font-size: 30px;
   }
+  /* The card's text opens its detail sheet. */
   .what {
     display: flex;
     flex-direction: column;
     gap: 4px;
     padding: 14px 20px;
     min-width: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .what:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: -3px;
   }
   .title {
     display: flex;
@@ -453,12 +541,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Mode and head count always show; only the purpose is cut, and the
+     line stops well before the buttons. */
   .meta {
-    margin: 0;
+    display: flex;
+    max-width: min(100%, 38em);
     color: var(--text-soft);
   }
+  .purpose {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .note {
-    margin: 0;
+    display: block;
+    max-width: min(100%, 38em);
     font-size: 13px;
     color: var(--text-muted);
   }
@@ -499,6 +596,7 @@
   }
   .confirm-line {
     margin: 0;
+    overflow-wrap: anywhere;
   }
   .confirm-line .figure {
     font-size: 20px;

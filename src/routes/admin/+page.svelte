@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
+  import { tabFrom, tabHref } from "$lib/ui/tabParam";
   import {
     api,
     initialize,
@@ -31,11 +34,16 @@
   import { closeGap, leave, motion } from "$lib/motion";
   import Pager from "$lib/ui/Pager.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import Bone from "$lib/ui/Bone.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import Toast from "$lib/ui/Toast.svelte";
   import { lampForStatus, lampText } from "$lib/ui/lamps";
+  import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
+  import {
+    isOverdue,
+    lampForReservation,
+    latestReply,
+  } from "$lib/ui/reservationInfo";
   import { shortDate } from "$lib/ui/dates";
   import { overlappingIds } from "$lib/ui/overlaps";
 
@@ -52,7 +60,8 @@
     | { kind: "violation" }
     | { kind: "map" };
 
-  let tab = $state<Tab>("pending");
+  const TAB_IDS: Tab[] = ["pending", "records", "users", "violations", "maps"];
+  let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
   // Fixed column widths shared by each table and its loading skeleton.
   const recordColumns: Column[] = $derived([
     { label: "申請人", width: "10%" },
@@ -63,6 +72,30 @@
     { label: tab === "pending" ? "檢查" : "狀態", width: "13%" },
     { label: "操作", width: "24%" },
   ]);
+  // A row shows the purpose and the newest reply; the detail sheet
+  // (opened from the purpose) shows all of it.
+  let detail = $state<Reservation | null>(null);
+  let detailOpen = $state(false);
+  function showDetail(record: Reservation) {
+    detail = record;
+    detailOpen = true;
+  }
+  // 記錄違規 from a record: borrower and booking filled in.
+  let linkedRecord = $state<Reservation | null>(null);
+  function recordViolation(record: Reservation) {
+    detailOpen = false;
+    selectedViolationUser = {
+      id: record.user_id,
+      name: record.user_name || record.user_id,
+      role: "borrower",
+    } as Profile;
+    violationUser = record.user_id;
+    violationReservation = record.id;
+    linkedRecord = record;
+    tab = "violations";
+    changeTab();
+    window.scrollTo({ top: 0 });
+  }
   const userColumns: Column[] = [
     { label: "姓名", width: "17%" },
     { label: "系所・證號", width: "16%" },
@@ -100,9 +133,35 @@
   let violationPoints = $state(1);
   let violationReason = $state("");
   let selectedViolationUser = $state<Profile | null>(null);
+  // The 違規借用人 picker searches borrowers on the server (name, 學號,
+  // email, department) instead of paging through every account.
+  let borrowerResults = $state<Profile[]>([]);
+  let searchingBorrowers = $state(false);
+  let borrowerError = $state("");
+  let borrowerSearch = 0;
+  let borrowerTimer: ReturnType<typeof setTimeout> | undefined;
   const violationChoices = $derived(
-    borrowerOptions(users, selectedViolationUser),
+    borrowerOptions(borrowerResults, selectedViolationUser),
   );
+  function searchBorrowers(query: string) {
+    clearTimeout(borrowerTimer);
+    const current = ++borrowerSearch;
+    searchingBorrowers = true;
+    borrowerError = "";
+    borrowerResults = [];
+    borrowerTimer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ role: "borrower", limit: "20" });
+        if (query.trim()) params.set("q", query.trim());
+        const result = await api<Collection<Profile>>(`/admin/users?${params}`);
+        if (current === borrowerSearch) borrowerResults = result.items;
+      } catch (cause) {
+        if (current === borrowerSearch) borrowerError = message(cause);
+      } finally {
+        if (current === borrowerSearch) searchingBorrowers = false;
+      }
+    }, 250);
+  }
   let mapRoom = $state("");
   let file = $state<File | null>(null);
   let inputFile = $state<HTMLInputElement>();
@@ -150,6 +209,7 @@
     { value: "pending", label: "審核中" },
     { value: "approved", label: "已核准" },
     { value: "checked_out", label: "使用中" },
+    { value: "overdue", label: "逾時未還" },
     { value: "completed", label: "已歸還" },
     { value: "rejected", label: "已拒絕" },
     { value: "cancelled", label: "已取消" },
@@ -213,12 +273,16 @@
           offset: String(recordOffset),
         });
         if (tab === "pending") params.set("status", "pending");
+        else if (filterStatus === "overdue") params.set("overdue", "true");
         else if (filterStatus) params.set("status", filterStatus);
         const result = await api<Collection<Reservation>>(
           `/reservations?${params}`,
         );
         if (!valid()) return;
-        records = result.items;
+        records =
+          tab === "records" && filterStatus === "overdue"
+            ? result.items.filter((record) => isOverdue(record))
+            : result.items;
         recordTotal = result.total ?? result.items.length;
       } else if (tab === "users") {
         const result = await api<Collection<Profile>>(
@@ -228,22 +292,12 @@
         users = result.items;
         userTotal = result.total ?? result.items.length;
       } else if (tab === "violations") {
-        const [result, userResult] = await Promise.all([
-          api<Collection<Violation>>(
-            `/admin/violations?limit=${limit}&offset=${violationOffset}`,
-          ),
-          api<Collection<Profile>>(
-            `/admin/users?limit=${limit}&offset=${userOffset}`,
-          ),
-        ]);
+        const result = await api<Collection<Violation>>(
+          `/admin/violations?limit=${limit}&offset=${violationOffset}`,
+        );
         if (!valid()) return;
         violations = result.items;
         violationTotal = result.total ?? result.items.length;
-        users = userResult.items;
-        userTotal = userResult.total ?? userResult.items.length;
-        selectedViolationUser =
-          users.find((user) => user.id === violationUser) ??
-          selectedViolationUser;
       } else {
         const result = await api<Collection<Room>>("/rooms");
         if (!valid()) return;
@@ -258,6 +312,7 @@
   }
 
   function changeTab() {
+    replaceState(tabHref(page.url, tab, "pending"), page.state);
     recordOffset = 0;
     userOffset = 0;
     violationOffset = 0;
@@ -347,6 +402,7 @@
       });
       violationReason = "";
       violationReservation = "";
+      linkedRecord = null;
       violationOffset = 0;
       await load(true);
       done("違規已記錄；有效違規達 3 點的帳號會自動停權。");
@@ -418,6 +474,10 @@
   const day = (iso: string) => dateInput(new Date(iso));
   const userName = (id: string) =>
     violationChoices.find((user) => user.id === id)?.name ?? id;
+  const borrowerLabel = (user: Profile) =>
+    user.institutional_id
+      ? `${user.name}・${user.institutional_id}`
+      : user.name;
   const modal = $derived.by(() => {
     if (!confirm)
       return { title: "", label: "確認", variant: "board" as const };
@@ -555,59 +615,67 @@
             {@render tableHead(recordColumns)}
             <tbody use:motion={{ kind: "results", key: tab }}>
               {#each records as record (record.id)}
-                {@const lamp = lampForStatus(record.status)}
+                {@const lamp = lampForReservation(record)}
+                {@const note = latestReply(record)}
                 <tr data-motion="item" out:leave animate:flip={closeGap()}>
                   <th scope="row">
-                    <b>{record.user_name || record.user_id}</b>
+                    <span class="line"
+                      ><b>{record.user_name || record.user_id}</b></span
+                    >
                     <span class="sub mono" title="紀錄編號"
                       >{record.id.slice(0, 8)}</span
                     >
                   </th>
-                  <td><b>{record.room_name || "教室借用"}</b></td>
                   <td>
-                    <span class="figure t"
+                    <span class="line" title={record.room_name}
+                      ><b>{record.room_name || "教室借用"}</b></span
+                    >
+                  </td>
+                  <td>
+                    <span class="line figure t"
                       >{formatTime(record.starts_at)}–{formatTime(
                         record.ends_at,
                       )}</span
                     >
                     <span class="sub">{shortDate(day(record.starts_at))}</span>
                   </td>
-                  <td class="num"
-                    ><span class="figure t">{record.attendees}</span></td
-                  >
-                  <td class="purpose">
-                    {record.purpose}
-                    {#if record.decision_reason}<span class="sub"
-                        >審核說明：{record.decision_reason}</span
-                      >{/if}
-                    {#if record.key_handed_at}<span class="sub"
-                        >交付鑰匙：{formatDateTime(record.key_handed_at)}</span
-                      >{/if}
-                    {#if record.key_returned_at}<span class="sub"
-                        >歸還鑰匙：{formatDateTime(
-                          record.key_returned_at,
-                        )}</span
-                      >{/if}
+                  <td class="num">
+                    <span class="line figure t">{record.attendees}</span>
                   </td>
                   <td>
-                    {#if tab === "pending"}
-                      {#if overlaps.has(record.id)}
-                        <Light tone="wait" label="與其他申請重疊" size="sm" />
+                    <button
+                      type="button"
+                      class="line open"
+                      aria-haspopup="dialog"
+                      title="查看借用詳情"
+                      onclick={() => showDetail(record)}
+                      >{record.purpose}</button
+                    >
+                    {#if note}<span class="sub">{note}</span>{/if}
+                  </td>
+                  <td>
+                    <span class="line box">
+                      {#if tab === "pending"}
+                        {#if overlaps.has(record.id)}
+                          <Light tone="wait" label="與其他申請重疊" size="sm" />
+                        {:else}
+                          <Light tone="ok" label="本頁無重疊" size="sm" />
+                        {/if}
                       {:else}
-                        <Light tone="ok" label="本頁無重疊" size="sm" />
+                        <Light
+                          tone={lamp.tone}
+                          label={lamp.label}
+                          pulse={lamp.pulse}
+                          size="sm"
+                        />
                       {/if}
-                    {:else}
-                      <Light
-                        tone={lamp.tone}
-                        label={lamp.label}
-                        detail={lamp.detail}
-                        pulse={lamp.pulse}
-                        size="sm"
-                      />
-                    {/if}
+                    </span>
+                    {#if tab !== "pending" && lamp.detail}<span class="sub"
+                        >{lamp.detail}</span
+                      >{/if}
                   </td>
                   <td>
-                    <div class="actions">
+                    <div class="line box actions">
                       {#each transitions[record.status] as action (action.next)}
                         <Button
                           variant={action.variant}
@@ -618,7 +686,7 @@
                           >{action.label}</Button
                         >
                       {:else}
-                        <span class="sub">—</span>
+                        <span class="dash">—</span>
                       {/each}
                     </div>
                   </td>
@@ -664,39 +732,51 @@
             {#each users as user (user.id)}
               <tr data-motion="item" out:leave animate:flip={closeGap()}>
                 <th scope="row">
-                  <b>{user.name}</b>
-                  <span class="role"
-                    >{user.role === "admin" ? "管理員" : "借用人"}</span
+                  <span class="line box"
+                    ><b class="clip" title={user.name}>{user.name}</b><span
+                      class="role"
+                      >{user.role === "admin" ? "管理員" : "借用人"}</span
+                    ></span
                   >
                 </th>
-                <td
-                  >{user.department}<span class="sub figure"
-                    >{user.institutional_id}</span
-                  ></td
-                >
-                <td>{user.email}<span class="sub">{user.phone}</span></td>
-                <td
-                  ><Light
-                    tone={user.verified ? "ok" : "wait"}
-                    label={user.verified ? "已驗證" : "未驗證"}
-                    size="sm"
-                  /></td
-                >
-                <td
-                  ><Light
-                    tone={user.suspended ? "busy" : "ok"}
-                    label={user.suspended ? "已停權" : "正常"}
-                    size="sm"
-                  /></td
-                >
                 <td>
-                  <Button
-                    variant={user.suspended ? "board" : "secondary"}
-                    size="sm"
-                    disabled={busy === user.id || user.id === $profile?.id}
-                    onclick={() => ask({ kind: "suspend", user })}
-                    >{user.suspended ? "恢復帳號" : "停權帳號"}</Button
+                  <span class="line" title={user.department}
+                    >{user.department}</span
                   >
+                  <span class="sub figure">{user.institutional_id}</span>
+                </td>
+                <td>
+                  <span class="line" title={user.email}>{user.email}</span>
+                  <span class="sub">{user.phone}</span>
+                </td>
+                <td>
+                  <span class="line box"
+                    ><Light
+                      tone={user.verified ? "ok" : "wait"}
+                      label={user.verified ? "已驗證" : "未驗證"}
+                      size="sm"
+                    /></span
+                  >
+                </td>
+                <td>
+                  <span class="line box"
+                    ><Light
+                      tone={user.suspended ? "busy" : "ok"}
+                      label={user.suspended ? "已停權" : "正常"}
+                      size="sm"
+                    /></span
+                  >
+                </td>
+                <td>
+                  <div class="line box actions">
+                    <Button
+                      variant={user.suspended ? "board" : "secondary"}
+                      size="sm"
+                      disabled={busy === user.id || user.id === $profile?.id}
+                      onclick={() => ask({ kind: "suspend", user })}
+                      >{user.suspended ? "恢復帳號" : "停權帳號"}</Button
+                    >
+                  </div>
                 </td>
               </tr>
             {/each}
@@ -735,39 +815,26 @@
           }}
         >
           <div class="row3">
-            <div class="who">
-              <Select
-                loading={loading && !users.length}
-                label="違規借用人"
-                placeholder="請選擇使用者"
-                options={violationChoices.map((user) => ({
-                  value: user.id,
-                  label: `${user.name}・${user.institutional_id}`,
-                  hint:
-                    user.id === violationUser &&
-                    !users.some((current) => current.id === user.id)
-                      ? "已選擇（不在本頁名單）"
-                      : user.department,
-                }))}
-                bind:value={violationUser}
-                hint="切換名單頁次時，已選擇的借用人會保留。"
-                onchange={(id) =>
-                  (selectedViolationUser =
-                    violationChoices.find((user) => user.id === id) ?? null)}
-              />
-              {#if loading && !users.length}<Bone w={200} h={36} />{:else}<Pager
-                  label="違規借用人名單分頁"
-                  offset={userOffset}
-                  {limit}
-                  total={userTotal}
-                  unit="人"
-                  disabled={busy !== "" || loading}
-                  onpage={(delta) => {
-                    userOffset += delta * limit;
-                    void load();
-                  }}
-                />{/if}
-            </div>
+            <Select
+              label="違規借用人"
+              placeholder="搜尋並選擇借用人"
+              searchable
+              searchPlaceholder="姓名、學號、email 或系所"
+              onsearch={searchBorrowers}
+              searching={searchingBorrowers}
+              emptyText="目前沒有可記錄違規的借用人"
+              options={violationChoices.map((user) => ({
+                value: user.id,
+                label: borrowerLabel(user),
+                hint: user.department,
+              }))}
+              bind:value={violationUser}
+              hint="只列借用人；管理員帳號不能記錄違規。"
+              error={borrowerError}
+              onchange={(id) =>
+                (selectedViolationUser =
+                  violationChoices.find((user) => user.id === id) ?? null)}
+            />
             <Field label="違規點數" figure>
               <input
                 type="number"
@@ -777,18 +844,25 @@
                 required
               />
             </Field>
-            <Field label="關聯借用編號（選填）">
+            <Field
+              label="關聯借用編號（選填）"
+              hint={linkedRecord && linkedRecord.id === violationReservation
+                ? `${linkedRecord.room_name || "教室借用"}・${shortDate(day(linkedRecord.starts_at))} ${formatTime(linkedRecord.starts_at)}–${formatTime(linkedRecord.ends_at)}`
+                : undefined}
+            >
               <input
                 bind:value={violationReservation}
                 placeholder="借用紀錄 UUID"
               />
             </Field>
           </div>
-          <Field label="違規原因">
+          <Field
+            label="違規原因"
+            count={{ length: violationReason.length, max: 500 }}
+          >
             <textarea
               bind:value={violationReason}
               rows="2"
-              minlength="2"
               maxlength="500"
               required
               placeholder="例如：未依時歸還鑰匙"></textarea>
@@ -817,40 +891,51 @@
             {@render tableHead(violationColumns)}
             <tbody use:motion={{ kind: "results", key: tab }}>
               {#each violations as violation (violation.id)}
+                {@const who =
+                  violation.user_name ||
+                  users.find((user) => user.id === violation.user_id)?.name ||
+                  violation.user_id}
                 <tr data-motion="item" out:leave animate:flip={closeGap()}>
                   <th scope="row">
-                    <b
-                      >{violation.user_name ||
-                        users.find((user) => user.id === violation.user_id)
-                          ?.name ||
-                        violation.user_id}</b
-                    >
+                    <span class="line" title={who}><b>{who}</b></span>
                     {#if violation.institutional_id}<span class="sub figure"
                         >{violation.institutional_id}</span
                       >{/if}
                   </th>
-                  <td class="num"
-                    ><span class="figure t">{violation.points}</span></td
-                  >
-                  <td class="purpose">{violation.reason}</td>
-                  <td>{formatDateTime(violation.created_at)}</td>
-                  <td>
-                    <Light
-                      tone={violation.resolved ? "off" : "wait"}
-                      label={violation.resolved ? "已結案" : "未結案"}
-                      size="sm"
-                    />
+                  <td class="num">
+                    <span class="line figure t">{violation.points}</span>
                   </td>
                   <td>
-                    {#if !violation.resolved}
-                      <Button
-                        variant="secondary"
+                    <span class="line" title={violation.reason}
+                      >{violation.reason}</span
+                    >
+                  </td>
+                  <td>
+                    <span class="line"
+                      >{formatDateTime(violation.created_at)}</span
+                    >
+                  </td>
+                  <td>
+                    <span class="line box"
+                      ><Light
+                        tone={violation.resolved ? "off" : "wait"}
+                        label={violation.resolved ? "已結案" : "未結案"}
                         size="sm"
-                        disabled={busy === violation.id}
-                        onclick={() => ask({ kind: "resolve", violation })}
-                        >違規結案</Button
-                      >
-                    {:else}<span class="sub">—</span>{/if}
+                      /></span
+                    >
+                  </td>
+                  <td>
+                    <div class="line box actions">
+                      {#if !violation.resolved}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy === violation.id}
+                          onclick={() => ask({ kind: "resolve", violation })}
+                          >違規結案</Button
+                        >
+                      {:else}<span class="dash">—</span>{/if}
+                    </div>
                   </td>
                 </tr>
               {/each}
@@ -939,48 +1024,75 @@
 {#snippet confirmSummary()}
   {#if confirm?.kind === "status"}
     {@const record = confirm.record}
-    <p class="line">
+    <p class="sum">
       <b>{record.room_name || "教室借用"}</b>・<b class="figure"
         >{formatTime(record.starts_at)}–{formatTime(record.ends_at)}</b
       >
     </p>
-    <p class="line">
+    <p class="sum">
       {shortDate(day(record.starts_at))}・申請人
       <b>{record.user_name || record.user_id}</b>
     </p>
-    <p class="line">
-      {record.purpose}・<b class="figure">{record.attendees}</b> 人
-    </p>
-    {#if overlaps.has(record.id)}<p class="line warn">
+    <p class="sum"><b class="figure">{record.attendees}</b> 人・借用事由</p>
+    <p class="sum purpose-box">{record.purpose}</p>
+    {#if overlaps.has(record.id)}<p class="sum warn">
         與本頁其他審核中申請時段重疊。
       </p>{/if}
   {:else if confirm?.kind === "suspend"}
-    <p class="line"><b>{confirm.user.name}</b>・{confirm.user.department}</p>
-    <p class="line">
+    <p class="sum"><b>{confirm.user.name}</b>・{confirm.user.department}</p>
+    <p class="sum">
       {confirm.user.email}・<span class="figure"
         >{confirm.user.institutional_id}</span
       >
     </p>
   {:else if confirm?.kind === "resolve"}
-    <p class="line">
+    <p class="sum">
       <b>{confirm.violation.user_name || confirm.violation.user_id}</b>・<b
         class="figure">{confirm.violation.points}</b
       > 點
     </p>
-    <p class="line">{confirm.violation.reason}</p>
+    <p class="sum">{confirm.violation.reason}</p>
   {:else if confirm?.kind === "violation"}
-    <p class="line">
+    <p class="sum">
       <b>{userName(violationUser)}</b>・<b class="figure">{violationPoints}</b> 點
     </p>
-    <p class="line">{violationReason.trim() || "（未填原因）"}</p>
-    {#if violationReservation.trim()}<p class="line">
+    <p class="sum">{violationReason.trim() || "（未填原因）"}</p>
+    {#if violationReservation.trim()}<p class="sum">
         關聯借用：<span class="mono">{violationReservation.trim()}</span>
       </p>{/if}
   {:else if confirm?.kind === "map"}
-    <p class="line"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
-    <p class="line">新檔案：{file?.name}</p>
+    <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
+    <p class="sum">新檔案：{file?.name}</p>
   {/if}
 {/snippet}
+
+<ConfirmModal
+  bind:open={detailOpen}
+  eyebrow="RESERVATION・借用詳情"
+  title={detail?.room_name || "教室借用"}
+  cancelLabel="關閉"
+  wide
+>
+  {#if detail}<ReservationDetail record={detail} admin />{/if}
+  {#snippet actions()}
+    {#if detail}
+      {@const record = detail}
+      <Button variant="danger" onclick={() => recordViolation(record)}
+        >記錄違規</Button
+      >
+      {#each transitions[record.status] as action (action.next)}
+        <Button
+          variant={action.variant === "board" ? "board" : "secondary"}
+          disabled={busy === record.id}
+          onclick={() => {
+            detailOpen = false;
+            ask({ kind: "status", record, action });
+          }}>{action.label}</Button
+        >
+      {/each}
+    {/if}
+  {/snippet}
+</ConfirmModal>
 
 <ConfirmModal
   bind:open={confirmOpen}
@@ -1008,7 +1120,10 @@
           >
         {/each}
       </div>
-      <Field label="拒絕原因（必填，會通知申請人）">
+      <Field
+        label="拒絕原因（必填，會通知申請人）"
+        count={{ length: reason.length, max: 500 }}
+      >
         <textarea
           rows="3"
           bind:value={reason}
@@ -1016,7 +1131,10 @@
           placeholder="請說明無法核准的原因"></textarea>
       </Field>
     {:else}
-      <Field label="操作說明（選填）">
+      <Field
+        label="操作說明（選填）"
+        count={{ length: reason.length, max: 500 }}
+      >
         <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
       </Field>
       {#if confirm.action.next === "approved"}<p class="modal-note">
@@ -1102,13 +1220,62 @@
     text-align: left;
     white-space: nowrap;
   }
+  /* Every cell: a first line 36px high (a small button's height), content
+     centred in it, so all first lines share one line across the row; then
+     at most one muted second line. Rows are all the same height. */
   tbody th,
   td {
-    padding: 12px 14px;
-    overflow-wrap: anywhere;
+    height: var(--row-height);
+    padding: 10px 14px;
     border-top: 1px solid var(--line);
     text-align: left;
     vertical-align: top;
+  }
+  .line {
+    display: block;
+    height: 36px;
+    line-height: 36px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The purpose opens the detail sheet. */
+  .line.open {
+    width: fit-content;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .line.open:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  /* Hugs the text, not the whole 36px cell, so it never covers the line
+     under it (focus comes back here when the sheet closes). */
+  .line.open:focus-visible {
+    outline: none;
+    background: var(--gold-pale);
+    text-decoration: underline 2px var(--gold-line);
+    text-underline-offset: 4px;
+  }
+  .line.box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  .clip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dash {
+    color: var(--text-muted);
   }
   tbody th {
     font-weight: 400;
@@ -1117,25 +1284,30 @@
   tbody tr:hover {
     background: var(--sand);
   }
+  /* Counts sit right, with room before the next column's text. */
   .num {
     text-align: right;
+    padding-right: 28px;
   }
   .t {
     font-size: 19px;
+    font-variant-numeric: tabular-nums;
   }
+  /* Pulled up into the first line's spare space: the two lines read as
+     one entry. */
   .sub {
     display: block;
-    margin-top: 2px;
+    height: 18px;
+    margin-top: -6px;
     font-size: 12px;
+    line-height: 18px;
     color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .mono {
     font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  }
-  .purpose {
-    min-width: 180px;
-    max-width: 320px;
-    overflow-wrap: anywhere;
   }
   .role {
     display: inline-block;
@@ -1146,8 +1318,6 @@
     font-weight: 700;
   }
   .actions {
-    display: flex;
-    flex-wrap: wrap;
     gap: 6px;
   }
   .card {
@@ -1185,15 +1355,6 @@
     grid-template-columns: minmax(0, 2fr) 140px minmax(0, 2fr);
     gap: 18px;
     align-items: start;
-  }
-  .who {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .who :global(.pager) {
-    justify-content: flex-start;
-    font-size: 13px;
   }
   .file {
     display: flex;
@@ -1235,13 +1396,25 @@
     color: var(--paper);
     font-weight: 700;
   }
-  .line {
+  .sum {
     margin: 0;
+    overflow-wrap: anywhere;
   }
-  .line .figure {
+  .sum .figure {
     font-size: 19px;
   }
-  .line.warn {
+  /* The whole purpose, wrapped; a long one scrolls inside its own box. */
+  .purpose-box {
+    box-sizing: content-box;
+    max-height: calc(1.7em * 6);
+    overflow-y: auto;
+    margin-top: 4px;
+    padding: 8px 10px;
+    background: var(--paper);
+    line-height: 1.7;
+    white-space: pre-wrap;
+  }
+  .sum.warn {
     margin-top: 6px;
     color: var(--lamp-wait-text);
     font-weight: 700;

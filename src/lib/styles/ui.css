@@ -12,9 +12,27 @@
 body {
   background: var(--sand);
 }
+/* Selected text: navy ground, light text. On navy surfaces (header,
+   footer, door plates, date blocks, table heads, sheet titles, toasts)
+   it turns gold instead, so it still shows. */
 ::selection {
-  background: var(--gold-pale);
-  color: var(--board);
+  background: var(--board);
+  color: var(--paper);
+}
+:where(
+    .app-header,
+    .site-footer,
+    .code-plate,
+    .info .plate,
+    .picked .head,
+    .when,
+    thead,
+    dialog header,
+    .toast
+  )
+  ::selection {
+  background: var(--gold);
+  color: var(--on-gold);
 }
 *:focus-visible {
   outline-color: var(--gold-line);

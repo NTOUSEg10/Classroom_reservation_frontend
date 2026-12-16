@@ -8,6 +8,13 @@ html {
   scroll-padding-top: calc(var(--header-height) + 16px);
   scroll-padding-bottom: calc(var(--footer-height) + 16px);
 }
+/* An open modal holds the page still. The scrollbar's width (measured by
+   ConfirmModal) is kept as padding the navy root paints, like the rail it
+   replaces, so nothing shifts sideways. */
+html:has(dialog[open]) {
+  overflow: hidden;
+  padding-right: var(--scroll-gap, 0px);
+}
 
 /*
  * Global base on top of Tailwind preflight. Design tokens live in

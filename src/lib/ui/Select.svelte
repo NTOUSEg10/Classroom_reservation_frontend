@@ -23,6 +23,9 @@
     searchable = false,
     plain = false,
     searchPlaceholder = "輸入以搜尋",
+    onsearch,
+    searching = false,
+    emptyText = "沒有選項",
     hint,
     error,
     onchange,
@@ -42,6 +45,13 @@
     /** Show a search box above the options (matches label, hint, keywords). */
     searchable?: boolean;
     searchPlaceholder?: string;
+    /** Search done by the host (e.g. on the server): called with each
+     * query, including "" on open; `options` are then shown as given. */
+    onsearch?: (query: string) => void;
+    /** The host's search is under way. */
+    searching?: boolean;
+    /** Shown when there is nothing to list and no query. */
+    emptyText?: string;
     hint?: string;
     error?: string;
     onchange?: (value: T) => void;
@@ -63,7 +73,7 @@
 
   // Options on show: all of them, or those the search matches.
   const shown = $derived(
-    searchable && query.trim()
+    searchable && !onsearch && query.trim()
       ? options.filter((option) =>
           matches(query, option.label, option.hint, option.keywords),
         )
@@ -75,8 +85,9 @@
   const selected = $derived(options.find((option) => option.value === value));
 
   async function show(start?: number) {
-    if (disabled || !options.length) return;
+    if (disabled || (!options.length && !onsearch)) return;
     query = "";
+    onsearch?.("");
     await tick();
     const at = start ?? selectedIndex;
     active = at >= 0 ? at : 0;
@@ -116,7 +127,10 @@
       // Start typing on the closed control: open and search for it.
       event.preventDefault();
       const key = event.key;
-      void show(0).then(() => (query = key));
+      void show(0).then(() => {
+        query = key;
+        onsearch?.(key);
+      });
     }
   }
   function listKey(event: KeyboardEvent) {
@@ -225,7 +239,10 @@
               aria-activedescendant={shown.length
                 ? optionId(active)
                 : undefined}
-              oninput={() => (active = 0)}
+              oninput={() => {
+                active = 0;
+                onsearch?.(query);
+              }}
               onkeydown={searchKey}
               onblur={(event) => {
                 if (!root?.contains(event.relatedTarget as Node)) hide(false);
@@ -268,7 +285,13 @@
                 </span>
               </li>
             {:else}
-              <li class="none" role="presentation">找不到「{query.trim()}」</li>
+              <li class="none" role="presentation">
+                {searching
+                  ? "搜尋中…"
+                  : query.trim()
+                    ? `找不到「${query.trim()}」`
+                    : emptyText}
+              </li>
             {/each}
           </ul>
         </div>

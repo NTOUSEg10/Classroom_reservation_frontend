@@ -321,7 +321,7 @@
   }
   .part.past,
   .swatch.past {
-    background: var(--sand-deep);
+    background: var(--past);
   }
   .part.busy,
   .swatch.busy {
@@ -367,7 +367,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
+    color: var(--text-soft);
     font-size: 13px;
     font-weight: 700;
     letter-spacing: 0.2em;

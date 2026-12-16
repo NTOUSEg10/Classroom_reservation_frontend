@@ -109,6 +109,8 @@
     {unread}
     userName={$profile?.name || "Google 帳號"}
     userRole={roleLabel}
+    demo={!!$config?.demo_data}
+    userLoading={!!$session && !$identity && !$connectionError}
     onlogout={() => (confirmLogout = true)}
   />
   <ConfirmModal
@@ -138,12 +140,8 @@
       這台裝置之前開過推播。開啟後，借用審核結果關掉網頁也收得到；之後可在帳號頁調整。
     </p>
   </ConfirmModal>
-  {#if $config?.demo_data || $connectionError || logoutError}
+  {#if $connectionError || logoutError}
     <div class="notices">
-      {#if $config?.demo_data}<p class="notice demo">
-          <span class="tag">DEMO</span
-          >此環境使用示範教室資料；位置尚未經校方確認。
-        </p>{/if}
       {#if $connectionError}<p class="notice error" role="alert">
           {$connectionError}<button type="button" onclick={reconnect}
             >重新連線</button
@@ -197,18 +195,6 @@
     padding: 8px var(--page-pad-x);
     font-size: 14px;
     font-weight: 700;
-  }
-  .demo {
-    background: var(--gold-pale);
-    color: var(--gold-deep);
-    border-bottom: 1px solid var(--gold-line);
-  }
-  .tag {
-    font-family: var(--font-figure);
-    letter-spacing: 0.2em;
-    padding: 0 8px;
-    background: var(--gold);
-    color: var(--on-gold);
   }
   .error {
     background: var(--lamp-busy-halo);

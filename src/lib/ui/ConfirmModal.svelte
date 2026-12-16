@@ -15,6 +15,8 @@
     confirmDisabled = false,
     busy = false,
     cancelLabel = "取消",
+    actions,
+    wide = false,
     onconfirm,
     onclose,
   }: {
@@ -23,12 +25,17 @@
     title: string;
     summary?: Snippet;
     children?: Snippet;
-    confirmLabel: string;
+    /** Leave out (with onconfirm) for a read-only sheet: only cancelLabel. */
+    confirmLabel?: string;
     confirmVariant?: "primary" | "board" | "danger";
     confirmDisabled?: boolean;
     busy?: boolean;
     cancelLabel?: string;
-    onconfirm: () => void;
+    /** Extra footer buttons, before the cancel button. */
+    actions?: Snippet;
+    /** Room for a detail sheet rather than a question. */
+    wide?: boolean;
+    onconfirm?: () => void;
     onclose?: () => void;
   } = $props();
 
@@ -37,8 +44,14 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      const root = document.documentElement;
+      root.style.setProperty(
+        "--scroll-gap",
+        `${window.innerWidth - root.clientWidth}px`,
+      );
+      dialog.showModal();
+    } else if (!open && dialog.open) dialog.close();
   });
 
   function handleClose() {
@@ -58,6 +71,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
+  class:wide
   bind:this={dialog}
   aria-labelledby={titleId}
   onclose={handleClose}
@@ -83,14 +97,15 @@
       {@render children?.()}
     </div>
     <footer>
+      {@render actions?.()}
       <Button variant="ghost" disabled={busy} onclick={cancel}
         >{cancelLabel}</Button
       >
-      <Button
-        variant={confirmVariant}
-        disabled={confirmDisabled || busy}
-        onclick={onconfirm}>{busy ? "處理中…" : confirmLabel}</Button
-      >
+      {#if confirmLabel && onconfirm}<Button
+          variant={confirmVariant}
+          disabled={confirmDisabled || busy}
+          onclick={onconfirm}>{busy ? "處理中…" : confirmLabel}</Button
+        >{/if}
     </footer>
   </div>
 </dialog>
@@ -108,6 +123,9 @@
     color: var(--text);
     box-shadow: var(--shadow-modal);
     overflow: auto;
+  }
+  dialog.wide {
+    width: min(720px, calc(100vw - 32px));
   }
   dialog::backdrop {
     background: rgba(15, 24, 48, 0.55);
@@ -170,6 +188,7 @@
     color: inherit;
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 12px;
     padding: 0 20px 20px;
   }

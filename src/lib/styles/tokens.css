@@ -25,6 +25,7 @@
   --text-soft: #3a3a3a;
   --line: #dadad6;
   --line-strong: #bdbdb8;
+  --past: #aca79d; /* time already gone on every day bar; text on it uses --text-soft */
 
   /* Status lamps: lamp colour, text colour (4.5:1 on paper), halo */
   --lamp-ok: #1e9e5a;
@@ -68,6 +69,8 @@
   --footer-height: 44px;
   /* My-reservations card: title, meta and one note line, for every state. */
   --record-height: 114px; /* fixed footer; floating UI sits above it */
+  /* Admin table row: 36px first line + 18px second line + padding. */
+  --row-height: 69px;
   --z-header: 50;
   --z-modal: 100;
 
