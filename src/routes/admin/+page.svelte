@@ -35,7 +35,7 @@
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import Toast from "$lib/ui/Toast.svelte";
-  import { lampForStatus } from "$lib/ui/lamps";
+  import { lampForStatus, lampText } from "$lib/ui/lamps";
   import { shortDate } from "$lib/ui/dates";
   import { overlappingIds } from "$lib/ui/overlaps";
 
@@ -295,7 +295,7 @@
       );
       await load(true);
       await refreshNotifications();
-      done(`借用紀錄已更新為「${lampForStatus(updated.status).label}」。`);
+      done(`借用紀錄已更新為「${lampText(lampForStatus(updated.status))}」。`);
     } catch (cause) {
       modalError = message(cause);
     } finally {
@@ -515,28 +515,33 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab} />
-
-    {#if tab === "pending" || tab === "records"}
-      <div class="toolbar">
-        {#if tab === "pending"}
-          <p class="note">
-            依申請時間排序，先到先審。「檢查」只比對本頁列出的申請。
-          </p>
-        {:else}
-          <div class="filter">
-            <Select
+    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab}>
+      {#snippet end()}
+        {#if tab === "records"}
+          <span class="inline-filter"
+            >狀態<Select
               label="借用狀態"
               options={statusOptions}
               bind:value={filterStatus}
+              plain
               onchange={() => {
                 recordOffset = 0;
                 void load();
               }}
-            />
-          </div>
+            /></span
+          >
         {/if}
-      </div>
+      {/snippet}
+    </Tabs>
+
+    {#if tab === "pending" || tab === "records"}
+      {#if tab === "pending"}
+        <div class="toolbar">
+          <p class="note">
+            依申請時間排序，先到先審。「檢查」只比對本頁列出的申請。
+          </p>
+        </div>
+      {/if}
       {#if loading}
         <LoadingShape
           kind="table"
@@ -595,6 +600,7 @@
                       <Light
                         tone={lamp.tone}
                         label={lamp.label}
+                        detail={lamp.detail}
                         pulse={lamp.pulse}
                         size="sm"
                       />
@@ -1048,8 +1054,21 @@
     justify-content: space-between;
     gap: 12px;
   }
-  .filter {
-    width: 220px;
+  .inline-filter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  /* The word beside it names the control; its own label is for readers. */
+  .inline-filter :global(.field-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .note {
     margin: 0;

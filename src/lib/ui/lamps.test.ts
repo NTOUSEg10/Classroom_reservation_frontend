@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Status } from "$lib/types";
-import { lampForRoom, lampForStatus } from "./lamps";
+import { lampForRoom, lampForStatus, lampText } from "./lamps";
 
 describe("status lamps", () => {
   it("maps every reservation status to a lamp with text", () => {
@@ -35,5 +35,12 @@ describe("status lamps", () => {
     expect(lampForRoom({ active: true, available: false }).tone).toBe("busy");
     expect(lampForRoom({ active: true, available: true }).tone).toBe("ok");
     expect(lampForRoom({ active: true }).tone).toBe("ok");
+  });
+});
+
+describe("lampText", () => {
+  it("joins label and detail for messages", () => {
+    expect(lampText(lampForStatus("checked_out"))).toBe("使用中・已交付鑰匙");
+    expect(lampText(lampForStatus("approved"))).toBe("已核准");
   });
 });

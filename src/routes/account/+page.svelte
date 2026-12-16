@@ -18,6 +18,7 @@
   import PageTitle from "$lib/ui/PageTitle.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Toast from "$lib/ui/Toast.svelte";
+  import PushSwitch from "$lib/ui/PushSwitch.svelte";
 
   let loading = $state(true);
   let busy = $state(false);
@@ -212,7 +213,8 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <div class="grid">
+    <!-- 2 × 2: 基本資料 | 借用資格 share a height; 推播 | 查詢教室 below. -->
+    <div class="grid pairs">
       <section class="card" aria-labelledby="profile-title">
         <span class="eyebrow">PROFILE・基本資料</span>
         <h2 id="profile-title">{$profile.name}</h2>
@@ -232,79 +234,86 @@
           目前無法在線上修改基本資料；如聯絡資料有誤，請聯絡平台管理員協助處理。
         </p>
       </section>
-
-      <div class="side-stack">
-        <section class="card" aria-labelledby="eligibility-title">
-          <span class="eyebrow">ELIGIBILITY・借用資格</span>
-          <h2 id="eligibility-title" class="sr-only">借用資格</h2>
-          {#if eligibility?.eligible}
-            <Light tone="ok" label="可以借用" size="md" />
-          {:else}
-            <Light
-              tone="busy"
-              label={eligibility?.reason || "尚未完成校園身分驗證"}
-            />
-          {/if}
-          <div class="meter-row">
-            <span>違規點數（滿 3 點暫停借用）</span>
-            <span class="figure-unit"
-              ><b class="figure pts">{points}</b><span>/ 3 點</span></span
-            >
-          </div>
-          <div
-            class="meter"
-            role="meter"
-            aria-label="違規點數"
-            aria-valuemin="0"
-            aria-valuemax="3"
-            aria-valuenow={points}
-          >
-            {#each [0, 1, 2] as index (index)}
-              <span class:filled={index < points}></span>
-            {/each}
-          </div>
-          <dl class="facts tight">
-            <dt>身分驗證</dt>
-            <dd>{$profile.verified ? "已完成" : "待驗證"}</dd>
-            <dt>帳號狀態</dt>
-            <dd>{$profile.suspended ? "已停權" : "正常"}</dd>
-          </dl>
-          {#if $profile.suspended}<p class="hint">
-              違規累計 3 點會暫停借用資格，請聯絡管理員處理。
-            </p>{/if}
-        </section>
-
-        {#if !$profile.verified}
-          <section class="card" aria-labelledby="verify-title">
-            <span class="eyebrow">VERIFY・校園身分驗證</span>
-            <h2 id="verify-title">完成校園身分驗證</h2>
-            <p class="lead">請輸入你在基本資料中登記的學生或教職員證號。</p>
-            <form
-              class="form"
-              onsubmit={(event) => {
-                event.preventDefault();
-                void verify();
-              }}
-            >
-              <Field label="校園證號">
-                <input
-                  bind:value={institutionalId}
-                  pattern={"[A-Za-z0-9]{6,16}"}
-                  maxlength="16"
-                  required
-                />
-              </Field>
-              <div>
-                <Button variant="primary" type="submit" disabled={busy}
-                  >{busy ? "正在驗證…" : "確認校園身分"}</Button
-                >
-              </div>
-            </form>
-          </section>
+      <section class="card" aria-labelledby="eligibility-title">
+        <span class="eyebrow">ELIGIBILITY・借用資格</span>
+        <h2 id="eligibility-title" class="sr-only">借用資格</h2>
+        {#if eligibility?.eligible}
+          <Light tone="ok" label="可以借用" size="md" />
         {:else}
-          <Button variant="primary" href="/">查詢教室 →</Button>
+          <Light
+            tone="busy"
+            label={eligibility?.reason || "尚未完成校園身分驗證"}
+          />
         {/if}
-      </div>
+        <div class="meter-row">
+          <span>違規點數（滿 3 點暫停借用）</span>
+          <span class="figure-unit"
+            ><b class="figure pts">{points}</b><span>/ 3 點</span></span
+          >
+        </div>
+        <div
+          class="meter"
+          role="meter"
+          aria-label="違規點數"
+          aria-valuemin="0"
+          aria-valuemax="3"
+          aria-valuenow={points}
+        >
+          {#each [0, 1, 2] as index (index)}
+            <span class:filled={index < points}></span>
+          {/each}
+        </div>
+        <dl class="facts tight">
+          <dt>身分驗證</dt>
+          <dd>{$profile.verified ? "已完成" : "待驗證"}</dd>
+          <dt>帳號狀態</dt>
+          <dd>{$profile.suspended ? "已停權" : "正常"}</dd>
+        </dl>
+        {#if $profile.suspended}<p class="hint">
+            違規累計 3 點會暫停借用資格，請聯絡管理員處理。
+          </p>{/if}
+      </section>
+
+      <section class="card" aria-labelledby="push-title">
+        <span class="eyebrow">NOTIFY・推播通知</span>
+        <h2 id="push-title" class="sr-only">推播通知</h2>
+        <p class="lead">
+          開啟後，借用審核結果會推播到這台裝置，關掉網頁也收得到。每台裝置分開設定。
+        </p>
+        <PushSwitch ondone={toast} onerror={(text) => (error = text)} />
+      </section>
+      {#if !$profile.verified}
+        <section class="card next" aria-labelledby="verify-title">
+          <span class="eyebrow">VERIFY・校園身分驗證</span>
+          <h2 id="verify-title">完成校園身分驗證</h2>
+          <p class="lead">請輸入你在基本資料中登記的學生或教職員證號。</p>
+          <form
+            class="form"
+            onsubmit={(event) => {
+              event.preventDefault();
+              void verify();
+            }}
+          >
+            <Field label="校園證號">
+              <input
+                bind:value={institutionalId}
+                pattern={"[A-Za-z0-9]{6,16}"}
+                maxlength="16"
+                required
+              />
+            </Field>
+            <div>
+              <Button variant="primary" type="submit" disabled={busy}
+                >{busy ? "正在驗證…" : "確認校園身分"}</Button
+              >
+            </div>
+          </form>
+        </section>
+      {:else}
+        <div class="next">
+          <Button variant="primary" href="/">查詢教室 →</Button>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -362,10 +371,16 @@
     margin: 0;
     color: var(--text-soft);
   }
-  .side-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
+  .grid.pairs {
+    align-items: stretch;
+    row-gap: 20px;
+  }
+  /* Under 借用資格, right after it: not stretched to the push card. */
+  .next {
+    align-self: start;
+  }
+  .next > :global(*) {
+    width: 100%;
   }
   h2 {
     margin: 0;

@@ -441,6 +441,39 @@ export async function signOut() {
     }
   });
 }
+export type PushStatus = "unsupported" | "blocked" | "on" | "off";
+/** This device's push state: on only with permission and a subscription. */
+export async function pushStatus(): Promise<PushStatus> {
+  if (
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window) ||
+    !("Notification" in window)
+  )
+    return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  if (Notification.permission !== "granted") return "off";
+  const registration = await navigator.serviceWorker.getRegistration();
+  const subscription = await registration?.pushManager.getSubscription();
+  return subscription ? "on" : "off";
+}
+/** Stop push on this device: tell the server, then unsubscribe. */
+export async function disablePush() {
+  const registration =
+    "serviceWorker" in navigator
+      ? await navigator.serviceWorker.getRegistration()
+      : undefined;
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return;
+  try {
+    await api("/push-subscriptions", {
+      method: "DELETE",
+      body: json({ endpoint: subscription.endpoint }),
+    });
+  } finally {
+    await subscription.unsubscribe();
+  }
+}
 export async function enablePush() {
   const key = get(config)?.vapid_public_key;
   if (!key)

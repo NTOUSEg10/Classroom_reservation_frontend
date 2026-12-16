@@ -124,13 +124,23 @@
     <div class="row">
       {#each statuses as status (status)}
         {@const lamp = lampForStatus(status)}
-        <Light tone={lamp.tone} label={lamp.label} pulse={lamp.pulse} />
+        <Light
+          tone={lamp.tone}
+          label={lamp.label}
+          detail={lamp.detail}
+          pulse={lamp.pulse}
+        />
       {/each}
     </div>
     <div class="row">
       {#each statuses as status (status)}
         {@const lamp = lampForStatus(status)}
-        <Light tone={lamp.tone} label={lamp.label} size="sm" />
+        <Light
+          tone={lamp.tone}
+          label={lamp.label}
+          detail={lamp.detail}
+          size="sm"
+        />
       {/each}
     </div>
   </section>

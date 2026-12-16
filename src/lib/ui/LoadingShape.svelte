@@ -172,17 +172,20 @@
     {/each}
   {:else if kind === "account"}
     <div class="account">
-      <div class="card">
-        <Bone w={130} h={14} />
-        <Bone w={120} h={30} />
-        {#each [0, 1, 2, 3, 4] as row (row)}
-          <div class="pair">
-            <Bone w={90} h={14} />
-            <Bone w={row === 0 ? 120 : 200} h={row === 0 ? 22 : 18} />
-          </div>
-        {/each}
+      <div class="card acct">
+        <Bone w={130} h={18} />
+        <Bone w={120} h={34} />
+        <div class="facts-bones">
+          {#each [0, 1, 2, 3, 4] as row (row)}
+            <div class="pair">
+              <Bone w={90} h={14} />
+              <Bone w={row === 0 ? 120 : 200} h={row === 0 ? 22 : 18} />
+            </div>
+          {/each}
+        </div>
+        <Bone w={420} h={21} />
       </div>
-      <div class="card">
+      <div class="card acct">
         <Bone w={150} h={14} />
         <Bone w={90} h={18} />
         <div class="row between">
@@ -199,6 +202,15 @@
           <Bone w={60} h={18} />
         </div>
       </div>
+      <div class="card acct">
+        <Bone w={130} h={18} />
+        <Bone w={520} h={26} />
+        <div class="row switch-bones">
+          <Bone w={44} h={24} round />
+          <Bone w={90} h={16} />
+        </div>
+      </div>
+      <div class="next"><Bone h={44} /></div>
     </div>
   {:else if kind === "table"}
     <div
@@ -395,11 +407,31 @@
     border-left: 6px solid var(--line-strong);
   }
   /* Account */
+  /* As the account page: 2 × 2, top pair one height, button under. */
   .account {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 380px;
-    gap: 32px;
-    align-items: start;
+    gap: 20px 32px;
+    align-items: stretch;
+  }
+  .account .next {
+    align-self: start;
+  }
+  /* Same box as the account page's cards, so the stacks match in height. */
+  .card.acct {
+    gap: 14px;
+    padding: 24px 28px;
+    border-color: var(--board);
+  }
+  .facts-bones {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    height: 187px; /* + 1px rule = the facts list */
+    border-top: 1px solid var(--line);
+  }
+  .switch-bones {
+    height: 44px;
   }
   .pair {
     display: grid;

@@ -24,6 +24,7 @@
     reconnect,
   } from "$lib/api";
   import AppHeader from "$lib/ui/AppHeader.svelte";
+  import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
   import { motion } from "$lib/motion";
   let { children } = $props();
   let logoutError = $state("");
@@ -40,12 +41,19 @@
   onMount(() => {
     void initialize();
   });
+  // 登出 asks first: it also stops push on this device.
+  let confirmLogout = $state(false);
+  let loggingOut = $state(false);
   async function logout() {
     logoutError = "";
+    loggingOut = true;
     try {
       await signOut();
     } catch (cause) {
       logoutError = `已在此裝置登出，但遠端清理未完成：${message(cause)}`;
+    } finally {
+      loggingOut = false;
+      confirmLogout = false;
     }
   }
 </script>
@@ -66,8 +74,21 @@
     {unread}
     userName={$profile?.name || "Google 帳號"}
     userRole={roleLabel}
-    onlogout={logout}
+    onlogout={() => (confirmLogout = true)}
   />
+  <ConfirmModal
+    bind:open={confirmLogout}
+    eyebrow="SIGN OUT・登出"
+    title="確定要登出嗎？"
+    confirmLabel={loggingOut ? "正在登出…" : "登出"}
+    confirmVariant="board"
+    busy={loggingOut}
+    onconfirm={logout}
+  >
+    <p class="logout-note">
+      登出後，這台裝置的推播也會一併關閉；再次登入後可到帳號頁重新開啟。
+    </p>
+  </ConfirmModal>
   {#if $config?.demo_data || $connectionError || logoutError}
     <div class="notices">
       {#if $config?.demo_data}<p class="notice demo">
@@ -98,6 +119,10 @@
 </div>
 
 <style>
+  .logout-note {
+    margin: 0;
+    color: var(--text-soft);
+  }
   .skip-link {
     position: fixed;
     top: -60px;

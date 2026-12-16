@@ -289,6 +289,7 @@
         目前狀態：<Light
           tone={lamp.tone}
           label={lamp.label}
+          detail={lamp.detail}
           pulse={lamp.pulse}
         />
       </p>

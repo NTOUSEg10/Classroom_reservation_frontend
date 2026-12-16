@@ -55,6 +55,10 @@
     const to = Math.min(1320, minutesInDay(event.ends_at, day));
     return `top:${((from - 480) / 840) * 100}%;height:${Math.max(((to - from) / 840) * 100, 3)}%`;
   }
+  // Shown minutes of an event on a day; under an hour gets one line only.
+  const shownMinutes = (event: Reservation, day: string) =>
+    Math.min(1320, minutesInDay(event.ends_at, day)) -
+    Math.max(480, minutesInDay(event.starts_at, day));
   const onDay = (event: Reservation, day: string) =>
     minutesInDay(event.starts_at, day) < 1320 &&
     minutesInDay(event.ends_at, day) > 480;
@@ -107,14 +111,15 @@
           {#each hours as hour (hour)}<i style:top="{((hour - 8) / 14) * 100}%"
             ></i>{/each}
           {#each events.filter( (event) => onDay(event, day) ) as event (event.id)}
+            {@const range = `${formatTime(event.starts_at)}–${formatTime(event.ends_at)}`}
             <div
               class="event"
+              class:short={shownMinutes(event, day) < 60}
               data-motion="item"
               style={eventStyle(event, day)}
+              title="已占用 {range}"
             >
-              <strong>已占用</strong><span
-                >{formatTime(event.starts_at)}–{formatTime(event.ends_at)}</span
-              >
+              <strong>已占用</strong><span>{range}</span>
             </div>
           {/each}
         </div>
@@ -213,9 +218,10 @@
     background: var(--board);
     color: var(--paper);
   }
+  /* 40px an hour: a 30-minute booking still fits one line of text. */
   .track {
     position: relative;
-    height: 420px;
+    height: 560px;
   }
   .times .track span {
     position: absolute;
@@ -254,6 +260,21 @@
     line-height: 1.3;
   }
   .event strong {
+    color: var(--lamp-busy-text);
+  }
+  /* Under an hour: the time alone on one line (已占用 is in the tooltip). */
+  .event.short {
+    justify-content: center;
+    padding-block: 0;
+    white-space: nowrap;
+  }
+  .event.short strong {
+    display: none;
+  }
+  .event.short span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 700;
     color: var(--lamp-busy-text);
   }
   .note {

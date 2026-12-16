@@ -22,6 +22,20 @@
   import Toast from "$lib/ui/Toast.svelte";
   import { lampForStatus } from "$lib/ui/lamps";
   import { shortDate, weekdayLabel } from "$lib/ui/dates";
+  import Pager from "$lib/ui/Pager.svelte";
+  import Select from "$lib/ui/Select.svelte";
+  import {
+    PAGE_SIZES,
+    clampOffset,
+    revealTop,
+    saveSize,
+    savedSize,
+  } from "$lib/ui/paging";
+  import {
+    RESERVATION_SORTS,
+    sortReservations,
+    type ReservationSort,
+  } from "$lib/ui/reservationSort";
 
   type Filter =
     | "all"
@@ -32,9 +46,23 @@
     | "rejected"
     | "cancelled";
 
-  let records = $state<Reservation[]>([]);
-  let total = $state(0);
+  // The whole list for the tab is loaded, so it can be sorted any way
+  // (the server only orders by request time) and paged here.
+  let all = $state<Reservation[]>([]);
   let offset = $state(0);
+  const SIZE_KEY = "reservations-page-size";
+  const SORT_KEY = "reservations-sort";
+  let limit = $state(savedSize(SIZE_KEY, PAGE_SIZES, 10));
+  let sort = $state<ReservationSort>(
+    (typeof localStorage !== "undefined" &&
+      (RESERVATION_SORTS.find(
+        (item) => item.value === localStorage.getItem(SORT_KEY),
+      )?.value as ReservationSort | undefined)) ||
+      "upcoming",
+  );
+  const sorted = $derived(sortReservations(all, sort));
+  const total = $derived(sorted.length);
+  const records = $derived(sorted.slice(offset, offset + limit));
   let status = $state<Filter>("all");
   let loading = $state(true);
   let busy = $state("");
@@ -42,7 +70,6 @@
   let success = $state("");
   let target = $state<Reservation | null>(null);
   let confirmOpen = $state(false);
-  const limit = 10;
   let generation = 0;
   let active = true;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,17 +103,28 @@
       await initialize();
       const owner = $session?.user.id;
       if (!active || current !== generation || !$profile || !owner) return;
-      const params = new URLSearchParams({
-        limit: String(limit),
-        offset: String(offset),
-      });
-      if (status !== "all") params.set("status", status);
-      const result = await api<Collection<Reservation>>(
-        `/reservations?${params}`,
-      );
+      const items: Reservation[] = [];
+      // 100 a request (the server's cap), at most 1000 records.
+      for (let from = 0; from < 1000; from += 100) {
+        const params = new URLSearchParams({
+          limit: "100",
+          offset: String(from),
+        });
+        if (status !== "all") params.set("status", status);
+        const result = await api<Collection<Reservation>>(
+          `/reservations?${params}`,
+        );
+        if (!active || current !== generation) return;
+        items.push(...result.items);
+        if (
+          result.items.length < 100 ||
+          items.length >= (result.total ?? Infinity)
+        )
+          break;
+      }
       if (active && current === generation && $session?.user.id === owner) {
-        records = result.items;
-        total = result.total ?? result.items.length;
+        all = items;
+        offset = clampOffset(offset, limit, items.length);
       }
     } catch (cause) {
       if (active && current === generation) error = message(cause);
@@ -100,8 +138,21 @@
     void load();
   }
   function page(delta: number) {
-    offset += delta * limit;
-    void load();
+    offset = Math.max(0, offset + delta * limit);
+    revealTop(".records");
+  }
+  function setSize(size: number) {
+    limit = size;
+    offset = 0;
+    saveSize(SIZE_KEY, size);
+  }
+  function setSort(next: ReservationSort) {
+    offset = 0;
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+      // not remembered
+    }
   }
   function askCancel(record: Reservation) {
     target = record;
@@ -170,7 +221,19 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <Tabs label="借用狀態" {tabs} bind:value={status} onchange={changeTab} />
+    <Tabs label="借用狀態" {tabs} bind:value={status} onchange={changeTab}>
+      {#snippet end()}
+        <span class="sort"
+          >排序<Select
+            label="排序方式"
+            options={RESERVATION_SORTS}
+            bind:value={sort}
+            onchange={setSort}
+            plain
+          /></span
+        >
+      {/snippet}
+    </Tabs>
 
     {#if loading}
       <LoadingShape kind="record" count={3} label="正在載入借用紀錄" />
@@ -231,30 +294,26 @@
                   onclick={() => askCancel(record)}>取消借用</Button
                 >
               {/if}
-              <Light tone={lamp.tone} label={lamp.label} pulse={lamp.pulse} />
+              <Light
+                tone={lamp.tone}
+                label={lamp.label}
+                detail={lamp.detail}
+                pulse={lamp.pulse}
+              />
             </div>
           </li>
         {/each}
       </ol>
       <div class="pager">
-        <span
-          ><span class="figure"
-            >{offset + 1}–{Math.min(offset + limit, total)}</span
-          >
-          / <span class="figure">{total}</span> 筆</span
-        >
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={offset === 0}
-          onclick={() => page(-1)}>‹ 上一頁</Button
-        >
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={offset + limit >= total}
-          onclick={() => page(1)}>下一頁 ›</Button
-        >
+        <Pager
+          label="借用紀錄分頁"
+          {offset}
+          {limit}
+          {total}
+          sizes={PAGE_SIZES}
+          onpage={page}
+          onsize={setSize}
+        />
       </div>
       <p class="hint">
         審核中與已核准的借用可在這裡取消；交付鑰匙後需由管理員處理。
@@ -417,8 +476,21 @@
     gap: 10px;
     font-weight: 700;
   }
-  .pager .figure {
-    font-size: 18px;
+  .sort {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  /* The word 排序 beside it names the control; its own label is for readers. */
+  .sort :global(.field-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .hint {
     margin: 0;

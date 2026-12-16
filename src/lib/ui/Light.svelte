@@ -6,16 +6,24 @@
     label,
     pulse = false,
     size = "md",
+    detail,
   }: {
     tone: LampTone;
     label?: string;
     pulse?: boolean;
     size?: "sm" | "md";
+    /** Second, smaller line under the label. */
+    detail?: string;
   } = $props();
 </script>
 
-<span class="light {tone} {size}" use:motion={{ kind: "status", key: tone }}
-  ><span class="lamp" class:pulse aria-hidden="true"></span>{label ?? ""}</span
+<span
+  class="light {tone} {size}"
+  class:two={!!detail}
+  use:motion={{ kind: "status", key: tone }}
+  ><span class="lamp" class:pulse aria-hidden="true"></span>{#if detail}<span
+      class="text"><span>{label ?? ""}</span><small>{detail}</small></span
+    >{:else}{label ?? ""}{/if}</span
 >
 
 <style>
@@ -28,6 +36,23 @@
   }
   .md {
     font-size: 15px;
+  }
+  /* Two lines: the lamp stays with the first; nothing wraps. */
+  .two {
+    align-items: flex-start;
+  }
+  .two .lamp {
+    margin-top: 0.3em;
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    white-space: nowrap;
+  }
+  .text small {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.85;
   }
   .sm {
     font-size: 14px;

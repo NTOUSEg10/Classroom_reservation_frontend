@@ -21,6 +21,7 @@
     loading = false,
     suggested = false,
     searchable = false,
+    plain = false,
     searchPlaceholder = "輸入以搜尋",
     hint,
     error,
@@ -35,6 +36,9 @@
     loading?: boolean;
     /** Value filled in for the user, not picked by them: drawn lighter. */
     suggested?: boolean;
+    /** Text and caret only, no field box or underline: for a bar that
+     * already draws its own line (e.g. beside tabs). */
+    plain?: boolean;
     /** Show a search box above the options (matches label, hint, keywords). */
     searchable?: boolean;
     searchPlaceholder?: string;
@@ -171,7 +175,13 @@
 
 <svelte:window onpointerdown={outside} />
 
-<div class="select" class:open class:invalid={!!error} bind:this={root}>
+<div
+  class="select"
+  class:open
+  class:plain
+  class:invalid={!!error}
+  bind:this={root}
+>
   <span class="field-label" id={labelId}>{label}</span>
   {#if loading}
     <Bone h={44} />
@@ -322,6 +332,30 @@
     color: var(--text-soft);
     border-bottom-style: dashed;
     cursor: not-allowed;
+  }
+  /* Plain: reads as a text link with a caret. */
+  .plain .trigger {
+    width: auto;
+    gap: 8px;
+    padding: 8px 6px;
+    border-bottom: 0;
+    background: transparent;
+    font-weight: 700;
+  }
+  .plain .trigger:hover:not(:disabled),
+  .plain.open .trigger {
+    background: var(--sand-deep);
+  }
+  .plain .trigger:focus-visible {
+    background: transparent;
+    box-shadow: none;
+    outline: 3px solid var(--gold-line);
+    outline-offset: 2px;
+  }
+  .plain .pop {
+    left: auto;
+    right: 0;
+    min-width: 240px;
   }
   .placeholder .value {
     color: var(--text-muted);

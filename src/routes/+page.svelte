@@ -26,6 +26,14 @@
   import TimeRange from "$lib/ui/TimeRange.svelte";
   import PeriodPicker from "$lib/ui/PeriodPicker.svelte";
   import { buildingCode } from "$lib/ui/buildings";
+  import Pager from "$lib/ui/Pager.svelte";
+  import {
+    PAGE_SIZES,
+    clampOffset,
+    revealTop,
+    saveSize,
+    savedSize,
+  } from "$lib/ui/paging";
 
   type Range = { from: number; to: number; kind: "busy" | "wait" };
 
@@ -104,6 +112,18 @@
   const shown = $derived(
     floor ? rooms.filter((room) => String(room.floor) === floor) : rooms,
   );
+  // Results paged here (the room list comes whole); a new answer or floor
+  // starts again at the first page.
+  const SIZE_KEY = "search-page-size";
+  let limit = $state(savedSize(SIZE_KEY, PAGE_SIZES, 10));
+  let offset = $state(0);
+  $effect.pre(() => {
+    void answer;
+    void floor;
+    offset = 0;
+  });
+  const pageStart = $derived(clampOffset(offset, limit, shown.length));
+  const pageRooms = $derived(shown.slice(pageStart, pageStart + limit));
   const availableCount = $derived(
     shown.filter((room) => room.available).length,
   );
@@ -484,9 +504,12 @@
         {:else}
           <div
             class="list"
-            use:motion={{ kind: "results", key: `${answer}:${floor}` }}
+            use:motion={{
+              kind: "results",
+              key: `${answer}:${floor}:${pageStart}:${limit}`,
+            }}
           >
-            {#each shown as room (room.id)}
+            {#each pageRooms as room (room.id)}
               <DoorPlate
                 code={room.code}
                 building={room.building}
@@ -518,6 +541,27 @@
               </DoorPlate>
             {/each}
           </div>
+          {#if shown.length > PAGE_SIZES[0]}
+            <div class="pages">
+              <Pager
+                label="查詢結果分頁"
+                offset={pageStart}
+                {limit}
+                total={shown.length}
+                unit="間"
+                sizes={PAGE_SIZES}
+                onpage={(delta) => {
+                  offset = pageStart + delta * limit;
+                  revealTop(".results");
+                }}
+                onsize={(size) => {
+                  limit = size;
+                  offset = 0;
+                  saveSize(SIZE_KEY, size);
+                }}
+              />
+            </div>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -659,6 +703,11 @@
     gap: 32px;
     margin-top: 32px;
     align-items: start;
+  }
+  .pages {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
   }
   .results-head {
     display: flex;

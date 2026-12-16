@@ -1,15 +1,19 @@
 <script lang="ts" generics="T extends string">
-  // Tab bar only; the page renders the panel for `value`.
+  import type { Snippet } from "svelte";
+  // Tab bar only; the page renders the panel for `value`. `end` puts a
+  // control (sort, filter) on the same line, at the right.
   let {
     tabs,
     value = $bindable(),
     label,
     onchange,
+    end,
   }: {
     tabs: { id: T; label: string; count?: number }[];
     value: T;
     label: string;
     onchange?: (value: T) => void;
+    end?: Snippet;
   } = $props();
   let buttons: HTMLButtonElement[] = $state([]);
   let bar = $state<HTMLDivElement>();
@@ -59,44 +63,62 @@
   }
 </script>
 
-<div
-  class="tabs"
-  class:measured={plate !== null}
-  role="tablist"
-  aria-label={label}
-  bind:this={bar}
->
-  {#if plate}<span
-      class="plate"
-      class:placed
-      aria-hidden="true"
-      style:transform="translate({plate.x}px, {plate.y}px)"
-      style:width="{plate.w}px"
-      style:height="{plate.h}px"
-    ></span>{/if}
-  {#each tabs as tab, index (tab.id)}
-    <button
-      bind:this={buttons[index]}
-      type="button"
-      role="tab"
-      class:on={tab.id === value}
-      aria-selected={tab.id === value}
-      tabindex={tab.id === value ? 0 : -1}
-      onclick={() => pick(tab.id)}
-      onkeydown={(event) => keydown(event, index)}
-      >{tab.label}{#if tab.count !== undefined}<span class="count figure"
-          >{tab.count}</span
-        >{/if}</button
-    >
-  {/each}
+<div class="tabbar">
+  <div
+    class="tabs"
+    class:measured={plate !== null}
+    role="tablist"
+    aria-label={label}
+    bind:this={bar}
+  >
+    {#if plate}<span
+        class="plate"
+        class:placed
+        aria-hidden="true"
+        style:transform="translate({plate.x}px, {plate.y}px)"
+        style:width="{plate.w}px"
+        style:height="{plate.h}px"
+      ></span>{/if}
+    {#each tabs as tab, index (tab.id)}
+      <button
+        bind:this={buttons[index]}
+        type="button"
+        role="tab"
+        class:on={tab.id === value}
+        aria-selected={tab.id === value}
+        tabindex={tab.id === value ? 0 : -1}
+        onclick={() => pick(tab.id)}
+        onkeydown={(event) => keydown(event, index)}
+        >{tab.label}{#if tab.count !== undefined}<span class="count figure"
+            >{tab.count}</span
+          >{/if}</button
+      >
+    {/each}
+  </div>
+  {#if end}<div class="end">{@render end()}</div>{/if}
 </div>
 
 <style>
+  .tabbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 16px;
+    border-bottom: var(--border) solid var(--board);
+  }
   .tabs {
     position: relative;
     display: flex;
     flex-wrap: wrap;
-    border-bottom: var(--border) solid var(--board);
+  }
+  /* Same height as a tab, centred like its text. */
+  .end {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    height: 48px;
+    padding-top: 4px; /* tabs reach 2px over the rule: match their centre */
+    margin-left: auto;
   }
   button {
     position: relative;

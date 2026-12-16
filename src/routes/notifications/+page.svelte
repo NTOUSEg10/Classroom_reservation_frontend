@@ -8,7 +8,18 @@
     message,
     refreshNotifications,
     enablePush,
+    pushStatus,
+    type PushStatus,
   } from "$lib/api";
+  import { onMount } from "svelte";
+  import Pager from "$lib/ui/Pager.svelte";
+  import {
+    PAGE_SIZES,
+    clampOffset,
+    revealTop,
+    saveSize,
+    savedSize,
+  } from "$lib/ui/paging";
   import { formatDateTime } from "$lib/time";
   import Button from "$lib/ui/Button.svelte";
   import EmptyState from "$lib/ui/EmptyState.svelte";
@@ -26,7 +37,36 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const unread = $derived($notices.filter((notice) => !notice.read_at));
-  const shown = $derived(filter === "unread" ? unread : $notices);
+  const filtered = $derived(filter === "unread" ? unread : $notices);
+  const SIZE_KEY = "notifications-page-size";
+  let limit = $state(savedSize(SIZE_KEY, PAGE_SIZES, 10));
+  let offset = $state(0);
+  const shown = $derived(
+    filtered.slice(
+      clampOffset(offset, limit, filtered.length),
+      clampOffset(offset, limit, filtered.length) + limit,
+    ),
+  );
+
+  // Push on this device. The prompt shows only while push is off and the
+  // user has not said "不再提醒" here (kept in this browser only).
+  const DISMISS_KEY = "push-prompt-dismissed";
+  let status = $state<PushStatus | null>(null);
+  let dismissed = $state(
+    typeof localStorage !== "undefined" &&
+      localStorage.getItem(DISMISS_KEY) === "1",
+  );
+  onMount(() => {
+    void pushStatus().then((value) => (status = value));
+  });
+  function dismiss() {
+    dismissed = true;
+    try {
+      localStorage.setItem(DISMISS_KEY, "1");
+    } catch {
+      // Private mode: hidden for this visit only.
+    }
+  }
   // Counts are unknown until the first load finishes; avoid a false "0".
   const count = (value: number) =>
     loading && !$notices.length ? "–" : String(value);
@@ -96,6 +136,7 @@
     } catch (cause) {
       error = message(cause);
     } finally {
+      status = await pushStatus().catch(() => status);
       busy = "";
     }
   }
@@ -127,15 +168,24 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <section class="push" aria-label="裝置推播">
-      <div>
-        <strong>開啟推播，關掉網頁也收得到審核結果</strong>
-        <p>瀏覽器會詢問是否允許通知。</p>
-      </div>
-      <Button variant="board" disabled={busy === "push"} onclick={push}
-        >{busy === "push" ? "正在啟用…" : "開啟推播"}</Button
-      >
-    </section>
+    {#if status === "off" && !dismissed}
+      <section class="push" aria-label="裝置推播">
+        <div>
+          <strong>開啟推播，關掉網頁也收得到審核結果</strong>
+          <p>
+            瀏覽器會詢問是否允許通知。之後可到帳號頁的「此裝置推播」開關調整。
+          </p>
+        </div>
+        <div class="push-actions">
+          <Button variant="board" disabled={busy === "push"} onclick={push}
+            >{busy === "push" ? "正在啟用…" : "開啟推播"}</Button
+          >
+          <button type="button" class="later" onclick={dismiss}
+            >這台不再提醒</button
+          >
+        </div>
+      </section>
+    {/if}
 
     <div class="bar">
       <Segmented
@@ -145,10 +195,13 @@
           { value: "unread", label: `未讀 ${count(unread.length)}` },
         ]}
         bind:value={filter}
+        onchange={() => (offset = 0)}
       />
-      <Button variant="secondary" disabled={loading} onclick={load}
-        >重新整理</Button
-      >
+      <div class="bar-end">
+        <Button variant="secondary" disabled={loading} onclick={load}
+          >重新整理</Button
+        >
+      </div>
     </div>
 
     {#if loading}
@@ -199,6 +252,23 @@
           </li>
         {/each}
       </ol>
+      <Pager
+        label="通知分頁"
+        offset={clampOffset(offset, limit, filtered.length)}
+        {limit}
+        total={filtered.length}
+        unit="則"
+        sizes={PAGE_SIZES}
+        onpage={(delta) => {
+          offset = clampOffset(offset, limit, filtered.length) + delta * limit;
+          revealTop(".notices");
+        }}
+        onsize={(size) => {
+          limit = size;
+          offset = 0;
+          saveSize(SIZE_KEY, size);
+        }}
+      />
     {/if}
   {/if}
 </div>
@@ -239,6 +309,28 @@
     margin: 2px 0 0;
     font-size: 14px;
     color: var(--gold-deep);
+  }
+  .push-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .later {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--gold-deep);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .bar-end {
+    display: flex;
+    align-items: center;
+    gap: 20px;
   }
   .bar {
     display: flex;
