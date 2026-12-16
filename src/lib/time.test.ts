@@ -3,6 +3,7 @@ import {
   addDays,
   dateInput,
   defaultWindow,
+  todayClosed,
   taipeiISO,
   validateSlot,
   weekDates,
@@ -94,6 +95,12 @@ describe("查詢頁預設時段跟著現在時間走", () => {
       start: "21:30",
       end: "22:00",
     });
+  });
+  it("21:30 後今天不能再選", () => {
+    expect(todayClosed(at("21:30"))).toBe(false);
+    expect(todayClosed(at("21:31"))).toBe(true);
+    expect(todayClosed(at("23:05"))).toBe(true);
+    expect(todayClosed(at("06:40"))).toBe(false);
   });
   it("21:30 後跳到明天 08:00", () => {
     expect(defaultWindow(at("21:31"))).toEqual({

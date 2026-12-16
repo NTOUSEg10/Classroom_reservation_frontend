@@ -8,7 +8,9 @@
     taipeiISO,
     validateSlot,
     formatDateTime,
+    todayClosed,
   } from "$lib/time";
+  import { showToast } from "$lib/ui/toast";
   import type { Room, Collection, Eligibility, Reservation } from "$lib/types";
   import RoomMap from "$lib/components/RoomMap.svelte";
   import WeekSchedule from "$lib/components/WeekSchedule.svelte";
@@ -119,8 +121,15 @@
 
   onMount(() => {
     date = page.url.searchParams.get("date") || date;
-    // Carry a searched window over when it is on the 10-minute grid, inside
-    // opening hours and not started yet.
+    // A day already over (old link, late visit) moves to the next open day.
+    let moved = false;
+    if (date < dateInput() || (date === dateInput() && todayClosed())) {
+      date = todayClosed() ? addDays(dateInput(), 1) : dateInput();
+      moved = true;
+    }
+    // Carry a searched window over when it is on the 10-minute grid and
+    // inside opening hours; one already started moves to the next open slot
+    // with the same length.
     const start = page.url.searchParams.get("start");
     const end = page.url.searchParams.get("end");
     if (
@@ -136,11 +145,23 @@
         to % STEP === 0 &&
         from >= DAY_START &&
         to <= DAY_END &&
-        to > from &&
-        !(date === dateInput() && from < now - 5)
-      )
-        picked = { start: from, end: to };
+        to > from
+      ) {
+        const length = to - from;
+        let begin = from;
+        if (date === dateInput() && from < now - 5) {
+          begin = Math.max(DAY_START, Math.ceil(now / STEP) * STEP);
+          moved = true;
+        }
+        picked = { start: begin, end: Math.min(begin + length, DAY_END) };
+      }
     }
+    if (moved)
+      showToast(
+        picked
+          ? `原本的時段已過，已改為 ${shortDate(date)} ${clockOf(picked.start)}–${clockOf(picked.end)}`
+          : `原本的日期已過，已改為 ${shortDate(date)}`,
+      );
     const tick = setInterval(() => (now = nowMinutes()), 15_000);
     void load();
     // Someone else may book meanwhile: the slots follow, the pick stays and

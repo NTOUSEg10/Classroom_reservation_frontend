@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { addDays, dateInput } from "$lib/time";
+  import { addDays, dateInput, todayClosed } from "$lib/time";
   import DateStrip from "./DateStrip.svelte";
   import {
     monthGrid,
@@ -29,6 +29,16 @@
 
   const id = $props.id();
   const days = $derived(stripDays(min, 7));
+  // Late in the day today stays on the strip, greyed, with the reason.
+  let closedNow = $state(todayClosed());
+  $effect(() => {
+    const tick = setInterval(() => (closedNow = todayClosed()), 30_000);
+    return () => clearInterval(tick);
+  });
+  const today = $derived(dateInput());
+  const closed = $derived<Record<string, string>>(
+    closedNow ? { [today]: "今日可借時段已過" } : {},
+  );
   const inStrip = $derived(days.some((day) => day.value === value));
 
   let open = $state(false);
@@ -49,7 +59,7 @@
   const canNext = $derived(
     `${view.year}-${String(view.month).padStart(2, "0")}` < max.slice(0, 7),
   );
-  const inRange = (date: string) => date >= min && date <= max;
+  const inRange = (date: string) => date >= min && date <= max && !closed[date];
 
   function pick(next: string) {
     if (!inRange(next)) return;
@@ -58,7 +68,11 @@
   }
   async function show() {
     if (disabled) return;
-    const anchor = inRange(value) ? value : min;
+    const anchor = inRange(value)
+      ? value
+      : inRange(min)
+        ? min
+        : addDays(min, 1);
     view = {
       year: Number(anchor.slice(0, 4)),
       month: Number(anchor.slice(5, 7)),
@@ -121,6 +135,7 @@
     {days}
     value={inStrip ? value : ""}
     {label}
+    {closed}
     onchange={(next) => pick(next)}
   />
   <div class="other-wrap">

@@ -7,14 +7,18 @@
     days,
     value = $bindable(),
     label,
+    closed = {},
     onchange,
   }: {
     days: DateOption[];
     value: string;
     label: string;
+    /** Days shown but not choosable, with the reason given on hover. */
+    closed?: Record<string, string>;
     onchange?: (value: string) => void;
   } = $props();
   function pick(next: string) {
+    if (closed[next]) return;
     value = next;
     onchange?.(next);
   }
@@ -22,15 +26,19 @@
 
 <div class="strip" role="group" aria-label={label}>
   {#each days as day (day.value)}
+    {@const reason = closed[day.value]}
     <button
       type="button"
       class:on={day.value === value}
+      class:closed={!!reason}
       aria-pressed={day.value === value}
-      aria-label="{day.value} {day.weekday}"
+      aria-disabled={reason ? "true" : undefined}
+      aria-label="{day.value} {day.weekday}{reason ? `，${reason}` : ''}"
       onclick={() => pick(day.value)}
       ><span class="wk">{day.weekday}</span><span class="num figure"
         >{day.day}</span
-      ></button
+      >{#if reason}<span class="note" role="tooltip">{reason}</span
+        >{/if}</button
     >
   {/each}
 </div>
@@ -42,6 +50,7 @@
     gap: 8px;
   }
   button {
+    position: relative;
     width: 64px;
     display: flex;
     flex-direction: column;
@@ -60,6 +69,39 @@
     background: var(--board);
     color: var(--paper);
     box-shadow: inset 0 4px 0 var(--gold);
+  }
+  /* Still on the strip (today), but nothing left to book. */
+  .closed {
+    border-color: var(--line);
+    border-style: dashed;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+  .closed:active {
+    transform: none;
+  }
+  .note {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: var(--z-header);
+    padding: 6px 10px;
+    background: var(--board);
+    color: var(--paper);
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--duration-fast) var(--ease-out),
+      visibility var(--duration-fast);
+  }
+  .closed:hover .note,
+  .closed:focus-visible .note {
+    opacity: 1;
+    visibility: visible;
   }
   .wk {
     font-size: 13px;

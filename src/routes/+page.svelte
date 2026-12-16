@@ -2,7 +2,14 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { api, message } from "$lib/api";
-  import { dateInput, defaultWindow, taipeiISO, validateSlot } from "$lib/time";
+  import {
+    dateInput,
+    defaultWindow,
+    taipeiISO,
+    todayClosed,
+    validateSlot,
+  } from "$lib/time";
+  import { showToast } from "$lib/ui/toast";
   import type { Room, Collection, Reservation } from "$lib/types";
   import { motion } from "$lib/motion";
   import Button from "$lib/ui/Button.svelte";
@@ -152,6 +159,10 @@
   const availableCount = $derived(
     shown.filter((room) => room.available).length,
   );
+  // The answer on screen is for a window that has started meanwhile.
+  const queriedPast = $derived(
+    queried.date === dateInput() && minutesOf(queried.start) < now - 5,
+  );
   const searched = $derived({
     from: minutesOf(queried.start),
     to: minutesOf(queried.end),
@@ -189,7 +200,22 @@
     return `/rooms/availability?${params}`;
   }
 
+  // The first slot still open: later today, else tomorrow from opening.
+  function jumpAhead() {
+    const fresh = defaultWindow();
+    periods?.clear();
+    date = fresh.date;
+    start = fresh.start;
+    end = fresh.end;
+    timeChosen = false;
+  }
+
   async function load() {
+    // A window already started (an old link, a late visit) moves forward.
+    if (date < dateInput() || isPast(start) || (isToday && todayClosed())) {
+      jumpAhead();
+      showToast(`原本的時段已過，已改查 ${shortDate(date)} ${start}–${end}`);
+    }
     const currentRequest = ++request;
     pending = null;
     const snapshot: Query = {
@@ -566,6 +592,20 @@
           >
             {#snippet actions()}<Button variant="primary" onclick={() => load()}
                 >重新查詢</Button
+              >{/snippet}
+          </EmptyState>
+        {:else if queriedPast}
+          <EmptyState
+            icon="clock"
+            title="這個時段已經開始了"
+            body="開始超過 5 分鐘的時段不能再借，結果也不再準確。"
+          >
+            {#snippet actions()}<Button
+                variant="primary"
+                onclick={() => {
+                  jumpAhead();
+                  void load();
+                }}>改查最近可借的時段</Button
               >{/snippet}
           </EmptyState>
         {:else if !shown.length}

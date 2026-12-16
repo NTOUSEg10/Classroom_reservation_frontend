@@ -79,6 +79,11 @@ const clockOf = (minutes: number) =>
  * next 5-minute mark today, clipped to 22:00; once less than 30 minutes are
  * left today (after 21:30), tomorrow from opening.
  */
+/** No 30-minute slot can still start today (the same 21:30 cut as above). */
+export function todayClosed(now = new Date()) {
+  return defaultWindow(now).date !== dateInput(now);
+}
+
 export function defaultWindow(now = new Date()) {
   const today = dateInput(now);
   const minutes =
