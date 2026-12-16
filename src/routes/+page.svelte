@@ -34,7 +34,7 @@
   import PeriodPicker from "$lib/ui/PeriodPicker.svelte";
   import { buildingCode } from "$lib/ui/buildings";
   import Pager from "$lib/ui/Pager.svelte";
-  import UpdatePill from "$lib/ui/UpdatePill.svelte";
+  import RefreshButton from "$lib/ui/RefreshButton.svelte";
   import {
     autoRefresh,
     diffById,
@@ -567,17 +567,19 @@
             >其中 <b>{availableCount}</b> 間此時段可借</span
           >{/if}
       </p>
-      <p class="window">
-        {shortDate(queried.date)}・<span class="figure">{queried.start}</span
-        >–<span class="figure">{queried.end}</span>
-      </p>
+      <div class="head-end">
+        <p class="window">
+          {shortDate(queried.date)}・<span class="figure">{queried.start}</span
+          >–<span class="figure">{queried.end}</span>
+        </p>
+        <!-- By hand any time; rooms coming or going wait here (it hops). -->
+        <RefreshButton
+          pending={pending?.count ?? 0}
+          busy={loading}
+          onclick={() => (pending ? applyPending() : void load())}
+        />
+      </div>
     </header>
-    {#if pending && !error && !firstLoad}<UpdatePill
-        count={pending.count}
-        onapply={applyPending}
-        lift={36}
-        phoneLift={26}
-      />{/if}
 
     {#if firstLoad}
       <LoadingShape kind="plate" count={3} label="正在查詢教室" />
@@ -830,6 +832,12 @@
     font-size: 14px;
     color: var(--text-soft);
   }
+  .head-end {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-left: auto;
+  }
   .window {
     margin: 0;
     font-weight: 700;
@@ -1039,5 +1047,12 @@
     font-size: 14px;
     font-weight: 700;
     color: var(--lamp-busy-text);
+  }
+  /* Phone: the window drops to its own line; date left, refresh right. */
+  @media (max-width: 720px) {
+    .head-end {
+      flex-basis: 100%;
+      justify-content: space-between;
+    }
   }
 </style>

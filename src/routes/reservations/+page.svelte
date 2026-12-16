@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page as route } from "$app/state";
   import { tabFrom, tabHref } from "$lib/ui/tabParam";
@@ -32,8 +32,9 @@
   } from "$lib/ui/reservationInfo";
   import { shortDate, weekdayLabel } from "$lib/ui/dates";
   import Pager from "$lib/ui/Pager.svelte";
-  import UpdatePill from "$lib/ui/UpdatePill.svelte";
-  import { diffById, diffCount, staysInPlace } from "$lib/refresh";
+  import { flip } from "svelte/animate";
+  import { closeGap } from "$lib/motion";
+  import { diffById, diffCount } from "$lib/refresh";
   import Select from "$lib/ui/Select.svelte";
   import {
     PAGE_SIZES,
@@ -91,8 +92,19 @@
   let confirmOpen = $state(false);
   let generation = 0;
   let active = true;
-  // Fresh rows that would move the list wait here for the user.
-  let pending = $state<{ items: Reservation[]; count: number } | null>(null);
+  // Bumped by loads the user starts: the list hangs in again. Background
+  // updates keep it, so only the rows that changed move.
+  let shownVersion = $state(0);
+  let arriving = false;
+  // A row added in the background fades in; others slide to make room.
+  function arrive(_node: Element) {
+    return arriving
+      ? { duration: closeGap().duration, css: (t: number) => `opacity:${t}` }
+      : { duration: 0 };
+  }
+  function slide(node: Element, rects: { from: DOMRect; to: DOMRect }) {
+    return arriving ? flip(node, rects, closeGap()) : { duration: 0 };
+  }
 
   const tabs: { id: Filter; label: string }[] = [
     { id: "all", label: "全部" },
@@ -142,7 +154,6 @@
     const current = ++generation;
     loading = true;
     error = "";
-    pending = null;
     try {
       await initialize();
       const owner = $session?.user.id;
@@ -151,6 +162,7 @@
       if (!items) return;
       if (active && current === generation && $session?.user.id === owner) {
         all = items;
+        shownVersion++;
         offset = clampOffset(offset, limit, items.length);
       }
     } catch (cause) {
@@ -170,8 +182,7 @@
     if (fresh) untrack(() => void refresh());
   });
 
-  // Background round: never bones or errors. Changes in place show at once;
-  // rows coming, going or reordering wait behind the update pill.
+  // Background round: never bones or errors. Changes go straight in.
   async function refresh() {
     if (!active || loading || error || busy || !$profile) return;
     const current = generation;
@@ -179,25 +190,15 @@
     try {
       const items = await fetchTab(current);
       if (!items || loading || $session?.user.id !== owner) return;
-      const diff = diffById(all, items);
-      const order = (list: Reservation[]) =>
-        sortReservations(list, sort)
-          .map((record) => record.id)
-          .join();
-      if (!diffCount(diff)) return void (pending = null);
-      if (staysInPlace(diff) && order(items) === order(all)) {
-        all = items;
-        pending = null;
-      } else pending = { items, count: diffCount(diff) };
+      if (!diffCount(diffById(all, items))) return;
+      arriving = true;
+      all = items;
+      offset = clampOffset(offset, limit, items.length);
+      await tick();
+      arriving = false;
     } catch {
       // The next notification or visit tries again.
     }
-  }
-  function applyPending() {
-    if (!pending) return;
-    all = pending.items;
-    offset = clampOffset(offset, limit, all.length);
-    pending = null;
   }
 
   function changeTab() {
@@ -291,10 +292,6 @@
       {/snippet}
     </Tabs>
 
-    {#if pending && !loading && !error}<UpdatePill
-        count={pending.count}
-        onapply={applyPending}
-      />{/if}
     {#if loading}
       <LoadingShape kind="record" count={3} label="正在載入借用紀錄" />
     {:else if error}
@@ -329,7 +326,7 @@
         aria-label="借用紀錄"
         use:motion={{
           kind: "results",
-          key: `${status}:${records.map((record) => record.id).join()}`,
+          key: `${status}:${shownVersion}:${offset}:${limit}:${sort}`,
         }}
       >
         {#each records as record (record.id)}
@@ -343,6 +340,8 @@
             class="res"
             class:faded={lamp.tone === "off"}
             data-motion="item"
+            transition:arrive
+            animate:slide
             onclick={(event) => {
               if (!(event.target as HTMLElement).closest("button"))
                 showDetail(record);

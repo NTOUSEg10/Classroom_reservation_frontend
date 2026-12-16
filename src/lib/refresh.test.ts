@@ -3,6 +3,7 @@ import {
   autoRefresh,
   diffById,
   diffCount,
+  pageChanges,
   same,
   staysInPlace,
 } from "./refresh";
@@ -93,6 +94,22 @@ describe("autoRefresh", () => {
     autoRefresh(run, { interval: 1_000, paused: () => false, doc: fakeDoc() });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("pageChanges", () => {
+  it("counts one new row on a full page once", () => {
+    // New request on top, the last one pushed to page 2; total 20 -> 21.
+    expect(pageChanges({ added: 1, removed: 1, changed: 0 }, 20, 21)).toBe(1);
+  });
+  it("counts one row gone once when page 2 fills the gap", () => {
+    expect(pageChanges({ added: 1, removed: 1, changed: 0 }, 21, 20)).toBe(1);
+  });
+  it("counts a new row and a gone row as two when the total holds", () => {
+    expect(pageChanges({ added: 1, removed: 1, changed: 0 }, 20, 20)).toBe(2);
+  });
+  it("keeps changes in place", () => {
+    expect(pageChanges({ added: 1, removed: 0, changed: 1 }, 3, 4)).toBe(2);
   });
 });
 

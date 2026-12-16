@@ -37,7 +37,13 @@
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
   import UpdatePill from "$lib/ui/UpdatePill.svelte";
-  import { autoRefresh, diffById, diffCount, staysInPlace } from "$lib/refresh";
+  import {
+    autoRefresh,
+    diffById,
+    diffCount,
+    pageChanges,
+    staysInPlace,
+  } from "$lib/refresh";
   import { showToast } from "$lib/ui/toast";
   import { lampForStatus, lampText } from "$lib/ui/lamps";
   import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
@@ -372,11 +378,16 @@
     const sameOrder =
       shown.map((row) => row.id).join() ===
       snapshot.items.map((row) => row.id).join();
-    if (staysInPlace(diff) && sameOrder) {
+    // Nothing on screen to push around: rows can just come in.
+    if ((staysInPlace(diff) && sameOrder) || !shown.length) {
       if (diffCount(diff) || snapshot.total !== shownTotal(snapshot.kind))
         applySnapshot(snapshot);
       pending = null;
-    } else pending = { snapshot, count: diffCount(diff) };
+    } else
+      pending = {
+        snapshot,
+        count: pageChanges(diff, shownTotal(snapshot.kind), snapshot.total),
+      };
   }
   function applyPending() {
     if (!pending) return;
@@ -598,6 +609,14 @@
   });
 </script>
 
+<!-- Waiting rows: the pill sits in the pager row under the table; with the
+     pager scrolled out of view it waits above the screen's bottom edge. -->
+{#snippet pill()}
+  {#if pending}<div class="pill-slot">
+      <UpdatePill count={pending.count} onapply={applyPending} />
+    </div>{/if}
+{/snippet}
+
 {#snippet tableHead(columns: Column[])}
   <colgroup>
     {#each columns as column (column.label)}<col
@@ -665,10 +684,6 @@
         {/if}
       {/snippet}
     </Tabs>
-    {#if pending && !loading && !error}<UpdatePill
-        count={pending.count}
-        onapply={applyPending}
-      />{/if}
 
     {#if tab === "pending" || tab === "records"}
       {#if tab === "pending"}
@@ -773,6 +788,7 @@
             </tbody>
           </table>
         </div>
+        {@render pill()}
         <Pager
           label="借用紀錄分頁"
           sizes={PAGE_SIZES}
@@ -863,6 +879,7 @@
           </tbody>
         </table>
       </div>
+      {@render pill()}
       <Pager
         label="使用者分頁"
         sizes={PAGE_SIZES}
@@ -1025,6 +1042,7 @@
             </tbody>
           </table>
         </div>
+        {@render pill()}
         <Pager
           label="違規紀錄分頁"
           sizes={PAGE_SIZES}
@@ -1291,6 +1309,24 @@
   .note.warn {
     color: var(--lamp-wait-text);
     font-weight: 700;
+  }
+  /* Zero height, so the column's 20px gap is taken back: the pill lies over
+     the pager's first line (44px high), centred, and sticks above the
+     viewport floor (toast distance) while the pager is below it. */
+  .pill-slot {
+    position: sticky;
+    bottom: calc(var(--footer-height) + 20px + 39px);
+    z-index: 3;
+    height: 0;
+    margin-bottom: -20px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .pill-slot > :global(.pill) {
+    flex: none;
+    transform: translateY(5px);
+    pointer-events: auto;
   }
   .table-wrap {
     overflow-x: auto;

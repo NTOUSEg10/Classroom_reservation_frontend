@@ -95,3 +95,15 @@ export const staysInPlace = (diff: Diff) => !diff.added && !diff.removed;
 
 export const diffCount = (diff: Diff) =>
   diff.added + diff.removed + diff.changed;
+
+/**
+ * Changes on one page of a server-paged list, leaving out rows that only
+ * crossed the page edge: a new row on top pushes the last one to the next
+ * page (total grew), a row gone pulls the next page's first one up (total
+ * shrank). One new request is one update, not two.
+ */
+export function pageChanges(diff: Diff, before: number, after: number) {
+  const pushedOff = Math.min(diff.removed, Math.max(0, after - before));
+  const pulledIn = Math.min(diff.added, Math.max(0, before - after));
+  return diffCount(diff) - pushedOff - pulledIn;
+}

@@ -1,79 +1,53 @@
 <script lang="ts">
-  // Fresh rows are waiting. Floats over the top of the list (takes no room,
-  // so nothing moves) until the user asks for them.
-  // lift: px from the slot up to where the pill starts (phoneLift on phones,
-  // where headings wrap and leave less room above the rule).
-  let {
-    count,
-    onapply,
-    lift = 20,
-    phoneLift = lift,
-  }: {
-    count: number;
-    onapply: () => void;
-    lift?: number;
-    phoneLift?: number;
-  } = $props();
+  import Icon from "$lib/components/Icon.svelte";
+  // Fresh rows are waiting; the caller places it (it moves nothing itself).
+  let { count, onapply }: { count: number; onapply: () => void } = $props();
 </script>
 
-<div class="slot" style:--desk-lift="{lift}px" style:--phone-lift="{phoneLift}px">
-  <button type="button" class="pill" onclick={onapply}>
-    有 <b class="figure">{count}</b> 筆更新・點此載入
-  </button>
-</div>
+<button type="button" class="pill" onclick={onapply}>
+  <Icon name="refresh" size={16} weight={2.6} />
+  <b class="figure">{count}</b> 筆更新・點此載入
+</button>
 
 <style>
-  .slot {
-    --lift: var(--desk-lift);
-    position: sticky;
-    /* Scrolled: rides just under the page header. */
-    top: calc(var(--header-height) + 12px + var(--lift));
-    z-index: 3;
-    height: 0;
-    display: flex;
-    justify-content: center;
-    overflow: visible;
-  }
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    min-height: 40px;
-    /* Straddles the rule above the list instead of covering a row. */
-    margin-top: calc(var(--lift) * -1);
-    padding: 0 18px 0 14px;
+    gap: 6px;
+    height: 34px;
+    padding: 0 16px;
     border: 0;
-    border-left: 6px solid var(--gold);
-    border-radius: 0;
-    background: var(--board);
-    color: var(--paper);
+    border-radius: 999px;
+    background: var(--gold);
+    color: var(--board);
     font: inherit;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
+    white-space: nowrap;
+    /* Navy base, pressed in on click, no hover change: as the primary
+       buttons. */
+    box-shadow: var(--shadow-press);
     cursor: pointer;
-    animation: drop var(--duration-base) var(--ease-out);
-    transition: background var(--duration-fast);
+    animation: rise var(--duration-base) var(--ease-out);
+    transition:
+      translate var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
   }
-  .pill:hover {
-    background: color-mix(in srgb, var(--board) 88%, white);
+  .pill:active {
+    translate: 0 2px;
+    box-shadow: none;
   }
   .pill:focus-visible {
-    outline: 3px solid var(--gold);
-    outline-offset: 2px;
+    outline: 3px solid var(--gold-line);
+    outline-offset: 3px;
   }
   b {
-    color: var(--gold);
-    font-size: 17px;
+    font-size: 15px;
   }
-  @keyframes drop {
+  @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(-8px);
-    }
-  }
-  @media (max-width: 720px) {
-    .slot {
-      --lift: var(--phone-lift);
+      translate: 0 6px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
