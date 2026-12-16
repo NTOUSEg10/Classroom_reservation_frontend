@@ -20,6 +20,8 @@
     config,
     connectionError,
     signOut,
+    enablePush,
+    pushStatus,
     message,
     reconnect,
   } from "$lib/api";
@@ -38,6 +40,39 @@
         ? "待完成資料"
         : "待確認身分",
   );
+  // Signed back in on a device that had allowed notifications but has no
+  // subscription now (sign-out ends it): ask once per sign-in whether to
+  // turn push back on. Nothing about the account is kept after sign-out;
+  // the browser's permission is the only hint.
+  let askPush = $state(false);
+  let enablingPush = $state(false);
+  let askedFor: string | null = null;
+  $effect(() => {
+    const id = $session?.user.id;
+    if (!id || !$profile || askedFor === id) return;
+    askedFor = id;
+    if (typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    try {
+      if (localStorage.getItem("push-prompt-dismissed") === "1") return;
+    } catch {
+      // storage blocked: still ask
+    }
+    void pushStatus().then((status) => {
+      if (status === "off" && $session?.user.id === id) askPush = true;
+    });
+  });
+  async function turnPushOn() {
+    enablingPush = true;
+    try {
+      await enablePush();
+    } catch (cause) {
+      logoutError = message(cause);
+    } finally {
+      enablingPush = false;
+      askPush = false;
+    }
+  }
   onMount(() => {
     void initialize();
   });
@@ -86,7 +121,21 @@
     onconfirm={logout}
   >
     <p class="logout-note">
-      登出後，這台裝置的推播也會一併關閉；再次登入後可到帳號頁重新開啟。
+      登出後這台裝置會暫停推播；再次登入時會詢問是否重新開啟。
+    </p>
+  </ConfirmModal>
+  <ConfirmModal
+    bind:open={askPush}
+    eyebrow="PUSH・推播通知"
+    title="要在這台裝置開啟推播嗎？"
+    confirmLabel={enablingPush ? "正在開啟…" : "開啟推播"}
+    confirmVariant="board"
+    cancelLabel="這次不用"
+    busy={enablingPush}
+    onconfirm={turnPushOn}
+  >
+    <p class="logout-note">
+      這台裝置之前開過推播。開啟後，借用審核結果關掉網頁也收得到；之後可在帳號頁調整。
     </p>
   </ConfirmModal>
   {#if $config?.demo_data || $connectionError || logoutError}

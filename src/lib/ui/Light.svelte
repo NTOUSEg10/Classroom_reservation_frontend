@@ -37,13 +37,7 @@
   .md {
     font-size: 15px;
   }
-  /* Two lines: the lamp stays with the first; nothing wraps. */
-  .two {
-    align-items: flex-start;
-  }
-  .two .lamp {
-    margin-top: 0.3em;
-  }
+  /* Two lines: the lamp sits at the middle of both; nothing wraps. */
   .text {
     display: flex;
     flex-direction: column;
