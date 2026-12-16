@@ -454,4 +454,32 @@
     font-size: 13px;
     color: var(--text-muted);
   }
+  /* Phone: one column in reading order, form pairs one per line. */
+  @media (max-width: 720px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+    .card {
+      padding: 20px 16px;
+    }
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    /* Label over value, so an email keeps its whole line. */
+    .facts,
+    .facts.tight {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .facts dd {
+      margin-bottom: 10px;
+    }
+    .facts dd:last-of-type {
+      margin-bottom: 0;
+    }
+    h2 {
+      font-size: 22px;
+    }
+  }
 </style>

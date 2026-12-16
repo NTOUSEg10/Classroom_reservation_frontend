@@ -241,6 +241,17 @@
     color: var(--board-muted);
     font-size: 13px;
   }
+  /* On a phone the footer just ends the page: pinned, it would eat a
+     fifth of the screen. */
+  @media (max-width: 720px) {
+    main {
+      padding-bottom: 40px;
+    }
+    .site-footer {
+      position: static;
+      font-size: 12px;
+    }
+  }
   .footer-brand {
     display: inline-flex;
     align-items: baseline;

@@ -443,7 +443,7 @@
       </span>
     </label>
     {#if equipmentChoices.length}
-      <div class="filter">
+      <div class="filter equip">
         <span class="eyebrow">EQUIPMENT・設備</span>
         <div class="chips">
           {#each equipmentChoices as item (item)}
@@ -584,6 +584,7 @@
 
 <style>
   .filters {
+    container: filters / inline-size;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -893,5 +894,48 @@
     font-family: var(--font-figure);
     font-size: 20px;
     color: var(--text);
+  }
+  /* Too narrow for one line (time + periods need ~1040px, the second row
+     ~1100px): 節次, 設備 and 清除條件 all drop to their own lines at once,
+     and 節次 loses the side rule that joined it to 時段. */
+  @container filters (width < 1110px) {
+    .by-period,
+    .equip {
+      flex-basis: 100%;
+    }
+    .by-period {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+  @media (max-width: 720px) {
+    .filters {
+      padding: 18px 16px;
+    }
+    .filter-row {
+      gap: 20px 16px;
+    }
+    .date,
+    .time,
+    .building {
+      width: 100%;
+    }
+    .time-line {
+      flex-wrap: wrap;
+    }
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 28px;
+      margin-top: 24px;
+    }
+    .count .figure {
+      font-size: 30px;
+    }
+    .map {
+      position: static;
+    }
+    .map-slot {
+      min-height: 180px;
+    }
   }
 </style>

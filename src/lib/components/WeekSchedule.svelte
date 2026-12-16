@@ -119,7 +119,11 @@
               style={eventStyle(event, day)}
               title="已占用 {range}"
             >
-              <strong>已占用</strong><span>{range}</span>
+              <strong>已占用</strong><span
+                >{formatTime(event.starts_at)}–<wbr />{formatTime(
+                  event.ends_at,
+                )}</span
+              >
             </div>
           {/each}
         </div>
@@ -276,6 +280,54 @@
     text-overflow: ellipsis;
     font-weight: 700;
     color: var(--lamp-busy-text);
+  }
+  /* Phone: seven ~40px columns. Day name over date, 已占用 left to the
+     colour and tooltip, the time breaks after its dash. */
+  @media (max-width: 720px) {
+    .grid {
+      grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+    }
+    .head {
+      flex-direction: column;
+      gap: 0;
+      height: 48px;
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    .head .figure {
+      font-size: 17px;
+    }
+    .times .track span {
+      right: 4px;
+      font-size: 11px;
+    }
+    .event {
+      left: 1px;
+      right: 1px;
+      padding: 2px 0 2px 3px;
+      border-left-width: 3px;
+      font-family: var(--font-figure);
+      font-size: 11px;
+      line-height: 1.15;
+    }
+    .event strong {
+      display: none;
+    }
+    .event span {
+      font-weight: 700;
+      color: var(--lamp-busy-text);
+    }
+    .event.short span {
+      text-overflow: clip;
+    }
+    .nav {
+      width: 100%;
+    }
+    .nav button {
+      flex: 1 1 auto;
+      min-height: 44px;
+      padding: 4px 8px;
+    }
   }
   .note {
     margin: 10px 0 0;

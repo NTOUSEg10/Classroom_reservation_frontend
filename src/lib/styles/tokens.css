@@ -81,6 +81,17 @@
   --duration-slow: 320ms;
 }
 
+/* Phone layout (below 720px; media queries cannot read variables, so every
+   component uses the same literal). Header gets a second row for the menu. */
+@media (max-width: 720px) {
+  :root {
+    --page-pad-x: 16px;
+    --page-pad-top: 20px;
+    --title-min-height: 0px;
+    --header-height: 100px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0ms;

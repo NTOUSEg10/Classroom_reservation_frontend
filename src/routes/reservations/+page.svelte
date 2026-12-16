@@ -606,4 +606,41 @@
     font-size: 14px;
     color: var(--text-soft);
   }
+  /* Phone: date block down the left; text on top, lamp and 取消借用 under
+     it. Height follows the content (the lamp may carry a second line). */
+  @media (max-width: 720px) {
+    .res {
+      grid-template-columns: 72px minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      height: auto;
+    }
+    .when {
+      grid-row: 1 / 3;
+      padding: 14px 4px 12px;
+    }
+    .md {
+      font-size: 24px;
+    }
+    .what {
+      padding: 12px 14px 6px;
+    }
+    .title {
+      font-size: 16px;
+      gap: 4px 10px;
+    }
+    .time .figure {
+      font-size: 20px;
+    }
+    .state {
+      justify-content: flex-start;
+      min-height: 44px;
+      padding: 0 14px 12px;
+    }
+    .state > :global(:last-child) {
+      order: -1;
+    }
+    .state > :global(:not(:last-child)) {
+      margin-left: auto;
+    }
+  }
 </style>

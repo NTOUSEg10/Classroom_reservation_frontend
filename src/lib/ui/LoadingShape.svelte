@@ -53,17 +53,21 @@
           <Bone dark w={90} h={12} />
         </div>
         <div class="plate-body">
-          <div class="row between">
+          <div class="row between plate-head">
             <Bone w={150} h={20} />
             <Bone w={96} h={16} />
           </div>
-          <div class="row">
+          <div class="row plate-meta">
             <Bone w={76} h={26} />
             <Bone w={56} h={22} />
             <Bone w={56} h={22} />
             <Bone w={56} h={22} />
           </div>
-          <Bone h={18} />
+          <!-- DayBar: bar, then the hour labels under it. -->
+          <div class="col day-bar">
+            <Bone h={18} />
+            <Bone h={10} />
+          </div>
           <div class="row end">
             <Bone w={96} h={36} />
             <Bone w={120} h={36} />
@@ -79,24 +83,38 @@
           <Bone dark w={190} h={52} />
           <Bone dark w={110} h={14} />
         </div>
-        <Bone w={110} h={14} />
-        <Bone w={90} h={36} />
-        <Bone w={130} h={14} />
-        <div class="row">
-          <Bone w={64} h={28} />
-          <Bone w={64} h={28} />
-          <Bone w={64} h={28} />
+        <!-- The facts list: 容納, 設備, 位置 (map + caption). -->
+        <div class="facts">
+          <span class="dt"><Bone w={110} h={14} /></span>
+          <span class="dd seats"><Bone w={90} h={36} /></span>
+          <span class="dt"><Bone w={130} h={14} /></span>
+          <div class="dd row equip">
+            <Bone w={64} h={28} />
+            <Bone w={64} h={28} />
+            <Bone w={64} h={28} />
+          </div>
+          <span class="dt"><Bone w={120} h={14} /></span>
+          <div class="dd map">
+            <Bone h={214} />
+            <div class="caption">
+              <Bone w={120} h={16} />
+              <Bone h={14} />
+              <Bone w="60%" h={14} />
+              <Bone w={210} h={12} />
+              <Bone w={170} h={12} />
+            </div>
+          </div>
         </div>
-        <Bone h={200} />
       </div>
       <!-- Mirrors the room page's 選擇時段 card: heading and mode, dates,
            summary, 時段 + 快速長度, 節次, day track, legend, rules. -->
       <div class="card slot">
-        <div class="row between">
+        <div class="row between slot-head">
           <Bone w={110} h={28} />
+          <span class="phone"><Bone w={148} h={44} /></span>
           <Bone w={348} h={44} />
         </div>
-        <div class="row tight-row s16">
+        <div class="row tight-row s16 dates">
           {#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
             <Bone w={i === 7 ? 108 : 64} h={71} />
           {/each}
@@ -133,8 +151,8 @@
           <Bone h={72} />
           <Bone h={20} />
         </div>
-        <div class="s14"><Bone w={460} h={21} /></div>
-        <div class="s16"><Bone w={420} h={21} /></div>
+        <div class="s14 legend-b"><Bone w={460} h={21} /></div>
+        <div class="s16 note-b"><Bone w={420} h={21} /></div>
       </div>
     </div>
   {:else if kind === "record"}
@@ -366,6 +384,18 @@
     gap: 12px;
     padding: 16px 22px;
   }
+  /* Row heights of the real plate: 名稱+燈, 容納+設備, DayBar. */
+  .plate-head {
+    height: 29px;
+  }
+  .plate-meta {
+    min-height: 28px;
+  }
+  .col.day-bar {
+    gap: 4px;
+    height: 32px;
+  }
+
   /* Room detail */
   .detail {
     display: grid;
@@ -378,8 +408,48 @@
     --bone-base: var(--line);
     --bone-shine: var(--sand-deep);
   }
+  .detail > .col {
+    gap: 20px;
+  }
+  /* Same box as the room plate: 56px code, 6px gold rule under. */
   .board.tall {
+    height: 154px;
     padding: 20px 22px;
+  }
+  .facts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .facts .dt {
+    display: flex;
+    align-items: center;
+    height: 18px;
+  }
+  .facts .dd {
+    margin-bottom: 14px;
+  }
+  .dd.seats {
+    display: flex;
+    align-items: center;
+    height: 43px;
+  }
+  .dd.equip {
+    height: 28px;
+  }
+  .dd.map {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+  .phone {
+    display: none;
+  }
+  .caption {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 127px;
   }
   /* My reservations */
   .rec {
@@ -509,5 +579,127 @@
     align-items: center;
     background: var(--board);
     border-top: 0;
+  }
+  /* Phone. Kept last so it wins over the shapes above. */
+  @media (max-width: 720px) {
+    /* No fixed-width bone may push past the screen. */
+    .shape :global(.bone) {
+      max-width: 100%;
+    }
+    .plate .board {
+      flex: 1 1 100%;
+      flex-direction: row;
+      align-items: center;
+      height: 53px; /* the code band: 30px code + padding */
+      min-height: 0;
+      padding: 0 16px;
+    }
+    .plate .board > :global(:first-child) {
+      display: none;
+    }
+    .plate-body {
+      flex-basis: 100%;
+      padding: 14px 16px;
+    }
+    /* My reservations: as the phone card — date block down the left,
+       text (98px) over lamp and button (44px). */
+    .rec {
+      grid-template-columns: 72px minmax(0, 1fr);
+      height: auto;
+    }
+    .board.date {
+      grid-row: 1 / 3;
+      padding: 14px 4px 12px;
+    }
+    .rec-body {
+      justify-content: space-around;
+      height: 98px;
+      padding: 12px 14px 6px;
+      gap: 4px;
+    }
+    .rec-body .row {
+      flex-wrap: nowrap;
+      gap: 10px;
+      overflow: hidden;
+    }
+    .rec-state {
+      justify-content: space-between;
+      height: 44px;
+      padding: 0 14px 12px;
+    }
+    .detail {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+    /* Account: one column. The phone cards stack label over value, so
+       they run taller; heights are the real cards' with full details. */
+    .account {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+    .card.acct {
+      padding: 20px 16px;
+    }
+    .account > .card:nth-child(1) {
+      height: 484px;
+    }
+    .account > .card:nth-child(2) {
+      justify-content: space-between;
+      height: 307px;
+    }
+    .account > .card:nth-child(3) {
+      height: 185px;
+    }
+    .facts-bones {
+      flex: 1;
+      height: auto;
+    }
+    .facts-bones .pair {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .board.tall {
+      height: 142px; /* 44px code on phones */
+    }
+    .caption {
+      height: 139px; /* the note wraps one more line */
+    }
+    /* 選擇時段, then 查看本週課表, then the mode switch, one per line. */
+    .slot-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .slot-head > :global(:first-child) {
+      margin-bottom: 1px; /* h2 is 29px */
+    }
+    .phone {
+      display: block;
+    }
+    /* The week in one row of seven, 其他日期 under it (as DateStrip). */
+    .dates {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 8px 4px;
+    }
+    .dates :global(.bone) {
+      height: 67px !important; /* smaller date figure on phones */
+    }
+    .dates :global(.bone:not(:last-child)) {
+      width: auto !important;
+    }
+    .dates :global(.bone:last-child) {
+      grid-column: span 3;
+    }
+    /* Legend wraps to two lines, the rules note to two. */
+    .legend-b {
+      height: 60px;
+    }
+    .note-b {
+      height: 40px;
+    }
+    .card {
+      padding: 18px 16px;
+    }
   }
 </style>

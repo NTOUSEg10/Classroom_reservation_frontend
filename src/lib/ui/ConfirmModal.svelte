@@ -122,7 +122,18 @@
     background: var(--paper);
     color: var(--text);
     box-shadow: var(--shadow-modal);
-    overflow: auto;
+    overflow: hidden;
+  }
+  /* Title and buttons stay in view; only the content between scrolls. */
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 64px - 2 * var(--border));
+    max-height: calc(100dvh - 64px - 2 * var(--border));
+  }
+  header,
+  footer {
+    flex: none;
   }
   dialog.wide {
     width: min(720px, calc(100vw - 32px));
@@ -174,7 +185,9 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-height: 0;
     padding: 20px;
+    overflow-y: auto;
   }
   .summary {
     padding: 14px 16px;
@@ -191,6 +204,29 @@
     flex-wrap: wrap;
     gap: 12px;
     padding: 0 20px 20px;
+  }
+  /* Phone: more of the screen, and two buttons to a row. */
+  @media (max-width: 720px) {
+    dialog {
+      max-height: calc(100dvh - 32px);
+    }
+    .sheet {
+      max-height: calc(100dvh - 32px - 2 * var(--border));
+    }
+    header {
+      padding: 14px 16px;
+    }
+    .content {
+      padding: 16px;
+    }
+    footer {
+      gap: 10px;
+      padding: 12px 16px 16px;
+      border-top: 1px solid var(--line);
+    }
+    footer > :global(*) {
+      flex: 1 1 calc(50% - 5px);
+    }
   }
   @keyframes drop {
     from {

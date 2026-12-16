@@ -41,7 +41,7 @@
       />{unit}</span
     >
   {/if}
-  <span
+  <span class="count"
     ><span class="figure"
       >{total ? offset + 1 : 0}–{Math.min(offset + limit, total)}</span
     >
@@ -81,6 +81,25 @@
   }
   .size :global(.select) {
     width: 84px;
+  }
+  /* Phone: page size on its own line, the page buttons below it. */
+  @media (max-width: 720px) {
+    .pager {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      row-gap: 12px;
+    }
+    .size {
+      flex-basis: 100%;
+    }
+    .count {
+      margin-right: auto;
+    }
+  }
+  .count,
+  .size,
+  .pager :global(button) {
+    white-space: nowrap;
   }
   .size :global(.field-label) {
     position: absolute;

@@ -141,6 +141,27 @@
     justify-content: flex-end;
     gap: 10px;
   }
+  /* Phone: the navy plate becomes a band across the top — code left,
+     building right — so the body keeps the full width. */
+  @media (max-width: 720px) {
+    .code-plate {
+      flex: 1 1 100%;
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 10px 16px;
+    }
+    .tag {
+      display: none;
+    }
+    .code {
+      font-size: 30px;
+    }
+    .body {
+      flex-basis: 100%;
+      padding: 14px 16px;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .plate:hover {
       transform: none;

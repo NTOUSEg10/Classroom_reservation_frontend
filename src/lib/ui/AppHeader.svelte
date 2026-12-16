@@ -289,4 +289,66 @@
     outline: 3px solid var(--gold);
     outline-offset: -3px;
   }
+  /* Phone: brand and account on top, the menu as a full-width second row
+     (no hidden hamburger: four items fit). */
+  @media (max-width: 720px) {
+    .app-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: 54px 46px;
+      gap: 0;
+      padding: 0 12px;
+    }
+    .logo {
+      gap: 10px;
+      min-width: 0;
+    }
+    .mark {
+      width: 30px;
+      height: 30px;
+    }
+    .brand-text strong {
+      font-size: 16px;
+    }
+    nav {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      flex-wrap: nowrap;
+      gap: 0;
+      margin: 0 -12px;
+      overflow-x: auto;
+      border-top: 1px solid var(--board-line);
+      scrollbar-width: none;
+    }
+    nav::-webkit-scrollbar {
+      display: none;
+    }
+    .nav-item {
+      flex: 1 0 auto;
+      justify-content: center;
+      padding: 0 12px;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+    .side {
+      gap: 8px;
+      align-items: center;
+    }
+    /* The account keeps its icon and label; the name moves to /account. */
+    .account {
+      align-self: stretch;
+      padding: 0 8px;
+    }
+    .who .name {
+      display: none;
+    }
+    .logout,
+    .login {
+      padding: 6px 12px;
+    }
+    .demo-note {
+      white-space: normal;
+      width: min(280px, calc(100vw - 24px));
+    }
+  }
 </style>

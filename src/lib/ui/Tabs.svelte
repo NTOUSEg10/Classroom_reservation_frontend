@@ -37,6 +37,15 @@
     void tabs.map((tab) => tab.count);
     measure();
   });
+  // On a phone the bar scrolls sideways: keep the current tab in view.
+  $effect(() => {
+    const current = buttons[tabs.findIndex((tab) => tab.id === value)];
+    if (!current || !bar || bar.scrollWidth <= bar.clientWidth) return;
+    bar.scrollTo({
+      left: current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2,
+      behavior: placed ? "smooth" : "auto",
+    });
+  });
   $effect(() => {
     if (!bar) return;
     const observer = new ResizeObserver(measure);
@@ -170,5 +179,41 @@
   button:focus-visible {
     outline: 3px solid var(--gold-line);
     outline-offset: -3px;
+  }
+  /* Phone: one row that scrolls sideways; a filter beside it drops below. */
+  @media (max-width: 720px) {
+    .tabbar {
+      flex-direction: column;
+      flex-wrap: nowrap; /* one wrapped line would be as wide as all tabs */
+      align-items: stretch;
+      gap: 0;
+    }
+    .tabs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tabs::-webkit-scrollbar {
+      display: none;
+    }
+    button {
+      flex: none;
+      min-height: 44px;
+      padding: 8px 14px;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+    .end {
+      align-self: stretch;
+      justify-content: flex-end;
+      height: 44px;
+      margin-left: 0;
+      padding: 0;
+      border-top: 1px solid var(--line);
+    }
+    /* A tab with no filter leaves no empty row. */
+    .end:not(:has(*)) {
+      display: none;
+    }
   }
 </style>

@@ -1445,4 +1445,9 @@
     font-size: 14px;
     color: var(--text-soft);
   }
+  @media (max-width: 720px) {
+    .row3 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 </style>

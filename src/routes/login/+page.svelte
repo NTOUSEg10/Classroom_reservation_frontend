@@ -180,4 +180,29 @@
     text-decoration: underline;
     text-underline-offset: 4px;
   }
+  /* Phone: brand panel over the sign-in card, both tighter. */
+  @media (max-width: 720px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .board,
+    .card {
+      padding: 24px 20px;
+    }
+    .name {
+      font-size: 40px;
+    }
+    .stats {
+      gap: 16px;
+    }
+    .stats dd {
+      white-space: nowrap;
+    }
+    .stats .figure {
+      font-size: 28px;
+    }
+    h2 {
+      font-size: 22px;
+    }
+  }
 </style>

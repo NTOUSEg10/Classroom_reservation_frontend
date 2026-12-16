@@ -403,6 +403,12 @@
   .hours span:last-child {
     transform: translateX(-100%);
   }
+  /* Phone: every other hour, or the labels run together. */
+  @media (max-width: 720px) {
+    .hours span:nth-child(even) {
+      display: none;
+    }
+  }
   .quick {
     display: flex;
     flex-wrap: wrap;

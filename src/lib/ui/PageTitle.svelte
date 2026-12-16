@@ -45,4 +45,15 @@
     gap: 12px;
     align-items: center;
   }
+  @media (max-width: 720px) {
+    .page-title {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+    h1 {
+      font-size: 30px;
+    }
+  }
 </style>

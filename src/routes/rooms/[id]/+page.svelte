@@ -676,4 +676,16 @@
     font-size: 14px;
     color: var(--text-soft);
   }
+  @media (max-width: 720px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+    .block {
+      padding: 18px 16px;
+    }
+    .code {
+      font-size: 44px;
+    }
+  }
 </style>

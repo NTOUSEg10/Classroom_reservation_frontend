@@ -70,6 +70,22 @@
   button:active {
     transform: translateY(2px);
   }
+  /* Phone: the whole week fits one row. */
+  @media (max-width: 720px) {
+    .strip {
+      flex-wrap: nowrap;
+      gap: 4px;
+      width: 100%;
+    }
+    button {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+    }
+    .num {
+      font-size: 24px;
+    }
+  }
   button:focus-visible {
     outline: 3px solid var(--gold-line);
     outline-offset: 2px;
