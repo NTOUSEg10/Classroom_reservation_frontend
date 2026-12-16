@@ -257,6 +257,19 @@
     else loading = !$ready;
   });
 
+  // A handled row slides out and the rest close up. Rows swapped as a whole
+  // (another tab, filter or page, or a remembered answer) change at once:
+  // pending and records share one table, so their rows would slide away.
+  let still = 0;
+  async function swapRows(snapshot: Snapshot) {
+    still++;
+    applySnapshot(snapshot);
+    await tick();
+    still--;
+  }
+  const leaveRow = (node: Element) => (still ? { duration: 0 } : leave(node));
+  const closeRows = () => (still ? { duration: 0 } : closeGap());
+
   // quiet: refresh after an action without swapping the table for bones.
   // A view seen before (tab, filter, page) shows its last answer at once
   // while the fresh one comes; not after an action, whose rows it predates.
@@ -267,7 +280,7 @@
     const { key, kept } = untrack(() => {
       const key = viewKey();
       const kept = reuse ? recall<Snapshot>($session?.user.id, key) : undefined;
-      if (kept) applySnapshot(kept);
+      if (kept) void swapRows(kept);
       return { key, kept };
     });
     if (!quiet) loading = !kept;
@@ -291,7 +304,9 @@
       const snapshot = await fetchTab();
       if (!valid()) return;
       remember(owner, key, snapshot);
-      applySnapshot(snapshot);
+      // After an action (no reuse) its row slides out; otherwise a swap.
+      if (reuse) await swapRows(snapshot);
+      else applySnapshot(snapshot);
     } catch (cause) {
       if (active && current === generation) error = message(cause);
     } finally {
@@ -439,14 +454,13 @@
             disabled: false,
           },
   );
-  // Page turns keep the table on screen (dimmed if slow) instead of bones,
-  // and its rows are swapped without the leave slide; from the pager below
-  // a long table, scroll back up first, then swap.
+  // Page turns keep the table on screen (dimmed if slow) instead of bones;
+  // from the pager below a long table, scroll back up first, then swap.
   let turning = $state(false);
-  let swapping = false;
+  let flipping = false;
   async function goPage(delta: -1 | 1) {
-    if (swapping) return;
-    swapping = true;
+    if (flipping) return;
+    flipping = true;
     await turnPage(".paged", async () => {
       if (tab === "users") userOffset += delta * limit;
       else if (tab === "violations") violationOffset += delta * limit;
@@ -456,12 +470,8 @@
       await tick();
       turning = false;
     });
-    swapping = false;
+    flipping = false;
   }
-  // A handled row slides out; a whole page swapped does not.
-  const leaveRow = (node: Element) =>
-    swapping ? { duration: 0 } : leave(node);
-  const closeRows = () => (swapping ? { duration: 0 } : closeGap());
   function applyPending() {
     if (!pending) return;
     applySnapshot(pending.snapshot);
