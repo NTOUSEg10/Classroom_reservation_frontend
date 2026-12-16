@@ -9,6 +9,7 @@
   } from "$lib/time";
   import type { Room, Collection, Reservation } from "$lib/types";
   import { motion } from "$lib/motion";
+  import { autoRefresh, same } from "$lib/refresh";
   import { minutesInDay, weekdayLabel } from "$lib/ui/dates";
   // One room's approved / checked-out bookings for a Monday-first week.
   let { room, date }: { room: Room; date: string } = $props();
@@ -32,22 +33,34 @@
       generation++;
     };
   });
-  async function load(id: string, dates: string[]) {
-    const request = ++generation;
-    loading = true;
-    error = "";
+  // Background rounds: same week, no veil, failures ignored.
+  $effect(() => {
+    const id = room.id;
+    const dates = days;
+    return autoRefresh(() => {
+      if (!loading) return load(id, dates, true);
+    });
+  });
+  async function load(id: string, dates: string[], quiet = false) {
+    const request = quiet ? generation : ++generation;
+    if (!quiet) {
+      loading = true;
+      error = "";
+    }
     try {
       const result = await api<Collection<Reservation>>(
         `/rooms/${id}/schedule?${new URLSearchParams({ start: taipeiISO(dates[0], "00:00"), end: taipeiISO(addDays(dates[6], 1), "00:00") })}`,
       );
-      if (request === generation) events = result.items;
+      if (request !== generation) return;
+      if (!same(result.items, events)) events = result.items;
+      error = "";
     } catch (cause) {
-      if (request === generation) {
+      if (request === generation && !quiet) {
         events = [];
         error = message(cause);
       }
     } finally {
-      if (request === generation) loading = false;
+      if (request === generation && !quiet) loading = false;
     }
   }
   function eventStyle(event: Reservation, day: string) {

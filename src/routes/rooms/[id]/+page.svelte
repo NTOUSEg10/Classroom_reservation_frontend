@@ -23,6 +23,7 @@
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import SlotPicker from "$lib/ui/SlotPicker.svelte";
   import { lampForStatus } from "$lib/ui/lamps";
+  import { autoRefresh, same } from "$lib/refresh";
   import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
   import {
     DAY_END,
@@ -142,7 +143,15 @@
     }
     const tick = setInterval(() => (now = nowMinutes()), 15_000);
     void load();
-    return () => clearInterval(tick);
+    // Someone else may book meanwhile: the slots follow, the pick stays and
+    // the picker warns if it now overlaps.
+    const stopRefresh = autoRefresh(() => {
+      if (room && spansDay && !submitting) return loadDay(spansDay, true);
+    });
+    return () => {
+      clearInterval(tick);
+      stopRefresh();
+    };
   });
 
   async function load() {
@@ -162,23 +171,27 @@
     }
   }
 
-  async function loadDay(day: string) {
+  // quiet: a background round. It never cancels a load the user started,
+  // and a failure leaves the shown day as it is.
+  async function loadDay(day: string, quiet = false) {
     if (!room) return;
-    const current = ++scheduleRequest;
-    scheduleError = "";
+    const current = quiet ? scheduleRequest : ++scheduleRequest;
+    if (!quiet) scheduleError = "";
     try {
       const result = await api<Collection<Reservation>>(
         `/rooms/${room.id}/schedule?${new URLSearchParams({ start: taipeiISO(day, "08:00"), end: taipeiISO(day, "22:00") })}`,
       );
       if (current !== scheduleRequest) return;
-      spans = result.items.map((item) => ({
+      const next: Span[] = result.items.map((item) => ({
         from: minutesInDay(item.starts_at, day),
         to: minutesInDay(item.ends_at, day),
         kind: item.status === "pending" ? "pending" : "busy",
       }));
+      if (!same(next, spans)) spans = next;
       spansDay = day;
+      scheduleError = "";
     } catch (cause) {
-      if (current !== scheduleRequest) return;
+      if (current !== scheduleRequest || quiet) return;
       spans = [];
       spansDay = day;
       scheduleError = `無法載入當日占用：${message(cause)}`;

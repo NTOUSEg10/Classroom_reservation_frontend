@@ -27,6 +27,14 @@
   import PeriodPicker from "$lib/ui/PeriodPicker.svelte";
   import { buildingCode } from "$lib/ui/buildings";
   import Pager from "$lib/ui/Pager.svelte";
+  import UpdatePill from "$lib/ui/UpdatePill.svelte";
+  import {
+    autoRefresh,
+    diffById,
+    diffCount,
+    same,
+    staysInPlace,
+  } from "$lib/refresh";
   import {
     PAGE_SIZES,
     clampOffset,
@@ -36,6 +44,14 @@
   } from "$lib/ui/paging";
 
   type Range = { from: number; to: number; kind: "busy" | "wait" };
+  type Query = {
+    date: string;
+    start: string;
+    end: string;
+    building: string;
+    capacity: number | undefined;
+    equipment: string[];
+  };
 
   // Until the user picks a time, the window follows the clock.
   const initial = defaultWindow();
@@ -77,6 +93,14 @@
   let slotError = $state(""); // the window itself is invalid: shown under 時段
   let marked = $state("");
   let queried = $state({ ...initial });
+  // The last query answered, asked again in the background every 30s.
+  let lastQuery: Query | null = null;
+  // A background answer with rooms coming or going waits for the user.
+  let pending = $state<{
+    rooms: Room[];
+    schedules: Record<string, Range[]>;
+    count: number;
+  } | null>(null);
 
   // Today, no start that is already over; once nothing is left, any time.
   const earliest = $derived(
@@ -146,15 +170,29 @@
     }
     void load();
     const tick = setInterval(() => (now = nowMinutes()), 60_000);
+    const stopRefresh = autoRefresh(refresh);
     return () => {
       clearTimeout(veilTimer);
       clearInterval(tick);
+      stopRefresh();
     };
   });
 
+  function availabilityPath(query: Query) {
+    const params = new URLSearchParams({
+      start: taipeiISO(query.date, query.start),
+      end: taipeiISO(query.date, query.end),
+    });
+    if (query.building) params.set("building", query.building);
+    if (query.capacity) params.set("capacity", String(query.capacity));
+    query.equipment.forEach((item) => params.append("equipment", item));
+    return `/rooms/availability?${params}`;
+  }
+
   async function load() {
     const currentRequest = ++request;
-    const snapshot = {
+    pending = null;
+    const snapshot: Query = {
       date,
       start,
       end,
@@ -176,15 +214,8 @@
         veiledAt = performance.now();
       }, VEIL_DELAY);
     try {
-      const params = new URLSearchParams({
-        start: taipeiISO(snapshot.date, snapshot.start),
-        end: taipeiISO(snapshot.date, snapshot.end),
-      });
-      if (snapshot.building) params.set("building", snapshot.building);
-      if (snapshot.capacity) params.set("capacity", String(snapshot.capacity));
-      snapshot.equipment.forEach((item) => params.append("equipment", item));
       const [result, catalogue] = await Promise.all([
-        api<Collection<Room>>(`/rooms/availability?${params}`),
+        api<Collection<Room>>(availabilityPath(snapshot)),
         allRooms.length
           ? Promise.resolve({ items: allRooms })
           : api<Collection<Room>>("/rooms"),
@@ -209,6 +240,7 @@
         end: snapshot.end,
       };
       schedules = nextSchedules;
+      lastQuery = snapshot;
     } catch (cause) {
       if (currentRequest === request) {
         rooms = [];
@@ -222,6 +254,40 @@
         answered = true;
       }
     }
+  }
+
+  // Background round: same query, no veil, no error. Changes in place show
+  // at once; rooms coming or going wait behind the update pill.
+  async function refresh() {
+    const query = lastQuery;
+    if (!query || loading || error || slotError) return;
+    const current = request;
+    const result = await api<Collection<Room>>(availabilityPath(query));
+    const fresh = await loadSchedules(result.items, query.date);
+    if (current !== request || loading) return;
+    // A day bar that failed this round keeps what it showed.
+    for (const room of result.items)
+      if (!fresh[room.id] && schedules[room.id])
+        fresh[room.id] = schedules[room.id];
+    const diff = diffById(rooms, result.items);
+    if (!staysInPlace(diff)) {
+      pending = {
+        rooms: result.items,
+        schedules: fresh,
+        count: diffCount(diff),
+      };
+      return;
+    }
+    pending = null;
+    if (diff.changed) rooms = result.items;
+    if (!same(fresh, schedules)) schedules = fresh;
+  }
+  // Stays on the same page; the list just takes the new rows.
+  function applyPending() {
+    if (!pending) return;
+    rooms = pending.rooms;
+    schedules = pending.schedules;
+    pending = null;
   }
 
   // Day bars are a hint: a failed schedule request leaves that bar empty.
@@ -480,6 +546,12 @@
         >–<span class="figure">{queried.end}</span>
       </p>
     </header>
+    {#if pending && !error && !firstLoad}<UpdatePill
+        count={pending.count}
+        onapply={applyPending}
+        lift={36}
+        phoneLift={26}
+      />{/if}
 
     {#if firstLoad}
       <LoadingShape kind="plate" count={3} label="正在查詢教室" />

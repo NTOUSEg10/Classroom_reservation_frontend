@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page as route } from "$app/state";
   import { tabFrom, tabHref } from "$lib/ui/tabParam";
@@ -9,6 +9,7 @@
     profile,
     session,
     ready,
+    notices,
     json,
     message,
   } from "$lib/api";
@@ -31,6 +32,8 @@
   } from "$lib/ui/reservationInfo";
   import { shortDate, weekdayLabel } from "$lib/ui/dates";
   import Pager from "$lib/ui/Pager.svelte";
+  import UpdatePill from "$lib/ui/UpdatePill.svelte";
+  import { diffById, diffCount, staysInPlace } from "$lib/refresh";
   import Select from "$lib/ui/Select.svelte";
   import {
     PAGE_SIZES,
@@ -88,6 +91,8 @@
   let confirmOpen = $state(false);
   let generation = 0;
   let active = true;
+  // Fresh rows that would move the list wait here for the user.
+  let pending = $state<{ items: Reservation[]; count: number } | null>(null);
 
   const tabs: { id: Filter; label: string }[] = [
     { id: "all", label: "全部" },
@@ -108,34 +113,42 @@
     else loading = !$ready;
   });
 
+  // The whole tab, 100 a request (the server's cap), at most 1000 records.
+  // null: superseded by a newer load on the way.
+  async function fetchTab(current: number) {
+    const items: Reservation[] = [];
+    for (let from = 0; from < 1000; from += 100) {
+      const params = new URLSearchParams({
+        limit: "100",
+        offset: String(from),
+      });
+      if (status !== "all") params.set("status", status);
+      const result = await api<Collection<Reservation>>(
+        `/reservations?${params}`,
+      );
+      if (!active || current !== generation) return null;
+      items.push(...result.items);
+      if (
+        result.items.length < 100 ||
+        items.length >= (result.total ?? Infinity)
+      )
+        break;
+    }
+    return items;
+  }
+
   async function load() {
     if (!active) return;
     const current = ++generation;
     loading = true;
     error = "";
+    pending = null;
     try {
       await initialize();
       const owner = $session?.user.id;
       if (!active || current !== generation || !$profile || !owner) return;
-      const items: Reservation[] = [];
-      // 100 a request (the server's cap), at most 1000 records.
-      for (let from = 0; from < 1000; from += 100) {
-        const params = new URLSearchParams({
-          limit: "100",
-          offset: String(from),
-        });
-        if (status !== "all") params.set("status", status);
-        const result = await api<Collection<Reservation>>(
-          `/reservations?${params}`,
-        );
-        if (!active || current !== generation) return;
-        items.push(...result.items);
-        if (
-          result.items.length < 100 ||
-          items.length >= (result.total ?? Infinity)
-        )
-          break;
-      }
+      const items = await fetchTab(current);
+      if (!items) return;
       if (active && current === generation && $session?.user.id === owner) {
         all = items;
         offset = clampOffset(offset, limit, items.length);
@@ -145,6 +158,46 @@
     } finally {
       if (active && current === generation) loading = false;
     }
+  }
+
+  // Status changes arrive as notifications (Realtime, else catch-up polling):
+  // a new one means a record here may have moved on.
+  let seenNotices = new Set<string>();
+  $effect(() => {
+    const ids = $notices.map((notice) => notice.id);
+    const fresh = ids.some((id) => !seenNotices.has(id));
+    seenNotices = new Set(ids);
+    if (fresh) untrack(() => void refresh());
+  });
+
+  // Background round: never bones or errors. Changes in place show at once;
+  // rows coming, going or reordering wait behind the update pill.
+  async function refresh() {
+    if (!active || loading || error || busy || !$profile) return;
+    const current = generation;
+    const owner = $session?.user.id;
+    try {
+      const items = await fetchTab(current);
+      if (!items || loading || $session?.user.id !== owner) return;
+      const diff = diffById(all, items);
+      const order = (list: Reservation[]) =>
+        sortReservations(list, sort)
+          .map((record) => record.id)
+          .join();
+      if (!diffCount(diff)) return void (pending = null);
+      if (staysInPlace(diff) && order(items) === order(all)) {
+        all = items;
+        pending = null;
+      } else pending = { items, count: diffCount(diff) };
+    } catch {
+      // The next notification or visit tries again.
+    }
+  }
+  function applyPending() {
+    if (!pending) return;
+    all = pending.items;
+    offset = clampOffset(offset, limit, all.length);
+    pending = null;
   }
 
   function changeTab() {
@@ -238,6 +291,10 @@
       {/snippet}
     </Tabs>
 
+    {#if pending && !loading && !error}<UpdatePill
+        count={pending.count}
+        onapply={applyPending}
+      />{/if}
     {#if loading}
       <LoadingShape kind="record" count={3} label="正在載入借用紀錄" />
     {:else if error}

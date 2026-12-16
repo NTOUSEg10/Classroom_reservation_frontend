@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { tabFrom, tabHref } from "$lib/ui/tabParam";
@@ -36,6 +36,8 @@
   import Select from "$lib/ui/Select.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import Tabs from "$lib/ui/Tabs.svelte";
+  import UpdatePill from "$lib/ui/UpdatePill.svelte";
+  import { autoRefresh, diffById, diffCount, staysInPlace } from "$lib/refresh";
   import { showToast } from "$lib/ui/toast";
   import { lampForStatus, lampText } from "$lib/ui/lamps";
   import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
@@ -185,6 +187,14 @@
   }
   let generation = 0;
   let active = true;
+  // One tab's rows as fetched, applied together.
+  type Snapshot =
+    | { kind: "records"; items: Reservation[]; total: number }
+    | { kind: "users"; items: Profile[]; total: number }
+    | { kind: "violations"; items: Violation[]; total: number }
+    | { kind: "rooms"; items: Room[] };
+  // Fresh rows that would move the table wait here for the user.
+  let pending = $state<{ snapshot: Snapshot; count: number } | null>(null);
 
   const overlaps = $derived(
     tab === "pending" ? overlappingIds(records) : new Set<string>(),
@@ -244,6 +254,7 @@
     const current = ++generation;
     if (!quiet) loading = true;
     error = "";
+    pending = null;
     try {
       await initialize();
       const owner = $session?.user.id;
@@ -259,49 +270,120 @@
         current === generation &&
         $session?.user.id === owner &&
         $profile?.role === "admin";
-      if (tab === "pending" || tab === "records") {
-        const params = new URLSearchParams({
-          limit: String(limit),
-          offset: String(recordOffset),
-        });
-        if (tab === "pending") params.set("status", "pending");
-        else if (filterStatus === "overdue") params.set("overdue", "true");
-        else if (filterStatus) params.set("status", filterStatus);
-        const result = await api<Collection<Reservation>>(
-          `/reservations?${params}`,
-        );
-        if (!valid()) return;
-        records =
-          tab === "records" && filterStatus === "overdue"
-            ? result.items.filter((record) => isOverdue(record))
-            : result.items;
-        recordTotal = result.total ?? result.items.length;
-      } else if (tab === "users") {
-        const result = await api<Collection<Profile>>(
-          `/admin/users?limit=${limit}&offset=${userOffset}`,
-        );
-        if (!valid()) return;
-        users = result.items;
-        userTotal = result.total ?? result.items.length;
-      } else if (tab === "violations") {
-        const result = await api<Collection<Violation>>(
-          `/admin/violations?limit=${limit}&offset=${violationOffset}`,
-        );
-        if (!valid()) return;
-        violations = result.items;
-        violationTotal = result.total ?? result.items.length;
-      } else {
-        const result = await api<Collection<Room>>("/rooms");
-        if (!valid()) return;
-        rooms = result.items;
-        mapRoom ||= rooms[0]?.id || "";
-      }
+      const snapshot = await fetchTab();
+      if (!valid()) return;
+      applySnapshot(snapshot);
     } catch (cause) {
       if (active && current === generation) error = message(cause);
     } finally {
       if (active && current === generation) loading = false;
     }
   }
+
+  // The open tab's rows, from the server, at the current page.
+  async function fetchTab(): Promise<Snapshot> {
+    if (tab === "pending" || tab === "records") {
+      const params = new URLSearchParams({
+        limit: String(limit),
+        offset: String(recordOffset),
+      });
+      if (tab === "pending") params.set("status", "pending");
+      else if (filterStatus === "overdue") params.set("overdue", "true");
+      else if (filterStatus) params.set("status", filterStatus);
+      const result = await api<Collection<Reservation>>(
+        `/reservations?${params}`,
+      );
+      return {
+        kind: "records",
+        items:
+          tab === "records" && filterStatus === "overdue"
+            ? result.items.filter((record) => isOverdue(record))
+            : result.items,
+        total: result.total ?? result.items.length,
+      };
+    }
+    if (tab === "users") {
+      const result = await api<Collection<Profile>>(
+        `/admin/users?limit=${limit}&offset=${userOffset}`,
+      );
+      return {
+        kind: "users",
+        items: result.items,
+        total: result.total ?? result.items.length,
+      };
+    }
+    if (tab === "violations") {
+      const result = await api<Collection<Violation>>(
+        `/admin/violations?limit=${limit}&offset=${violationOffset}`,
+      );
+      return {
+        kind: "violations",
+        items: result.items,
+        total: result.total ?? result.items.length,
+      };
+    }
+    const result = await api<Collection<Room>>("/rooms");
+    return { kind: "rooms", items: result.items };
+  }
+  function applySnapshot(snapshot: Snapshot) {
+    if (snapshot.kind === "records") {
+      records = snapshot.items;
+      recordTotal = snapshot.total;
+    } else if (snapshot.kind === "users") {
+      users = snapshot.items;
+      userTotal = snapshot.total;
+    } else if (snapshot.kind === "violations") {
+      violations = snapshot.items;
+      violationTotal = snapshot.total;
+    } else {
+      rooms = snapshot.items;
+      mapRoom ||= rooms[0]?.id || "";
+    }
+  }
+  const shownRows = (kind: Snapshot["kind"]): { id: string }[] =>
+    kind === "records"
+      ? records
+      : kind === "users"
+        ? users
+        : kind === "violations"
+          ? violations
+          : rooms;
+  const shownTotal = (kind: Snapshot["kind"]) =>
+    kind === "records"
+      ? recordTotal
+      : kind === "users"
+        ? userTotal
+        : kind === "violations"
+          ? violationTotal
+          : rooms.length;
+
+  // Background round every 30s (new requests, keys, accounts). Never bones
+  // or errors; rows coming, going or reordering wait behind the pill.
+  async function refresh() {
+    if (!active || loading || error || busy || tab === "maps") return;
+    if ($profile?.role !== "admin") return;
+    const current = generation;
+    const owner = $session?.user.id;
+    const snapshot = await fetchTab();
+    if (!active || current !== generation || loading) return;
+    if ($session?.user.id !== owner || snapshot.kind === "rooms") return;
+    const shown = shownRows(snapshot.kind);
+    const diff = diffById(shown, snapshot.items);
+    const sameOrder =
+      shown.map((row) => row.id).join() ===
+      snapshot.items.map((row) => row.id).join();
+    if (staysInPlace(diff) && sameOrder) {
+      if (diffCount(diff) || snapshot.total !== shownTotal(snapshot.kind))
+        applySnapshot(snapshot);
+      pending = null;
+    } else pending = { snapshot, count: diffCount(diff) };
+  }
+  function applyPending() {
+    if (!pending) return;
+    applySnapshot(pending.snapshot);
+    pending = null;
+  }
+  onMount(() => autoRefresh(refresh));
 
   function changeTab() {
     replaceState(tabHref(page.url, tab, "pending"), page.state);
@@ -583,6 +665,10 @@
         {/if}
       {/snippet}
     </Tabs>
+    {#if pending && !loading && !error}<UpdatePill
+        count={pending.count}
+        onapply={applyPending}
+      />{/if}
 
     {#if tab === "pending" || tab === "records"}
       {#if tab === "pending"}
