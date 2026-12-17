@@ -55,7 +55,7 @@
     entry.self ? "self" : entry.status === "pending" ? "wait" : "held";
   const name = (entry: Entry) => entry.user_name || "借用人";
   const stateOf = (entry: Entry) =>
-    entry.self ? "這筆" : lampForStatus(entry.status).label;
+    entry.self ? "正在審核" : lampForStatus(entry.status).label;
   const timeText = (entry: Entry) =>
     `${formatTime(entry.starts_at)}–${formatTime(entry.ends_at)}`;
 </script>
@@ -106,7 +106,7 @@
                 type="checkbox"
                 value={entry.id}
                 bind:group={rejectIds}
-                aria-label="核准這筆時一併拒絕 {name(entry)}"
+                aria-label="核准時一併拒絕 {name(entry)}"
               />
             {:else}<span class="dash">—</span>{/if}
           </span>
@@ -120,8 +120,8 @@
       {#if entry}
         <article class="pane {tone(entry)}">
           <p class="head-line">
-            <b>{entry.self ? `★ 這筆（${name(entry)}）` : name(entry)}</b>
-            {#if !entry.self}<span class="state">{stateOf(entry)}</span>{/if}
+            <b>{entry.self ? `★ ${name(entry)}` : name(entry)}</b>
+            <span class="state" class:now={entry.self}>{stateOf(entry)}</span>
           </p>
           <p class="time figure">{timeText(entry)}</p>
           <p class="facts">
@@ -132,12 +132,12 @@
           </p>
           {#if entry.purpose}<p class="purpose">{entry.purpose}</p>{/if}
           {#if !entry.self && entry.status !== "pending"}
-            <p class="note">已占用此時段：這筆無法核准</p>
+            <p class="note">已占用此時段：{name(self)} 的申請無法核准</p>
           {:else if !entry.self}
             <p class="note soft">
               {rejectIds.includes(entry.id)
-                ? "核准這筆時會一併拒絕"
-                : "核准這筆時保留（之後再處理）"}
+                ? `核准 ${name(self)} 時會一併拒絕`
+                : `核准 ${name(self)} 時保留（之後再處理）`}
             </p>
           {/if}
         </article>
@@ -302,12 +302,24 @@
   }
   .head-line {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
   }
   .state {
     font-size: 13px;
     color: var(--text-muted);
+  }
+  .state.now {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    line-height: 1;
+    border-radius: var(--radius);
+    background: var(--gold-pale);
+    color: var(--gold-deep);
+    font-weight: 700;
   }
   .time {
     font-size: 20px;

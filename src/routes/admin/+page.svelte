@@ -100,13 +100,13 @@
     tab === "pending"
       ? [
           { label: "申請人", width: "10%" },
-          { label: "教室", width: "10%" },
-          { label: "時段", width: "14%" },
+          { label: "教室", width: "11%" },
+          { label: "時段", width: "13%" },
           { label: "登記時間", width: "10%" },
           { label: "人數", width: "6%", num: true },
-          { label: "借用事由", width: "16%" },
-          { label: "檢查", width: "15%" },
-          { label: "操作", width: "19%" },
+          { label: "借用事由", width: "14%" },
+          { label: "檢查", width: "14%" },
+          { label: "操作", width: "22%" },
         ]
       : tab === "keys"
         ? [
@@ -338,6 +338,20 @@
     formatTime(
       new Date(Date.parse(record.starts_at) - HAND_OVER_EARLY).toISOString(),
     );
+  // Unreviewed past this the server refuses approval and its worker cancels
+  // the request: a scheduled one at its start, an immediate one at its end.
+  const isExpired = (record: Reservation, at: number) =>
+    record.status === "pending" &&
+    ((record.mode === "scheduled" && Date.parse(record.starts_at) <= at) ||
+      Date.parse(record.ends_at) <= at);
+  /** Why an action cannot be taken now (shown on its disabled button). */
+  function blockedReason(record: Reservation, action: Action, at: number) {
+    if (action.next === "checked_out" && !handOverOpen(record, at))
+      return `${handOverFrom(record)} 起可交付（開始前 15 分鐘）`;
+    if (action.next === "approved" && isExpired(record, at))
+      return "借用已開始，無法核准；系統會自動取消";
+    return undefined;
+  }
   // Lamps and the hand-over button follow the clock, not only the data.
   let now = $state(Date.now());
   onMount(() => {
@@ -608,6 +622,14 @@
     userOffset = 0;
     violationOffset = 0;
     void load();
+  }
+  // A row's button. Approving a request that overlaps others goes through
+  // the review board first, so the times and purposes are seen before any
+  // of them is rejected with it.
+  function openAction(record: Reservation, action: Action) {
+    if (action.next === "approved" && record.conflicts?.length)
+      showDetail(record);
+    else ask({ kind: "status", record, action });
   }
   function ask(next: Confirm, keepTicks = false) {
     confirm = next;
@@ -989,7 +1011,7 @@
         <div class="paged" class:turning>
           {@render pagerTop()}
           <div class="table-wrap">
-            <table>
+            <table class:wide={tab === "pending"}>
               {@render tableHead(recordColumns)}
               <tbody use:motion={{ kind: "results", key: tab }}>
                 {#each records as record (record.id)}
@@ -1063,7 +1085,9 @@
                         {#if tab === "pending"}
                           {@const held = heldConflicts(record).length}
                           {@const waiting = waitingConflicts(record).length}
-                          {#if held}
+                          {#if isExpired(record, now)}
+                            <Light tone="off" label="已逾期" size="sm" />
+                          {:else if held}
                             <Light
                               tone="busy"
                               label="與已核准借用衝突"
@@ -1096,20 +1120,17 @@
                       <td onclick={(event) => event.stopPropagation()}>
                         <div class="line box actions">
                           {#each actions as action (action.next)}
-                            {@const early =
-                              action.next === "checked_out" &&
-                              !handOverOpen(record, now)}
-                            <span
-                              use:tooltip={early
-                                ? `${handOverFrom(record)} 起可交付（開始前 15 分鐘）`
-                                : undefined}
-                            >
+                            {@const blocked = blockedReason(
+                              record,
+                              action,
+                              now,
+                            )}
+                            <span use:tooltip={blocked}>
                               <Button
                                 variant={action.variant}
                                 size="sm"
-                                disabled={busy === record.id || early}
-                                onclick={() =>
-                                  ask({ kind: "status", record, action })}
+                                disabled={busy === record.id || !!blocked}
+                                onclick={() => openAction(record, action)}
                                 >{action.label}</Button
                               >
                             </span>
@@ -1569,7 +1590,11 @@
 >
   {#if detail && tab === "pending" && detail.status === "pending" && detail.conflicts?.length}
     <ReviewBoard record={detail} bind:rejectIds />
-  {:else if detail}<ReservationDetail record={detail} admin />{/if}
+  {:else if detail}<ReservationDetail
+      record={detail}
+      admin
+      keys={tab === "keys"}
+    />{/if}
   {#snippet actions()}
     {#if detail}
       {@const record = detail}
@@ -1583,8 +1608,7 @@
       {#each actionsFor(record, tab) as action (action.next)}
         <Button
           variant={action.variant}
-          disabled={busy === record.id ||
-            (action.next === "checked_out" && !handOverOpen(record, now))}
+          disabled={busy === record.id || !!blockedReason(record, action, now)}
           onclick={() => {
             detailOpen = false;
             // The ticks made on the board carry over to the confirmation.
@@ -1650,35 +1674,26 @@
               .join("、")}），無法核准，請改為拒絕。
           </p>
         {:else if waiting.length}
-          <fieldset class="also-reject">
-            <legend
-              >這 {waiting.length} 筆審核中申請與此時段重疊，核准後將無法核准</legend
-            >
-            {#each waiting as conflict (conflict.id)}
-              <label class="tick">
-                <input
-                  type="checkbox"
-                  value={conflict.id}
-                  bind:group={rejectIds}
-                />
-                <span
-                  ><b>{conflict.user_name || "借用人"}</b>・<span class="figure"
-                    >{formatTime(conflict.starts_at)}–{formatTime(
-                      conflict.ends_at,
-                    )}</span
-                  >・登記 {formatDateTime(conflict.created_at)}</span
-                >
-              </label>
-            {/each}
+          <div class="also-reject">
             {#if rejectIds.length}
+              <p class="sum">
+                將一併拒絕 <b>{rejectIds.length}</b> 筆：{waiting
+                  .filter((c) => rejectIds.includes(c.id))
+                  .map((c) => conflictText(c))
+                  .join("、")}
+              </p>
               <Field
-                label="勾選的 {rejectIds.length} 筆一併拒絕，原因（會通知申請人）"
+                label="拒絕原因（會通知申請人）"
                 count={{ length: rejectReason.length, max: 500 }}
               >
                 <input bind:value={rejectReason} maxlength="500" />
               </Field>
+            {:else}
+              <p class="sum">
+                重疊的 {waiting.length} 筆審核中申請保留，之後再處理。
+              </p>
             {/if}
-          </fieldset>
+          </div>
         {/if}
       {/if}
     {/if}
@@ -1780,6 +1795,10 @@
     table-layout: fixed;
     border-collapse: collapse;
     font-size: 14px;
+  }
+  /* 借用審核 has eight columns and three buttons: wider before scrolling. */
+  table.wide {
+    min-width: 1100px;
   }
   thead th {
     padding: 10px 14px;
@@ -2049,23 +2068,6 @@
     padding: 12px 14px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
-  }
-  .also-reject legend {
-    padding: 0 4px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--lamp-wait-text);
-  }
-  .tick {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    font-size: 14px;
-    cursor: pointer;
-  }
-  .tick input {
-    margin-top: 4px;
-    accent-color: var(--board);
   }
   .modal-note {
     margin: 0;
