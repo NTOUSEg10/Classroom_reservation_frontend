@@ -341,7 +341,9 @@
           pulse={lamp.pulse}
         />
       </p>
-      <p class="hint">管理員審核後會通知你；核准前可在「我的借用」取消。</p>
+      <p class="hint">
+        管理員審核後會通知你。審核中或已核准的申請，可在借用開始前到『我的借用』取消。
+      </p>
       <div class="row">
         <Button variant="primary" href="/reservations">查看我的借用 →</Button>
         <Button variant="secondary" href={backLink}>繼續查詢教室</Button>
@@ -535,7 +537,9 @@
   busy={submitting}
   onconfirm={submit}
 >
-  <p class="modal-note">送出後需管理員審核；核准前可在「我的借用」取消。</p>
+  <p class="modal-note">
+    送出後需管理員審核。審核中或已核准的申請，可在借用開始前到『我的借用』取消。
+  </p>
 </ConfirmModal>
 
 <style>
