@@ -87,6 +87,8 @@ export interface Notice {
   read_at?: string;
   created_at: string;
   reservation_id?: string;
+  /** The booking is the reader's own (null without a booking). */
+  own_reservation?: boolean | null;
 }
 export interface Violation {
   id: string;
