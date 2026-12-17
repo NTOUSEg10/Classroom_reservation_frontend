@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { signInWithGoogle, message, identity } from "$lib/api";
-  import Icon from "$lib/components/Icon.svelte";
+  import { signInWithGoogle, message, identity } from "#lib/api.ts";
+  import Icon from "#lib/components/Icon.svelte";
   let busy = $state(false);
   let error = $state("");
   async function login() {

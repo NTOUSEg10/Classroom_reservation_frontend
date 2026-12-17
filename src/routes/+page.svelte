@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { api, message } from "$lib/api";
-  import { dateInput, taipeiISO, validateSlot } from "$lib/time";
-  import type { Room, Collection } from "$lib/types";
-  import Icon from "$lib/components/Icon.svelte";
-  import WeekSchedule from "$lib/components/WeekSchedule.svelte";
-  import { motion } from "$lib/motion";
+  import { api, message } from "#lib/api.ts";
+  import { dateInput, taipeiISO, validateSlot } from "#lib/time.ts";
+  import type { Room, Collection } from "#lib/types.ts";
+  import Icon from "#lib/components/Icon.svelte";
+  import WeekSchedule from "#lib/components/WeekSchedule.svelte";
+  import { motion } from "#lib/motion.ts";
   let date = $state(dateInput());
   let start = $state("09:00");
   let end = $state("11:00");

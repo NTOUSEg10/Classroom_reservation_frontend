@@ -9,9 +9,9 @@
     json,
     message,
     refreshIdentity,
-  } from "$lib/api";
-  import type { Eligibility } from "$lib/types";
-  import Icon from "$lib/components/Icon.svelte";
+  } from "#lib/api.ts";
+  import type { Eligibility } from "#lib/types.ts";
+  import Icon from "#lib/components/Icon.svelte";
   let loading = $state(true);
   let busy = $state(false);
   let error = $state("");

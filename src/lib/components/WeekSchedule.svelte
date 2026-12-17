@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { api, message } from "$lib/api";
+  import { api, message } from "#lib/api.ts";
   import {
     weekDates,
     addDays,
     taipeiISO,
     dateInput,
     formatTime,
-  } from "$lib/time";
-  import type { Room, Collection, Reservation } from "$lib/types";
-  import { motion } from "$lib/motion";
+  } from "#lib/time.ts";
+  import type { Room, Collection, Reservation } from "#lib/types.ts";
+  import { motion } from "#lib/motion.ts";
   let { rooms, date }: { rooms: Room[]; date: string } = $props();
   let selected = $state("");
   let events = $state<Reservation[]>([]);

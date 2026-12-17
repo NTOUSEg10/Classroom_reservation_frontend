@@ -8,9 +8,9 @@
     message,
     refreshNotifications,
     enablePush,
-  } from "$lib/api";
-  import { formatDateTime } from "$lib/time";
-  import Icon from "$lib/components/Icon.svelte";
+  } from "#lib/api.ts";
+  import { formatDateTime } from "#lib/time.ts";
+  import Icon from "#lib/components/Icon.svelte";
   let loading = $state(true);
   let busy = $state("");
   let error = $state("");
