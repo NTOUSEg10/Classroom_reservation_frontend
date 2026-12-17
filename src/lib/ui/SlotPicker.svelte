@@ -9,7 +9,7 @@
     checkWindow,
     clockOf,
     lengthLabel,
-    pendingWithin,
+    occupiedWithin,
     segments,
     withLength,
     type SegmentKind,
@@ -83,7 +83,7 @@
 
   const parts = $derived(segments(spans, pastUntil));
   const check = $derived(checkWindow(value, spans, pastUntil));
-  const pendingInPick = $derived(pendingWithin(spans, value));
+  const occupiedInPick = $derived(occupiedWithin(parts, value));
   const summary = $derived(
     parts
       .filter((part) => part.kind !== "free")
@@ -126,12 +126,13 @@
     const minute = DAY_START + ratio * span;
     const part = parts.find((item) => minute >= item.from && minute < item.to);
     if (!part) return;
-    // Over the pick, its own times; elsewhere, the stretch under the pointer.
-    const mine = value && minute >= value.start && minute < value.end;
+    const mine =
+      value && minute >= value.start && minute < value.end ? value : null;
+    const overlaps = part.kind === "busy" || part.kind === "pending";
     tip = {
       x: Math.max(8, Math.min(box.width - 8, event.clientX - box.left)),
       text: mine
-        ? `${clockOf(value!.start)}–${clockOf(value!.end)} 你選的時段${check.valid ? "" : "（需調整）"}`
+        ? `${clockOf(mine.start)}–${clockOf(mine.end)} 你選的時段${check.valid ? "" : "（需調整）"}${overlaps ? `・${kindLabel[part.kind]}` : ""}`
         : `${clockOf(part.from)}–${clockOf(part.to)} ${kindLabel[part.kind]}`,
     };
   }
@@ -244,8 +245,8 @@
           style:left="{at(value.start)}%"
           style:width="{at(value.end) - at(value.start)}%"
         ></span>
-        {#each pendingInPick as item (item.from)}<span
-            class="part pending over-pick"
+        {#each occupiedInPick as item (item.from)}<span
+            class="part {item.kind} over-pick"
             style:left="{at(item.from)}%"
             style:width="{at(item.to) - at(item.from)}%"
           ></span>{/each}
@@ -331,17 +332,19 @@
   }
   .part.busy,
   .swatch.busy {
+    --stripe-color: var(--lamp-busy);
     background: repeating-linear-gradient(
       135deg,
-      var(--lamp-busy) 0 4px,
+      var(--stripe-color) 0 4px,
       var(--paper) 4px 9px
     );
   }
   .part.pending,
   .swatch.pending {
+    --stripe-color: var(--lamp-wait);
     background: repeating-linear-gradient(
       135deg,
-      var(--lamp-wait) 0 4px,
+      var(--stripe-color) 0 4px,
       var(--paper) 4px 9px
     );
   }
@@ -361,13 +364,13 @@
       inset 0 -3px 0 var(--lamp-busy);
     opacity: 0.85;
   }
-  /* Pending stripes over the pick: thin, and clear of its gold edges. */
+  /* Let the selected color and its edges show through the booking stripes. */
   .part.over-pick {
     top: 3px;
     bottom: 3px;
     background: repeating-linear-gradient(
       135deg,
-      var(--lamp-wait) 0 2px,
+      var(--stripe-color) 0 2px,
       transparent 2px 9px
     );
   }
