@@ -85,7 +85,10 @@
   let equipment = $state<string[]>([]);
   let allRooms = $state<Room[]>([]);
   let rooms = $state<Room[]>([]);
-  let schedules = $state<Record<string, Range[]>>({});
+  // Per room: its day's ranges, or null when that request failed (the bar
+  // says so instead of looking free); no entry while it is still loading.
+  type Schedules = Record<string, Range[] | null>;
+  let schedules = $state<Schedules>({});
   let loading = $state(true);
   // After the first answer, later searches keep the old results on screen
   // until the new ones arrive, instead of flashing bones.
@@ -109,7 +112,7 @@
   // A background answer with rooms coming or going waits for the user.
   let pending = $state<{
     rooms: Room[];
-    schedules: Record<string, Range[]>;
+    schedules: Schedules;
     count: number;
   } | null>(null);
 
@@ -219,7 +222,7 @@
   // Remembered answers (memory only) belong to whoever is signed in.
   type Answer = {
     rooms: Room[];
-    schedules: Record<string, Range[]>;
+    schedules: Schedules;
     catalogue: Room[];
   };
   const viewer = () => $session?.user.id ?? "guest";
@@ -337,7 +340,7 @@
     if (current !== request || loading) return;
     // A day bar that failed this round keeps what it showed.
     for (const room of result.items)
-      if (!fresh[room.id] && schedules[room.id])
+      if (fresh[room.id] === null && schedules[room.id])
         fresh[room.id] = schedules[room.id];
     remember(viewer(), availabilityPath(query), {
       rooms: result.items,
@@ -365,7 +368,7 @@
     pending = null;
   }
 
-  // Day bars are a hint: a failed schedule request leaves that bar empty.
+  // Day bars are a hint: a failed request marks only that bar as failed.
   async function loadSchedules(list: Room[], day: string) {
     const params = new URLSearchParams({
       start: taipeiISO(day, "08:00"),
@@ -377,9 +380,12 @@
         api<Collection<Reservation>>(`/rooms/${room.id}/schedule?${params}`),
       ),
     );
-    const next: Record<string, Range[]> = {};
+    const next: Schedules = {};
     results.forEach((result, index) => {
-      if (result.status !== "fulfilled") return;
+      if (result.status !== "fulfilled") {
+        next[list[index].id] = null;
+        return;
+      }
       next[list[index].id] = result.value.items.map((item) => ({
         from: minutesInDay(item.starts_at, day),
         to: minutesInDay(item.ends_at, day),
@@ -475,6 +481,7 @@
       pastUntil && pastUntil > 8 * 60
         ? `${clock(Math.floor(Math.min(pastUntil, 22 * 60)))} 前已過；`
         : "";
+    if (ranges === null) return `${room.code} 當日時段載入失敗`;
     if (!ranges) return `${room.code} 當日占用載入中`;
     if (!ranges.length)
       return `${room.code} ${over}當日 08:00–22:00 沒有已核准的借用`;
@@ -697,6 +704,7 @@
                 {#snippet timeline()}
                   <DayBar
                     ranges={schedules[room.id] ?? []}
+                    failed={schedules[room.id] === null}
                     selection={searched}
                     past={pastUntil}
                     label={busyLabel(room)}

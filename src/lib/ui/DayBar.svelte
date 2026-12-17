@@ -6,6 +6,7 @@
     ranges = [],
     selection,
     past,
+    failed = false,
     label,
   }: {
     /** Minutes after midnight, half-open. */
@@ -13,6 +14,8 @@
     selection?: { from: number; to: number } | null;
     /** Minutes after midnight before which today is already over. */
     past?: number;
+    /** The day's ranges could not be loaded: say so, not an empty day. */
+    failed?: boolean;
     label: string;
   } = $props();
   const span = DAY_END - DAY_START;
@@ -25,7 +28,9 @@
 </script>
 
 <div class="day-bar">
-  <div class="track" role="img" aria-label={label}>
+  <div class="track" class:failed role="img" aria-label={label}>
+    {#if failed}<span class="failed-note" aria-hidden="true">時段載入失敗</span
+      >{/if}
     {#if past && past > DAY_START}<span
         class="range past"
         style={pos(DAY_START, past)}
@@ -54,6 +59,23 @@
     height: 16px;
     background: #edeae3;
     border: 1px solid var(--line);
+  }
+  /* No ranges to trust: a dashed empty bar with the reason inside. */
+  .track.failed {
+    border-style: dashed;
+    border-color: var(--lamp-busy);
+    background: var(--lamp-busy-halo);
+  }
+  .failed-note {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--lamp-busy-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
   }
   .range {
     position: absolute;
