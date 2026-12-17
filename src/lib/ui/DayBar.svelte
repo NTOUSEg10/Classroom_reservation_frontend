@@ -66,9 +66,11 @@
     border-color: var(--lamp-busy);
     background: var(--lamp-busy-halo);
   }
+  /* Above the grey "already over" range, which comes first in the bar. */
   .failed-note {
     position: absolute;
     inset: 0;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: center;
