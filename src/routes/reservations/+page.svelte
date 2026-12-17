@@ -95,6 +95,7 @@
   let error = $state("");
   let target = $state<Reservation | null>(null);
   let confirmOpen = $state(false);
+  let now = $state(Date.now());
   let generation = 0;
   let active = true;
   // Bumped by loads the user starts: the list hangs in again. Background
@@ -130,6 +131,12 @@
   $effect(() => {
     if ($profile?.id) void load();
     else loading = !$ready;
+  });
+  $effect(() => {
+    if (!$profile) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
   });
 
   // The whole tab, 100 a request (the server's cap), at most 1000 records.
@@ -265,6 +272,11 @@
   }
   async function cancel() {
     if (!target) return;
+    if (!cancellable(target, Date.now())) {
+      confirmOpen = false;
+      showToast("借用已開始，無法自行取消。", "error");
+      return;
+    }
     const id = target.id;
     busy = id;
     try {
@@ -283,8 +295,9 @@
     }
   }
   const day = (iso: string) => dateInput(new Date(iso));
-  const cancellable = (record: Reservation) =>
-    record.status === "pending" || record.status === "approved";
+  const cancellable = (record: Reservation, at = now) =>
+    (record.status === "pending" || record.status === "approved") &&
+    Date.parse(record.starts_at) > at;
   // Admin note and key times folded into one line (full text on hover).
   // The card shows one line of each; the detail sheet shows everything.
   let detail = $state<Reservation | null>(null);
@@ -466,9 +479,7 @@
           {/each}
         </ol>
         <div class="foot">
-          <p class="hint">
-            審核中與已核准的借用可在這裡取消；交付鑰匙後需由管理員處理。
-          </p>
+          <p class="hint">審核中與已核准的借用可在開始前取消。</p>
           <Pager
             label="借用紀錄分頁（列表下方）"
             {offset}

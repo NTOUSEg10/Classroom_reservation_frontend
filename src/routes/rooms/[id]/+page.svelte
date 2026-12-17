@@ -39,7 +39,6 @@
     DAY_END,
     DAY_START,
     STEP,
-    checkWindow,
     clockOf,
     minutesOf,
     type Span,
@@ -263,11 +262,7 @@
         ? picker?.querySelector<HTMLElement>(".track")
         : document.querySelector<HTMLElement>(".now");
     if (!where || !slot) return [];
-    const text =
-      validateSlot(date, slot.start, slot.end, new Date(), true) ||
-      (mode === "scheduled" && checkWindow(picked, spans, pastUntil).conflict
-        ? "所選時段與已核准的借用重疊，請調整時間。"
-        : "");
+    const text = validateSlot(date, slot.start, slot.end, new Date(), true);
     return text ? [{ field: where, text }] : [];
   }
   function review() {
@@ -346,7 +341,9 @@
           pulse={lamp.pulse}
         />
       </p>
-      <p class="hint">管理員審核後會通知你；核准前可在「我的借用」取消。</p>
+      <p class="hint">
+        管理員審核後會通知你。審核中或已核准的申請，可在借用開始前到『我的借用』取消。
+      </p>
       <div class="row">
         <Button variant="primary" href="/reservations">查看我的借用 →</Button>
         <Button variant="secondary" href={backLink}>繼續查詢教室</Button>
@@ -540,7 +537,9 @@
   busy={submitting}
   onconfirm={submit}
 >
-  <p class="modal-note">送出後需管理員審核；核准前可在「我的借用」取消。</p>
+  <p class="modal-note">
+    送出後需管理員審核。審核中或已核准的申請，可在借用開始前到『我的借用』取消。
+  </p>
 </ConfirmModal>
 
 <style>
