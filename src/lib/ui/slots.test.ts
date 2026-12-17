@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  pendingWithin,
   DAY_END,
   DAY_START,
   checkWindow,
@@ -122,5 +123,29 @@ describe("segments of the day for drawing and hover", () => {
       to: m("11:00"),
       kind: "busy",
     });
+  });
+});
+
+describe("pending stretches inside a pick", () => {
+  it("joins applications that cover the same minutes", () => {
+    const spans = [
+      { from: 660, to: 840, kind: "pending" as const },
+      { from: 600, to: 720, kind: "pending" as const },
+      { from: 540, to: 600, kind: "busy" as const },
+    ];
+    expect(pendingWithin(spans, { start: 675, end: 900 })).toEqual([
+      { from: 675, to: 840 },
+    ]);
+  });
+  it("keeps apart stretches that do not touch, and nothing without a pick", () => {
+    const spans = [
+      { from: 600, to: 630, kind: "pending" as const },
+      { from: 660, to: 690, kind: "pending" as const },
+    ];
+    expect(pendingWithin(spans, { start: 540, end: 720 })).toEqual([
+      { from: 600, to: 630 },
+      { from: 660, to: 690 },
+    ]);
+    expect(pendingWithin(spans, null)).toEqual([]);
   });
 });

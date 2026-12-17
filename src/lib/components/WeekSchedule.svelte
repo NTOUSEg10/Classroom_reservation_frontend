@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "$lib/ui/tip";
   import { api, message } from "$lib/api";
   import {
     weekDates,
@@ -49,7 +50,7 @@
     }
     try {
       const result = await api<Collection<Reservation>>(
-        `/rooms/${id}/schedule?${new URLSearchParams({ start: taipeiISO(dates[0], "00:00"), end: taipeiISO(addDays(dates[6], 1), "00:00") })}`,
+        `/rooms/${id}/schedule?${new URLSearchParams({ start: taipeiISO(dates[0], "00:00"), end: taipeiISO(addDays(dates[6], 1), "00:00"), pending: "true" })}`,
       );
       if (request !== generation) return;
       if (!same(result.items, events)) events = result.items;
@@ -125,14 +126,16 @@
             ></i>{/each}
           {#each events.filter( (event) => onDay(event, day) ) as event (event.id)}
             {@const range = `${formatTime(event.starts_at)}–${formatTime(event.ends_at)}`}
+            {@const word = event.status === "pending" ? "審核中" : "已占用"}
             <div
               class="event"
+              class:wait={event.status === "pending"}
               class:short={shownMinutes(event, day) < 60}
               data-motion="item"
               style={eventStyle(event, day)}
-              title="已占用 {range}"
+              use:tooltip={`${word} ${range}`}
             >
-              <strong>已占用</strong><span
+              <strong>{word}</strong><span
                 >{formatTime(event.starts_at)}–<wbr />{formatTime(
                   event.ends_at,
                 )}</span
@@ -144,7 +147,7 @@
     {/each}
   </div>
   <p class="note" role="status">
-    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有已核准的借用。{:else}僅顯示已核准、已交付鑰匙的借用。{/if}
+    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有借用或審核中的申請。{:else}紅色為已核准、已交付鑰匙的借用；橘色為審核中的申請。{/if}
   </p>
 </section>
 
@@ -278,6 +281,19 @@
   }
   .event strong {
     color: var(--lamp-busy-text);
+  }
+  /* Under review: may still clash, not yet held. */
+  .event.wait {
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--lamp-wait-halo, var(--gold-pale)) 0 6px,
+      var(--paper) 6px 9px
+    );
+    border-left-color: var(--lamp-wait);
+  }
+  .event.wait strong,
+  .event.wait.short span {
+    color: var(--lamp-wait-text);
   }
   /* Under an hour: the time alone on one line (已占用 is in the tooltip). */
   .event.short {

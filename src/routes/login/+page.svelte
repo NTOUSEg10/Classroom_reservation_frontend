@@ -1,16 +1,15 @@
 <script lang="ts">
   import { signInWithGoogle, message, identity } from "$lib/api";
   import Button from "$lib/ui/Button.svelte";
+  import { pointToButton } from "$lib/ui/tip";
   import PageTitle from "$lib/ui/PageTitle.svelte";
   let busy = $state(false);
-  let error = $state("");
   async function login() {
     busy = true;
-    error = "";
     try {
       await signInWithGoogle();
     } catch (cause) {
-      error = message(cause);
+      void pointToButton(".card button", message(cause));
       busy = false;
     }
   }
@@ -58,7 +57,6 @@
         >
       </p>
     {/if}
-    {#if error}<p class="flash" role="alert">{error}</p>{/if}
     <Button variant="primary" size="lg" onclick={login} disabled={busy}
       >{busy ? "正在前往 Google…" : "使用學校 Google 帳號登入"}</Button
     >
@@ -162,13 +160,6 @@
   .signed a {
     text-decoration: underline;
     text-underline-offset: 3px;
-  }
-  .flash {
-    padding: 10px 14px;
-    background: var(--lamp-busy-halo);
-    border-left: 4px solid var(--lamp-busy);
-    color: var(--lamp-busy-text);
-    font-weight: 700;
   }
   .hint {
     font-size: 13px;

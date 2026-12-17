@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PointsMeter from "$lib/ui/PointsMeter.svelte";
+  import { checks, pointToButton } from "$lib/ui/tip";
   import { onMount } from "svelte";
   import {
     initialize,
@@ -23,7 +25,6 @@
   let loading = $state(true);
   let busy = $state(false);
   let error = $state(""); // loading failed: shown in place of the cards
-  let formError = $state(""); // register / verify: shown by the button
   let eligibility = $state<Eligibility | null>(null);
   let name = $state("");
   let phone = $state("");
@@ -59,7 +60,6 @@
   }
   async function register() {
     busy = true;
-    formError = "";
     try {
       await api("/auth/register", {
         method: "POST",
@@ -72,14 +72,14 @@
       });
       if (await load()) showToast("基本資料已完成，你現在可以提出借用申請。");
     } catch (cause) {
-      formError = message(cause);
+      // Not any field's fault: floated on the button that sent it.
+      void pointToButton(".form button[type='submit']", message(cause));
     } finally {
       busy = false;
     }
   }
   async function verify() {
     busy = true;
-    formError = "";
     try {
       await api("/me/verify", {
         method: "POST",
@@ -87,7 +87,8 @@
       });
       if (await load()) showToast("校園身分驗證完成，你現在可以提出借用申請。");
     } catch (cause) {
-      formError = message(cause);
+      // Not any field's fault: floated on the button that sent it.
+      void pointToButton(".form button[type='submit']", message(cause));
     } finally {
       busy = false;
     }
@@ -122,6 +123,7 @@
         </p>
         <form
           class="form"
+          use:checks
           onsubmit={(event) => {
             event.preventDefault();
             void register();
@@ -154,6 +156,7 @@
                 autocomplete="off"
                 bind:value={institutionalId}
                 pattern={"[A-Za-z0-9]{6,16}"}
+                data-format="校園證號請輸入 6–16 位英文或數字"
                 minlength="6"
                 maxlength="16"
                 required
@@ -169,6 +172,7 @@
                 minlength="8"
                 maxlength="24"
                 pattern={"[+0-9 \\(\\)\\-]+"}
+                data-format="聯絡電話請輸入 8 碼以上的數字，可含 +、-、括號"
                 required
               />
             </Field>
@@ -182,7 +186,6 @@
               />
             </Field>
           </div>
-          {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
           <div>
             <Button variant="primary" size="lg" type="submit" disabled={busy}
               >{busy ? "正在儲存…" : "完成資料並啟用借用 →"}</Button
@@ -248,18 +251,7 @@
             ><b class="figure pts">{points}</b><span>/ 3 點</span></span
           >
         </div>
-        <div
-          class="meter"
-          role="meter"
-          aria-label="違規點數"
-          aria-valuemin="0"
-          aria-valuemax="3"
-          aria-valuenow={points}
-        >
-          {#each [0, 1, 2] as index (index)}
-            <span class:filled={index < points}></span>
-          {/each}
-        </div>
+        <PointsMeter {points} />
         <dl class="facts tight">
           <dt>身分驗證</dt>
           <dd>{$profile.verified ? "已完成" : "待驗證"}</dd>
@@ -289,6 +281,7 @@
           <p class="lead">請輸入你在基本資料中登記的學生或教職員證號。</p>
           <form
             class="form"
+            use:checks
             onsubmit={(event) => {
               event.preventDefault();
               void verify();
@@ -298,11 +291,11 @@
               <input
                 bind:value={institutionalId}
                 pattern={"[A-Za-z0-9]{6,16}"}
+                data-format="校園證號請輸入 6–16 位英文或數字"
                 maxlength="16"
                 required
               />
             </Field>
-            {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
             <div>
               <Button variant="primary" type="submit" disabled={busy}
                 >{busy ? "正在驗證…" : "確認校園身分"}</Button
@@ -325,14 +318,6 @@
     flex-direction: column;
     gap: 20px;
     margin-top: 24px;
-  }
-  .flash {
-    margin: 0;
-    padding: 12px 16px;
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-left: 4px solid var(--lamp-busy);
-    font-weight: 700;
   }
   .grid {
     display: grid;
@@ -420,18 +405,6 @@
   }
   .pts {
     font-size: 30px;
-  }
-  .meter {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
-  }
-  .meter span {
-    height: 10px;
-    background: var(--sand-deep);
-  }
-  .meter span.filled {
-    background: var(--lamp-busy);
   }
   .hint {
     margin: 0;

@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+  import Hint from "./Hint.svelte";
   import { tick } from "svelte";
   import Bone from "./Bone.svelte";
   import { matches } from "./buildings";
@@ -299,8 +300,8 @@
     </div>
   {/if}
 
-  {#if error}<span class="error" role="alert">{error}</span>{:else if hint}<span
-      class="hint">{hint}</span
+  {#if error}<span class="error" role="alert">{error}</span>{:else if hint}<Hint
+      >{hint}</Hint
     >{/if}
 </div>
 
@@ -499,9 +500,9 @@
   .invalid .trigger {
     border-bottom-color: var(--danger);
   }
-  .hint {
-    font-size: 13px;
-    color: var(--text-muted);
+  /* Marked by a form check (tip.ts). */
+  .trigger:global([aria-invalid="true"]) {
+    border-bottom-color: var(--danger);
   }
   .error {
     font-size: 13px;

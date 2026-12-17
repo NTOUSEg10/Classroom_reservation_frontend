@@ -33,8 +33,17 @@
   import { flip } from "svelte/animate";
   import { closeGap, leave, motion } from "$lib/motion";
   import Pager from "$lib/ui/Pager.svelte";
+  import PointsMeter from "$lib/ui/PointsMeter.svelte";
   import Select from "$lib/ui/Select.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
+  import Stepper from "$lib/ui/Stepper.svelte";
+  import {
+    checks,
+    pointTo,
+    pointToButton,
+    tooltip,
+    type Problem,
+  } from "$lib/ui/tip";
   import { recall, remember } from "$lib/recall";
   import Tabs from "$lib/ui/Tabs.svelte";
   import UpdatePill from "$lib/ui/UpdatePill.svelte";
@@ -108,12 +117,13 @@
     window.scrollTo({ top: 0 });
   }
   const userColumns: Column[] = [
-    { label: "姓名", width: "17%" },
-    { label: "系所・證號", width: "16%" },
-    { label: "聯絡方式", width: "27%" },
-    { label: "身分", width: "12%" },
-    { label: "帳號", width: "12%" },
-    { label: "操作", width: "16%" },
+    { label: "姓名", width: "16%" },
+    { label: "系所・證號", width: "15%" },
+    { label: "聯絡方式", width: "23%" },
+    { label: "違規點數", width: "11%" },
+    { label: "身分", width: "10%" },
+    { label: "帳號", width: "10%" },
+    { label: "操作", width: "15%" },
   ];
   const violationColumns: Column[] = [
     { label: "借用人", width: "12%" },
@@ -126,7 +136,6 @@
   let loading = $state(true);
   let busy = $state("");
   let error = $state(""); // loading failed: shown where the tab content goes
-  let formError = $state(""); // the open tab's form: shown by its button
   let records = $state<Reservation[]>([]);
   let users = $state<Profile[]>([]);
   let violations = $state<Violation[]>([]);
@@ -154,6 +163,15 @@
   const violationChoices = $derived(
     borrowerOptions(borrowerResults, selectedViolationUser),
   );
+  // The borrower's open points now and after this record: 3 suspends.
+  const pointsNow = $derived(
+    violationUser && selectedViolationUser?.id === violationUser
+      ? selectedViolationUser.violation_points
+      : undefined,
+  );
+  const pointsAfter = $derived(
+    pointsNow === undefined ? undefined : pointsNow + (violationPoints ?? 0),
+  );
   function searchBorrowers(query: string) {
     clearTimeout(borrowerTimer);
     const current = ++borrowerSearch;
@@ -178,7 +196,14 @@
   let inputFile = $state<HTMLInputElement>();
   let confirm = $state<Confirm | null>(null);
   let confirmOpen = $state(false);
+  // The open dialog's problem: floated on its confirm button.
   let modalError = $state("");
+  $effect(() => {
+    if (!modalError) return;
+    const text = modalError;
+    modalError = "";
+    void pointToButton("dialog[open] footer button:last-child", text);
+  });
   // Page size for every admin table, remembered on this browser (API max 100).
   const PAGE_SIZES = [10, 20, 50, 100];
   const SIZE_KEY = "admin-page-size";
@@ -486,7 +511,6 @@
     recordOffset = 0;
     userOffset = 0;
     violationOffset = 0;
-    formError = "";
     void load();
   }
   function ask(next: Confirm) {
@@ -547,12 +571,19 @@
       busy = "";
     }
   }
-  function reviewViolation() {
-    formError = "";
-    if (!violationUser) {
-      formError = "請選擇違規借用人。";
-      return;
+  // The borrower is our own Select, not a form field: checked alongside.
+  function violationProblems(): Problem[] {
+    const trigger = document.querySelector<HTMLElement>(
+      ".violation-form .select .trigger",
+    );
+    if (violationUser || !trigger) {
+      trigger?.removeAttribute("aria-invalid");
+      return [];
     }
+    trigger.setAttribute("aria-invalid", "true");
+    return [{ field: trigger, text: "請選擇違規借用人" }];
+  }
+  function reviewViolation() {
     ask({ kind: "violation" });
   }
   async function addViolation() {
@@ -570,6 +601,13 @@
             : {}),
         }),
       });
+      // The picker's points move with the record just added.
+      if (selectedViolationUser?.violation_points !== undefined)
+        selectedViolationUser = {
+          ...selectedViolationUser,
+          violation_points:
+            selectedViolationUser.violation_points + (violationPoints ?? 0),
+        };
       violationReason = "";
       violationReservation = "";
       linkedRecord = null;
@@ -599,13 +637,13 @@
     }
   }
   function reviewMap() {
-    formError = "";
     if (!file) return;
     if (
       !["image/png", "image/webp"].includes(file.type) ||
       file.size > 2 * 1024 * 1024
     ) {
-      formError = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
+      const drop = document.querySelector<HTMLElement>(".drop");
+      if (drop) void pointTo(drop, "請上傳 2 MB 以內的 PNG 或 WebP 圖檔");
       return;
     }
     if (mapRoomInfo?.map_url) ask({ kind: "map" });
@@ -615,7 +653,6 @@
     if (!file) return;
     busy = "map";
     modalError = "";
-    formError = "";
     try {
       const form = new FormData();
       form.append("file", file);
@@ -839,12 +876,12 @@
                       <span class="line"
                         ><b>{record.user_name || record.user_id}</b></span
                       >
-                      <span class="sub mono" title="紀錄編號"
+                      <span class="sub mono" use:tooltip={"紀錄編號"}
                         >{record.id.slice(0, 8)}</span
                       >
                     </th>
                     <td>
-                      <span class="line" title={record.room_name}
+                      <span class="line" use:tooltip={record.room_name}
                         ><b>{record.room_name || "教室借用"}</b></span
                       >
                     </td>
@@ -865,7 +902,7 @@
                         type="button"
                         class="line open"
                         aria-haspopup="dialog"
-                        title="查看借用詳情"
+                        use:tooltip={"查看借用詳情"}
                         onclick={() => showDetail(record)}
                         >{record.purpose}</button
                       >
@@ -962,21 +999,34 @@
                 <tr data-motion="item" out:leaveRow animate:flip={closeRows()}>
                   <th scope="row">
                     <span class="line box"
-                      ><b class="clip" title={user.name}>{user.name}</b><span
-                        class="role"
+                      ><b class="clip" use:tooltip={user.name}>{user.name}</b
+                      ><span class="role"
                         >{user.role === "admin" ? "管理員" : "借用人"}</span
                       ></span
                     >
                   </th>
                   <td>
-                    <span class="line" title={user.department}
+                    <span class="line" use:tooltip={user.department}
                       >{user.department}</span
                     >
                     <span class="sub figure">{user.institutional_id}</span>
                   </td>
                   <td>
-                    <span class="line" title={user.email}>{user.email}</span>
+                    <span class="line" use:tooltip={user.email}
+                      >{user.email}</span
+                    >
                     <span class="sub">{user.phone}</span>
+                  </td>
+                  <td>
+                    <span class="line box points"
+                      >{#if user.role === "admin"}<span class="muted">—</span
+                        >{:else}<PointsMeter
+                          points={user.violation_points ?? 0}
+                          size="sm"
+                          label="{user.name} 的違規點數"
+                        /><b class="figure">{user.violation_points ?? 0}</b
+                        >{/if}</span
+                    >
                   </td>
                   <td>
                     <span class="line box"
@@ -1026,7 +1076,8 @@
           </p>
         </div>
         <form
-          class="form"
+          class="form violation-form"
+          use:checks={{ extra: violationProblems }}
           onsubmit={(event) => {
             event.preventDefault();
             reviewViolation();
@@ -1047,18 +1098,23 @@
                 hint: user.department,
               }))}
               bind:value={violationUser}
-              hint="只列借用人；管理員帳號不能記錄違規。"
+              hint={pointsAfter === undefined
+                ? "只列借用人；管理員帳號不能記錄違規。"
+                : `目前 ${pointsNow} / 3 點，記點後 ${pointsAfter} / 3 點${pointsAfter >= 3 ? "，將自動停權" : ""}`}
               error={borrowerError}
-              onchange={(id) =>
-                (selectedViolationUser =
-                  violationChoices.find((user) => user.id === id) ?? null)}
+              onchange={(id) => {
+                selectedViolationUser =
+                  violationChoices.find((user) => user.id === id) ?? null;
+                violationProblems();
+              }}
             />
-            <Field label="違規點數" figure>
-              <input
-                type="number"
+            <Field label="本次記點" figure>
+              <Stepper
                 bind:value={violationPoints}
-                min="1"
-                max="3"
+                name="本次記點"
+                unit="點"
+                min={1}
+                max={3}
                 required
               />
             </Field>
@@ -1085,7 +1141,6 @@
               required
               placeholder="例如：未依時歸還鑰匙"></textarea>
           </Field>
-          {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
           <div>
             <Button
               variant="danger"
@@ -1133,16 +1188,16 @@
                     animate:flip={closeRows()}
                   >
                     <th scope="row">
-                      <span class="line" title={who}><b>{who}</b></span>
+                      <span class="line" use:tooltip={who}><b>{who}</b></span>
                       {#if violation.institutional_id}<span class="sub figure"
                           >{violation.institutional_id}</span
                         >{/if}
                     </th>
                     <td class="num">
-                      <span class="line figure t">{violation.points}</span>
+                      <span class="line figure t">+{violation.points}</span>
                     </td>
                     <td>
-                      <span class="line" title={violation.reason}
+                      <span class="line" use:tooltip={violation.reason}
                         >{violation.reason}</span
                       >
                     </td>
@@ -1234,7 +1289,6 @@
           {#if mapRoomInfo?.map_url}<p class="note warn">
               此教室已設定圖資；上傳後會取代目前圖檔。
             </p>{/if}
-          {#if formError}<p class="flash" role="alert">{formError}</p>{/if}
           <div>
             <Button
               variant="board"
@@ -1282,8 +1336,18 @@
     <p class="sum">{confirm.violation.reason}</p>
   {:else if confirm?.kind === "violation"}
     <p class="sum">
-      <b>{userName(violationUser)}</b>・<b class="figure">{violationPoints}</b> 點
+      <b>{userName(violationUser)}</b>・本次記
+      <b class="figure">{violationPoints}</b> 點
     </p>
+    {#if pointsAfter !== undefined}<p
+        class="sum"
+        class:alarm={pointsAfter >= 3}
+      >
+        有效點數 {pointsNow} → <b class="figure">{pointsAfter}</b> / 3 點{pointsAfter >=
+        3
+          ? "，送出後帳號將自動停權"
+          : ""}
+      </p>{/if}
     <p class="sum">{violationReason.trim() || "（未填原因）"}</p>
     {#if violationReservation.trim()}<p class="sum">
         關聯借用：<span class="mono">{violationReservation.trim()}</span>
@@ -1385,7 +1449,6 @@
   {:else if confirm?.kind === "suspend" && !confirm.user.suspended}
     <p class="modal-note">停權後，這個帳號的新借用申請會立即被阻擋。</p>
   {/if}
-  {#if modalError}<p class="flash" role="alert">{modalError}</p>{/if}
 </ConfirmModal>
 
 <style>
@@ -1394,14 +1457,6 @@
     flex-direction: column;
     gap: 20px;
     margin-top: 24px;
-  }
-  .flash {
-    margin: 0;
-    padding: 10px 14px;
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-left: 4px solid var(--lamp-busy);
-    font-weight: 700;
   }
   .inline-filter {
     display: flex;
@@ -1629,9 +1684,19 @@
     flex-direction: column;
     gap: 18px;
   }
+  .points {
+    gap: 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+  }
+  .alarm {
+    color: var(--danger);
+    font-weight: 700;
+  }
   .row3 {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) 140px minmax(0, 2fr);
+    grid-template-columns: minmax(0, 2fr) max-content minmax(0, 2fr);
     gap: 18px;
     align-items: start;
   }

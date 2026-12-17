@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Stepper from "$lib/ui/Stepper.svelte";
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
   import { api, message, session } from "$lib/api";
@@ -369,6 +370,7 @@
     const params = new URLSearchParams({
       start: taipeiISO(day, "08:00"),
       end: taipeiISO(day, "22:00"),
+      pending: "true",
     });
     const results = await Promise.allSettled(
       list.map((room) =>
@@ -381,7 +383,7 @@
       next[list[index].id] = result.value.items.map((item) => ({
         from: minutesInDay(item.starts_at, day),
         to: minutesInDay(item.ends_at, day),
-        kind: "busy",
+        kind: item.status === "pending" ? "wait" : "busy",
       }));
     });
     return next;
@@ -574,13 +576,13 @@
     <label class="filter seats">
       <span class="eyebrow">SEATS・人數</span>
       <span class="seats-input">
-        <input
-          type="number"
-          min="1"
-          max="1000"
-          inputmode="numeric"
-          placeholder="不限"
+        <Stepper
           bind:value={capacity}
+          name="人數"
+          unit="人"
+          min={1}
+          max={1000}
+          placeholder="不限"
           onchange={() => load()}
         /><span>人以上</span>
       </span>
@@ -718,7 +720,7 @@
       </div>
     {/if}
     <p class="note">
-      借用申請需完成校園身分驗證，並由管理員審核。占用條只顯示已核准、已交付鑰匙的借用。
+      借用申請需完成校園身分驗證，並由管理員審核。占用條的紅色斜線為已核准、已交付鑰匙的借用，橘色斜線為審核中的申請（仍可申請，但可能撞期）。
     </p>
   </section>
 
@@ -808,7 +810,7 @@
     font-size: 14px;
     font-weight: 700;
   }
-  .seats-input input {
+  .seats-input :global(input) {
     width: 96px;
     height: var(--control-height);
     line-height: 1;
@@ -821,13 +823,13 @@
     font-size: 24px;
     font-weight: 700;
   }
-  .seats-input input::placeholder {
+  .seats-input :global(input::placeholder) {
     font-family: var(--font-body);
     font-size: 16px;
     font-weight: 400;
     color: var(--text-muted);
   }
-  .seats-input input:focus {
+  .seats-input :global(input:focus) {
     outline: none;
     border-bottom-color: var(--gold-line);
     background: var(--paper);

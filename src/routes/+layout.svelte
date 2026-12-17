@@ -28,6 +28,7 @@
   import AppHeader from "$lib/ui/AppHeader.svelte";
   import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
   import Toast from "$lib/ui/Toast.svelte";
+  import FloatingTip from "$lib/ui/FloatingTip.svelte";
   import { dismissToast, showToast, toastMessage } from "$lib/ui/toast";
   import { afterNavigate } from "$app/navigation";
   import { motion } from "$lib/motion";
@@ -115,7 +116,9 @@
     content="國立臺灣海洋大學教室查詢、借用申請、課表與借用管理。"
   /></svelte:head
 >
-<a class="skip-link" href="#main">跳至主要內容</a>
+<a class="skip-link" href="#main"
+  ><span aria-hidden="true">↓</span>跳至主要內容</a
+>
 <!-- Column shell: short pages keep the footer on the viewport floor. -->
 <div class="shell">
   <AppHeader
@@ -174,6 +177,8 @@
         tone={$toastMessage.tone === "error" ? "busy" : "ok"}
         ondismiss={() => dismissToast()}
       />{/key}{/if}
+  <FloatingTip tone="error" />
+  <FloatingTip tone="info" />
 </div>
 
 <style>
@@ -181,18 +186,42 @@
     margin: 0;
     color: var(--text-soft);
   }
+  /* Keyboard only (first Tab): jump past the header to the page. Comes in
+     under the header like a toast, as a raised gold button, so the logo
+     and nav stay visible. */
   .skip-link {
     position: fixed;
-    top: -60px;
-    left: 20px;
-    padding: 10px 18px;
-    background: var(--gold);
-    color: var(--on-gold);
-    font-weight: 700;
+    top: calc(var(--header-height) + 12px);
+    /* Lined up with the page's content edge. */
+    left: max(
+      var(--page-pad-x),
+      calc((100% - var(--page-max)) / 2 + var(--page-pad-x))
+    );
     z-index: calc(var(--z-header) + 1);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-height);
+    padding: 0 18px;
+    border: 2px solid var(--board);
+    background: var(--gold);
+    color: var(--board);
+    box-shadow: var(--shadow-press);
+    font-weight: 700;
+    text-decoration: none;
+    translate: 0 -8px;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity var(--duration-fast) var(--ease-out),
+      translate var(--duration-fast) var(--ease-out);
   }
   .skip-link:focus {
-    top: 12px;
+    translate: 0 0;
+    opacity: 1;
+    pointer-events: auto;
+    outline: 3px solid var(--gold-line);
+    outline-offset: 3px;
   }
   .shell {
     display: flex;

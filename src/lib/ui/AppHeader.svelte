@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "./tip";
   import Icon from "$lib/components/Icon.svelte";
   import Bone from "./Bone.svelte";
   let {
@@ -126,7 +127,7 @@
         class:on={accountOn}
         href="/account"
         aria-current={accountOn ? "page" : undefined}
-        title="帳號與基本資料"
+        use:tooltip={`帳號與基本資料`}
       >
         <Icon name="user" size={18} />
         <span class="who"

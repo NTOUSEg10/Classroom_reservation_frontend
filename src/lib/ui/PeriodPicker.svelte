@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "./tip";
   import { PERIODS, periodRange, periodsIn, pickPeriod } from "./periods";
   import { clockOf } from "./slots";
   // 第 1–11 節 as quick picks: one click takes a period, a click on a later one
@@ -97,9 +98,9 @@
         aria-label="第 {period.number} 節 {clockOf(period.start)} 至 {clockOf(
           period.end,
         )}"
-        title="第 {period.number} 節 {clockOf(period.start)}–{clockOf(
+        use:tooltip={`第 ${period.number} 節 ${clockOf(period.start)}–${clockOf(
           period.end,
-        )}"
+        )}`}
         disabled={disabled || period.start < earliest}
         onclick={() => pick(index)}
       >

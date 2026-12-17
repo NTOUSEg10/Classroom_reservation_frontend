@@ -1,32 +1,44 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Hint from "./Hint.svelte";
   // Wraps one input/textarea in a <label> with a caption. For choices use Select.svelte (custom listbox, not the native picker).
+  // Problems are not written here: they float beside the field (tip.ts).
   let {
     label,
     hint,
-    error,
     figure = false,
     count,
     children,
   }: {
     label: string;
     hint?: string;
-    error?: string;
     /** Use the condensed figure face for numeric inputs. */
     figure?: boolean;
     /** Characters typed so far against the limit, shown as x/max. */
     count?: { length: number; max: number };
     children: Snippet;
   } = $props();
+
+  // A textarea grows with its text (no drag handle), up to its max-height.
+  function grow(field: HTMLLabelElement) {
+    const area = field.querySelector("textarea");
+    if (!area) return;
+    const fit = () => {
+      area.style.height = "auto";
+      area.style.height = `${area.scrollHeight + 3}px`;
+    };
+    fit();
+    area.addEventListener("input", fit);
+    return { destroy: () => area.removeEventListener("input", fit) };
+  }
 </script>
 
-<label class="field" class:figure-input={figure} class:invalid={!!error}>
+<label class="field" class:figure-input={figure} use:grow>
   <span class="field-label">{label}</span>
   {@render children()}
-  {#if error || hint || count}
+  {#if hint || count}
     <span class="foot">
-      {#if error}<span class="error" role="alert">{error}</span
-        >{:else if hint}<span class="hint">{hint}</span>{/if}
+      {#if hint}<Hint>{hint}</Hint>{/if}
       {#if count}<span
           class="count figure"
           class:near={count.length >= count.max * 0.9}
@@ -67,8 +79,11 @@
       border-color var(--duration-fast) var(--ease-out),
       background var(--duration-fast) var(--ease-out);
   }
+  /* Grows with its text (grow above). */
   .field :global(textarea) {
-    resize: vertical;
+    resize: none;
+    overflow-y: auto;
+    max-height: 240px;
   }
   .field :global(:is(input, select, textarea):focus) {
     outline: none;
@@ -90,7 +105,7 @@
     font-size: 26px;
     font-weight: 700;
   }
-  .invalid :global(:is(input, select, textarea)) {
+  .field :global([aria-invalid="true"]) {
     border-bottom-color: var(--danger);
   }
   .foot {
@@ -110,14 +125,5 @@
   .count.full {
     color: var(--danger);
     font-weight: 700;
-  }
-  .hint {
-    font-size: 13px;
-    color: var(--text-muted);
-  }
-  .error {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--danger);
   }
 </style>

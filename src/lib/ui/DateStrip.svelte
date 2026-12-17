@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { tooltip } from "./tip";
   let {
     days,
     value = $bindable(),
@@ -34,11 +35,11 @@
       aria-pressed={day.value === value}
       aria-disabled={reason ? "true" : undefined}
       aria-label="{day.value} {day.weekday}{reason ? `，${reason}` : ''}"
+      use:tooltip={reason}
       onclick={() => pick(day.value)}
       ><span class="wk">{day.weekday}</span><span class="num figure"
         >{day.day}</span
-      >{#if reason}<span class="note" role="tooltip">{reason}</span
-        >{/if}</button
+      ></button
     >
   {/each}
 </div>
@@ -80,28 +81,6 @@
   }
   .closed:active {
     transform: none;
-  }
-  .note {
-    position: absolute;
-    top: calc(100% + 8px);
-    left: 0;
-    z-index: var(--z-header);
-    padding: 6px 10px;
-    background: var(--board);
-    color: var(--paper);
-    font-size: 13px;
-    font-weight: 700;
-    white-space: nowrap;
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      opacity var(--duration-fast) var(--ease-out),
-      visibility var(--duration-fast);
-  }
-  .closed:hover .note,
-  .closed:focus-visible .note {
-    opacity: 1;
-    visibility: visible;
   }
   .wk {
     font-size: 13px;

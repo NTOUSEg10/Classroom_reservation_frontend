@@ -24,6 +24,9 @@
   import Segmented from "$lib/ui/Segmented.svelte";
   import LoadingShape from "$lib/ui/LoadingShape.svelte";
   import SlotPicker from "$lib/ui/SlotPicker.svelte";
+  import Stepper from "$lib/ui/Stepper.svelte";
+  import Hint from "$lib/ui/Hint.svelte";
+  import { checks, hideTip, pointToButton, type Problem } from "$lib/ui/tip";
   import { lampForStatus } from "$lib/ui/lamps";
   import { autoRefresh, same } from "$lib/refresh";
   import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
@@ -43,7 +46,6 @@
   let loading = $state(true);
   let submitting = $state(false);
   let error = $state("");
-  let formError = $state("");
   let date = $state(dateInput());
   let picked = $state<Window | null>(null);
   let mode = $state<"scheduled" | "immediate">("scheduled");
@@ -200,7 +202,7 @@
     if (!quiet) scheduleError = "";
     try {
       const result = await api<Collection<Reservation>>(
-        `/rooms/${room.id}/schedule?${new URLSearchParams({ start: taipeiISO(day, "08:00"), end: taipeiISO(day, "22:00") })}`,
+        `/rooms/${room.id}/schedule?${new URLSearchParams({ start: taipeiISO(day, "08:00"), end: taipeiISO(day, "22:00"), pending: "true" })}`,
       );
       if (current !== scheduleRequest) return;
       const next: Span[] = result.items.map((item) => ({
@@ -221,37 +223,51 @@
 
   function changeDate(next: string) {
     picked = null;
-    formError = "";
     void loadDay(next);
   }
 
   function setMode(value: "immediate" | "scheduled") {
     mode = value;
-    formError = "";
+    hideTip();
     if (value === "immediate") {
       now = nowMinutes();
       date = dateInput();
       void loadDay(date);
       if (immediateMinutes < 480 || immediateMinutes > 1290)
-        formError = "目前不在可即時借用時段，請改用預約借用。";
+        void pointToButton(".now", "目前不在可即時借用時段，請改用預約借用");
     }
   }
 
+  // The time is picked above the form: its problems join the form's own
+  // checks (people, purpose), and the first one in page order is pointed to.
+  function slotProblems(): Problem[] {
+    const picker = document.querySelector<HTMLElement>(".slot-picker");
+    const part = (label: string) =>
+      picker?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    if (mode === "scheduled" && !slot) {
+      const start = part("開始・時");
+      const startMissing = !start?.value;
+      const field = startMissing ? start : part("結束・時");
+      if (!field) return [];
+      return [
+        { field, text: startMissing ? "請選擇開始時間" : "請選擇結束時間" },
+      ];
+    }
+    const where =
+      mode === "scheduled"
+        ? picker?.querySelector<HTMLElement>(".track")
+        : document.querySelector<HTMLElement>(".now");
+    if (!where || !slot) return [];
+    const text =
+      validateSlot(date, slot.start, slot.end, new Date(), true) ||
+      (mode === "scheduled" && checkWindow(picked, spans, pastUntil).conflict
+        ? "所選時段與已核准的借用重疊，請調整時間。"
+        : "");
+    return text ? [{ field: where, text }] : [];
+  }
   function review() {
     if (!room) return;
-    formError = slot
-      ? validateSlot(date, slot.start, slot.end, new Date(), true)
-      : "請先在時段表選擇開始與結束時段。";
-    if (
-      !formError &&
-      mode === "scheduled" &&
-      checkWindow(picked, spans, pastUntil).conflict
-    )
-      formError = "所選時段與已核准的借用重疊，請調整時間。";
-    if (!formError && !purpose.trim()) formError = "請填寫借用事由。";
-    if (!formError && (attendees < 1 || attendees > room.capacity))
-      formError = `借用人數需介於 1 至 ${room.capacity} 人。`;
-    if (!formError) confirmOpen = true;
+    confirmOpen = true;
   }
 
   async function submit() {
@@ -280,8 +296,9 @@
       requestId = crypto.randomUUID();
       confirmOpen = false;
     } catch (cause) {
-      formError = message(cause);
       confirmOpen = false;
+      // Not any field's fault: floated on the button that sent it.
+      void pointToButton(".apply form button[type='submit']", message(cause));
     } finally {
       submitting = false;
     }
@@ -388,7 +405,9 @@
               {pastUntil}
               byPeriod={page.url.searchParams.get("by") === "period"}
               bind:value={picked}
-              onchange={() => (formError = "")}
+              onchange={() => {
+                hideTip();
+              }}
             />
           {:else}
             <p class="now">
@@ -400,10 +419,10 @@
               bind:value={immediateLength}
             />
           {/if}
-          <p class="hint">
+          <Hint>
             每筆 30 分鐘至 8 小時，開放 08:00–22:00，最多預約 90
             天內。時區：臺北（UTC+8）。
-          </p>
+          </Hint>
         </div>
 
         <div class="block apply">
@@ -441,6 +460,7 @@
           {:else}
             <form
               class="form"
+              use:checks={{ extra: slotProblems }}
               onsubmit={(event) => {
                 event.preventDefault();
                 review();
@@ -451,10 +471,11 @@
                 hint="包含提出申請的借用人，最多 {room.capacity} 人。"
                 figure
               >
-                <input
-                  type="number"
+                <Stepper
                   bind:value={attendees}
-                  min="1"
+                  name="借用人數"
+                  unit="人"
+                  min={1}
                   max={room.capacity}
                   required
                 />
@@ -470,12 +491,9 @@
                   maxlength="500"
                   required></textarea>
               </Field>
-              {#if formError}<p class="error" role="alert">{formError}</p>{/if}
               <Button variant="primary" size="lg" type="submit">送出申請</Button
               >
-              <p class="hint">
-                送出後為「審核中」，結果會出現在我的借用與通知。
-              </p>
+              <Hint>送出後為「審核中」，結果會出現在我的借用與通知。</Hint>
             </form>
           {/if}
         </div>
@@ -651,14 +669,6 @@
     color: var(--lamp-wait-text);
     border-left: 4px solid var(--lamp-wait);
     font-size: 14px;
-    font-weight: 700;
-  }
-  .error {
-    margin: 0;
-    padding: 10px 14px;
-    background: var(--lamp-busy-halo);
-    color: var(--lamp-busy-text);
-    border-left: 4px solid var(--lamp-busy);
     font-weight: 700;
   }
   .head-actions {

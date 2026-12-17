@@ -122,3 +122,29 @@ export function segments(spans: Span[], pastUntil = 0): Segment[] {
   }
   return parts;
 }
+
+/**
+ * The pending stretches inside a pick, overlapping applications joined into
+ * one, so each minute is drawn (and keyed) once.
+ */
+export function pendingWithin(
+  spans: Span[],
+  window: Window | null,
+): { from: number; to: number }[] {
+  if (!window) return [];
+  const cut = spans
+    .filter((span) => span.kind === "pending")
+    .map((span) => ({
+      from: Math.max(span.from, window.start),
+      to: Math.min(span.to, window.end),
+    }))
+    .filter((span) => span.to > span.from)
+    .sort((a, b) => a.from - b.from);
+  const joined: { from: number; to: number }[] = [];
+  for (const span of cut) {
+    const last = joined.at(-1);
+    if (last && span.from <= last.to) last.to = Math.max(last.to, span.to);
+    else joined.push(span);
+  }
+  return joined;
+}

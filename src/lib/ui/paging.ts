@@ -64,21 +64,22 @@ function revealTop(element: Element | null): Promise<void> {
   return scrolled();
 }
 
-const glide = (): ScrollBehavior =>
+export const glide = (): ScrollBehavior =>
   matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
-// Once a scroll just started is over.
-function scrolled(): Promise<void> {
+// Once a scroll just started is over (the window's or a box's, such as a
+// dialog's: element scrollend does not bubble, so it is caught on the way).
+export function scrolled(): Promise<void> {
   if (glide() === "auto") return Promise.resolve();
   return new Promise((done) => {
     const finish = () => {
       clearTimeout(fallback);
-      removeEventListener("scrollend", finish);
+      removeEventListener("scrollend", finish, true);
       done();
     };
     // Browsers without scrollend: a smooth scroll is over well within this.
     const fallback = setTimeout(finish, 700);
-    addEventListener("scrollend", finish, { once: true });
+    addEventListener("scrollend", finish, { capture: true, once: true });
   });
 }
 

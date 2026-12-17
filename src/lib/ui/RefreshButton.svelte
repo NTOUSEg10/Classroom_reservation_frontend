@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "./tip";
   import { gsap } from "gsap";
   import Icon from "$lib/components/Icon.svelte";
   // Round refresh: re-runs the search by hand. When a background round finds
@@ -50,7 +51,7 @@
   class="refresh"
   class:busy
   aria-label={label}
-  title={label}
+  use:tooltip={label}
   {onclick}
 >
   <span class="icon"><Icon name="refresh" size={20} weight={2.6} /></span>

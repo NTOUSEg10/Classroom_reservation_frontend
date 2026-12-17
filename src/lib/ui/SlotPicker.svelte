@@ -1,12 +1,15 @@
 <script lang="ts">
   import PeriodPicker from "./PeriodPicker.svelte";
   import TimeRange from "./TimeRange.svelte";
+  import { untrack } from "svelte";
+  import { hideTip, showTip, tipOn } from "./tip";
   import {
     DAY_END,
     DAY_START,
     checkWindow,
     clockOf,
     lengthLabel,
+    pendingWithin,
     segments,
     withLength,
     type SegmentKind,
@@ -80,17 +83,7 @@
 
   const parts = $derived(segments(spans, pastUntil));
   const check = $derived(checkWindow(value, spans, pastUntil));
-  const pendingInPick = $derived(
-    value
-      ? spans
-          .filter((item) => item.kind === "pending")
-          .map((item) => ({
-            from: Math.max(item.from, value!.start),
-            to: Math.min(item.to, value!.end),
-          }))
-          .filter((item) => item.to > item.from)
-      : [],
-  );
+  const pendingInPick = $derived(pendingWithin(spans, value));
   const summary = $derived(
     parts
       .filter((part) => part.kind !== "free")
@@ -102,6 +95,28 @@
   );
 
   let track = $state<HTMLDivElement>();
+  // A pick that cannot be sent says why in a bubble on the track, so the
+  // form below does not move; it goes once the pick is fixed.
+  const problem = $derived(
+    check.past
+      ? "開始時間已過，請重新選擇。"
+      : check.conflict
+        ? "所選時段與已核准的借用重疊，請調整時間。"
+        : check.tooShort
+          ? "每次借用至少 30 分鐘。"
+          : check.tooLong
+            ? "單次借用最長 8 小時。"
+            : null,
+  );
+  $effect(() => {
+    const text = problem;
+    void value;
+    untrack(() => {
+      if (!track) return;
+      if (text) showTip(track, text, "error");
+      else if (tipOn(track)) hideTip(track);
+    });
+  });
   let tip = $state<{ x: number; text: string } | null>(null);
   function point(event: PointerEvent) {
     if (!track) return;
@@ -134,6 +149,9 @@
       已選 <span class="figure">{clockOf(start)}</span>–<span class="figure"
         >{clockOf(end)}</span
       >・{lengthLabel(end - start)}
+      {#if check.pendingOverlap}<span class="pending-note"
+          >有人申請中，送出後由管理者決定</span
+        >{/if}
     {/if}
   </p>
 
@@ -199,6 +217,7 @@
   <div class="timeline">
     <div
       class="track"
+      data-tip-align="end"
       bind:this={track}
       role="img"
       aria-label="當日時段：{summary}"
@@ -245,20 +264,6 @@
         >{/each}
     </div>
   </div>
-
-  {#if check.past}
-    <p class="message danger" role="alert">開始時間已過，請重新選擇。</p>
-  {:else if check.conflict}
-    <p class="message danger" role="alert">
-      所選時段與已核准的借用重疊，請調整時間。
-    </p>
-  {:else if check.tooShort}
-    <p class="message danger" role="alert">每次借用至少 30 分鐘。</p>
-  {:else if check.tooLong}
-    <p class="message danger" role="alert">單次借用最長 8 小時。</p>
-  {:else if check.pendingOverlap}
-    <p class="message wait">所選時段有人申請中，送出後由管理者決定。</p>
-  {/if}
 
   <ul class="legend" aria-label="圖例">
     <li><span class="swatch free"></span>可借</li>
@@ -355,11 +360,14 @@
       inset 0 -3px 0 var(--lamp-busy);
     opacity: 0.85;
   }
+  /* Pending stripes over the pick: thin, and clear of its gold edges. */
   .part.over-pick {
+    top: 3px;
+    bottom: 3px;
     background: repeating-linear-gradient(
       135deg,
-      var(--lamp-wait) 0 4px,
-      transparent 4px 9px
+      var(--lamp-wait) 0 2px,
+      transparent 2px 9px
     );
   }
   .past-tag {
@@ -379,8 +387,10 @@
     z-index: 2;
     transform: translateX(-50%);
     padding: 6px 10px;
-    background: var(--board);
-    color: var(--paper);
+    /* Same look as the floating tips (FloatingTip). */
+    border: 2px solid var(--board);
+    background: var(--gold);
+    color: var(--board);
     font-size: 13px;
     font-weight: 700;
     white-space: nowrap;
@@ -489,22 +499,26 @@
     outline: 3px solid var(--gold-line);
     outline-offset: 2px;
   }
-  .message {
-    margin: 0;
-    padding: 10px 14px;
-    font-size: 14px;
-    font-weight: 700;
-    border-left: 4px solid;
-  }
-  .danger {
-    color: var(--lamp-busy-text);
-    background: var(--lamp-busy-halo);
-    border-color: var(--lamp-busy);
-  }
-  .wait {
-    color: var(--lamp-wait-text);
+  .pending-note {
+    margin-left: 12px;
+    padding: 2px 8px;
+    border-left: 4px solid var(--lamp-wait);
     background: var(--lamp-wait-halo);
-    border-color: var(--lamp-wait);
+    color: var(--lamp-wait-text);
+    font-size: 13px;
+    vertical-align: 2px;
+    white-space: nowrap;
+  }
+  /* Phone: no room on the line; the stripes on the pick show it, and
+     screen readers still hear it. */
+  @media (max-width: 720px) {
+    .pending-note {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
   .legend {
     display: flex;
