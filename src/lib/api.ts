@@ -1,11 +1,13 @@
 import { get, writable } from "svelte/store";
 import type { Profile, Notice, Collection, AuthIdentity } from "./types";
+import { same } from "./refresh";
 import {
   createClient,
   type SupabaseClient,
   type Session,
   type RealtimeChannel,
 } from "@supabase/supabase-js";
+import { forget } from "./recall";
 
 export interface PublicConfig {
   supabase_url: string;
@@ -27,6 +29,13 @@ let channel: RealtimeChannel | undefined;
 let notificationTimer: ReturnType<typeof setInterval> | undefined;
 let fetchingNotifications = false;
 let notificationOwner: string | undefined;
+// Realtime is the delivery path; polling only covers its gaps: every 2s
+// while the channel is down (FRA-003 / NFR-005), every 30s once it is live,
+// and not at all while the tab is hidden (caught up on return).
+const POLL_FALLBACK_MS = 2_000;
+const POLL_LIVE_MS = 30_000;
+let realtimeLive = false;
+let watchingVisibility = false;
 let identityRequest:
   { token: string; promise: Promise<AuthIdentity> } | undefined;
 let callbackRequest:
@@ -53,11 +62,13 @@ function mutateAuth<T>(generation: number, work: () => Promise<T>): Promise<T> {
 const supersededSignIn = () => new Error("登入流程已變更，請重新登入。");
 
 function clearPrivateState() {
+  forget();
   identity.set(null);
   profile.set(null);
   notices.set([]);
   if (notificationTimer) clearInterval(notificationTimer);
   notificationTimer = undefined;
+  realtimeLive = false;
   if (channel && client) void client.removeChannel(channel).catch(() => {});
   channel = undefined;
   notificationOwner = undefined;
@@ -172,15 +183,28 @@ export async function refreshNotifications() {
     const result = await api<Collection<Notice>>(
       "/notifications?limit=100&offset=0",
     );
-    if (get(session)?.user.id === owner) notices.set(result.items);
+    // Unchanged lists are not set again, so pages see real news only.
+    if (get(session)?.user.id === owner && !same(get(notices), result.items))
+      notices.set(result.items);
   } finally {
     fetchingNotifications = false;
   }
 }
+function pollNotifications() {
+  if (notificationTimer) clearInterval(notificationTimer);
+  notificationTimer = setInterval(
+    () => {
+      if (globalThis.document?.hidden) return;
+      void refreshNotifications().catch(() => {});
+    },
+    realtimeLive ? POLL_LIVE_MS : POLL_FALLBACK_MS,
+  );
+}
 function subscribeNotifications(userId: string) {
   if (!client || notificationOwner === userId) return;
   if (channel) void client.removeChannel(channel);
-  channel = client
+  realtimeLive = false;
+  const current = client
     .channel(`notifications:${userId}`)
     .on(
       "postgres_changes",
@@ -195,12 +219,24 @@ function subscribeNotifications(userId: string) {
       },
     )
     .subscribe((status) => {
-      if (status === "SUBSCRIBED") void refreshNotifications().catch(() => {});
+      // A late status from a channel already replaced or signed out is moot.
+      if (channel !== current) return;
+      const live = status === "SUBSCRIBED";
+      if (live) void refreshNotifications().catch(() => {});
+      if (live !== realtimeLive) {
+        realtimeLive = live;
+        pollNotifications();
+      }
     });
-  if (notificationTimer) clearInterval(notificationTimer);
-  notificationTimer = setInterval(() => {
-    void refreshNotifications().catch(() => {});
-  }, 2000);
+  channel = current;
+  pollNotifications();
+  if (!watchingVisibility && typeof document !== "undefined") {
+    watchingVisibility = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && notificationOwner)
+        void refreshNotifications().catch(() => {});
+    });
+  }
   notificationOwner = userId;
 }
 export async function initialize() {
@@ -440,6 +476,39 @@ export async function signOut() {
       }
     }
   });
+}
+export type PushStatus = "unsupported" | "blocked" | "on" | "off";
+/** This device's push state: on only with permission and a subscription. */
+export async function pushStatus(): Promise<PushStatus> {
+  if (
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window) ||
+    !("Notification" in window)
+  )
+    return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  if (Notification.permission !== "granted") return "off";
+  const registration = await navigator.serviceWorker.getRegistration();
+  const subscription = await registration?.pushManager.getSubscription();
+  return subscription ? "on" : "off";
+}
+/** Stop push on this device: tell the server, then unsubscribe. */
+export async function disablePush() {
+  const registration =
+    "serviceWorker" in navigator
+      ? await navigator.serviceWorker.getRegistration()
+      : undefined;
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return;
+  try {
+    await api("/push-subscriptions", {
+      method: "DELETE",
+      body: json({ endpoint: subscription.endpoint }),
+    });
+  } finally {
+    await subscription.unsubscribe();
+  }
 }
 export async function enablePush() {
   const key = get(config)?.vapid_public_key;

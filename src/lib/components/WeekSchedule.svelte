@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "#lib/ui/tip.ts";
   import { api, message } from "#lib/api.ts";
   import {
     weekDates,
@@ -9,189 +10,357 @@
   } from "#lib/time.ts";
   import type { Room, Collection, Reservation } from "#lib/types.ts";
   import { motion } from "#lib/motion.ts";
-  let { rooms, date }: { rooms: Room[]; date: string } = $props();
-  let selected = $state("");
+  import { autoRefresh, same } from "#lib/refresh.ts";
+  import { minutesInDay, weekdayLabel } from "#lib/ui/dates.ts";
+  // One room's approved / checked-out bookings for a Monday-first week.
+  let { room, date }: { room: Room; date: string } = $props();
   let events = $state<Reservation[]>([]);
   let error = $state("");
   let loading = $state(false);
-  let activeDay = $state("");
   let weekOffset = $state(0);
   const preferredDay = $derived(addDays(date, weekOffset * 7));
   const days = $derived(weekDates(preferredDay));
-  const currentDay = $derived(
-    days.includes(activeDay) ? activeDay : preferredDay,
-  );
-  const currentRoom = $derived(
-    rooms.some((room) => room.id === selected) ? selected : rooms[0]?.id || "",
-  );
+  const hours = Array.from({ length: 15 }, (_, index) => index + 8);
   let generation = 0;
   $effect(() => {
     date;
     weekOffset = 0;
   });
   $effect(() => {
-    const id = currentRoom;
+    const id = room.id;
     const dates = days;
-    if (id) void load(id, dates);
-    else {
-      events = [];
-      loading = false;
-      error = "";
-    }
+    void load(id, dates);
     return () => {
       generation++;
     };
   });
-  async function load(id: string, dates: string[]) {
-    const request = ++generation;
-    loading = true;
-    error = "";
-    events = [];
+  // Background rounds: same week, no veil, failures ignored.
+  $effect(() => {
+    const id = room.id;
+    const dates = days;
+    return autoRefresh(() => {
+      if (!loading) return load(id, dates, true);
+    });
+  });
+  async function load(id: string, dates: string[], quiet = false) {
+    const request = quiet ? generation : ++generation;
+    if (!quiet) {
+      loading = true;
+      error = "";
+    }
     try {
       const result = await api<Collection<Reservation>>(
-        `/rooms/${id}/schedule?${new URLSearchParams({ start: taipeiISO(dates[0], "00:00"), end: taipeiISO(addDays(dates[6], 1), "00:00") })}`,
+        `/rooms/${id}/schedule?${new URLSearchParams({ start: taipeiISO(dates[0], "00:00"), end: taipeiISO(addDays(dates[6], 1), "00:00"), pending: "true" })}`,
       );
-      if (request === generation) events = result.items;
+      if (request !== generation) return;
+      if (!same(result.items, events)) events = result.items;
+      error = "";
     } catch (cause) {
-      if (request === generation) {
+      if (request === generation && !quiet) {
         events = [];
         error = message(cause);
       }
     } finally {
-      if (request === generation) loading = false;
+      if (request === generation && !quiet) loading = false;
     }
   }
-  function eventStyle(event: Reservation) {
-    const local = new Date(new Date(event.starts_at).getTime() + 8 * 3600_000);
-    const minutes = local.getUTCHours() * 60 + local.getUTCMinutes() - 480;
-    const duration =
-      (new Date(event.ends_at).getTime() -
-        new Date(event.starts_at).getTime()) /
-      60_000;
-    return `top:${(minutes / 840) * 100}%;height:${Math.max((duration / 840) * 100, 3)}%`;
+  function eventStyle(event: Reservation, day: string) {
+    const from = Math.max(480, minutesInDay(event.starts_at, day));
+    const to = Math.min(1320, minutesInDay(event.ends_at, day));
+    return `top:${((from - 480) / 840) * 100}%;height:${Math.max(((to - from) / 840) * 100, 3)}%`;
   }
+  // Shown minutes of an event on a day; under an hour gets one line only.
+  const shownMinutes = (event: Reservation, day: string) =>
+    Math.min(1320, minutesInDay(event.ends_at, day)) -
+    Math.max(480, minutesInDay(event.starts_at, day));
+  const onDay = (event: Reservation, day: string) =>
+    minutesInDay(event.starts_at, day) < 1320 &&
+    minutesInDay(event.ends_at, day) > 480;
 </script>
 
-<section class="week-section" aria-label="教室週課表">
-  <div class="week-tools">
-    <label
-      >選擇教室<select
-        value={currentRoom}
-        onchange={(event) => (selected = event.currentTarget.value)}
-        disabled={!rooms.length}
-        >{#each rooms as room}<option value={room.id}
-            >{room.code}・{room.name}</option
-          >{/each}</select
-      ></label
-    >
-    <p>
-      僅顯示已核准、已交付鑰匙的借用。<span class="legend-dot"></span>已占用
+<section class="week" aria-label="{room.code} 週課表">
+  <div class="tools">
+    <p class="range">
+      <span class="figure">{days[0].slice(5).replace("-", "/")}</span> –
+      <span class="figure">{days[6].slice(5).replace("-", "/")}</span>
     </p>
-  </div>
-  <div class="week-navigation" aria-label="切換課表週次">
-    <strong>{days[0]}–{days[6]}</strong>
-    <div>
+    <div class="nav" role="group" aria-label="切換週次">
+      <button type="button" onclick={() => (weekOffset -= 1)}>‹ 上一週</button>
       <button
         type="button"
-        class="button secondary compact"
-        onclick={() => (weekOffset -= 1)}>上一週</button
-      >
-      <button
-        type="button"
-        class="button secondary compact"
         disabled={weekOffset === 0}
-        onclick={() => (weekOffset = 0)}>回查詢日期當週</button
+        onclick={() => (weekOffset = 0)}>選擇日期當週</button
       >
-      <button
-        type="button"
-        class="button secondary compact"
-        onclick={() => (weekOffset += 1)}>下一週</button
-      >
+      <button type="button" onclick={() => (weekOffset += 1)}>下一週 ›</button>
     </div>
   </div>
-  {#if loading}<p class="muted" role="status">正在更新本週課表…</p>{/if}
-  {#if error}<div class="alert error" role="alert">
-      {error}<button class="text-button" onclick={() => load(currentRoom, days)}
-        >重新載入課表</button
+  {#if error}
+    <p class="flash" role="alert">
+      {error}<button type="button" onclick={() => load(room.id, days)}
+        >重新載入</button
       >
-    </div>{/if}
-  <div class="day-switch" aria-label="切換課表日期">
-    {#each days as day}<button
-        class:active={currentDay === day}
-        aria-pressed={currentDay === day}
-        onclick={() => (activeDay = day)}>{day.slice(5)}</button
-      >{/each}
-  </div>
+    </p>
+  {/if}
   <div
-    class="week-grid"
+    class="grid"
     aria-busy={loading}
-    use:motion={{ kind: "results", key: `${currentRoom}:${currentDay}` }}
+    use:motion={{ kind: "results", key: `${room.id}:${days[0]}` }}
   >
-    <div class="time-column">
-      <div class="day-heading">時間</div>
-      {#each Array.from({ length: 15 }, (_, i) => i + 8) as hour}<span
-          style:top="{((hour - 8) / 14) * 100}%"
-          >{hour.toString().padStart(2, "0")}:00</span
-        >{/each}
+    <div class="times" aria-hidden="true">
+      <span class="head"></span>
+      <div class="track">
+        {#each hours as hour (hour)}<span
+            class="figure"
+            style:top="{((hour - 8) / 14) * 100}%"
+            >{String(hour).padStart(2, "0")}</span
+          >{/each}
+      </div>
     </div>
-    {#each days as day}
-      <div class="day-column" class:mobile-current={currentDay === day}>
-        <div class="day-heading" class:today={day === dateInput()}>
-          <strong
-            >{new Intl.DateTimeFormat("zh-TW", {
-              weekday: "short",
-              timeZone: "Asia/Taipei",
-            }).format(new Date(`${day}T12:00:00+08:00`))}</strong
-          ><span>{day.slice(5)}</span>
-        </div>
-        <div class="day-track">
-          {#each Array.from({ length: 15 }, (_, i) => i) as index}<i
-              style:top="{(index / 14) * 100}%"
-
-            ></i>{/each}{#each events.filter((event) => dateInput(new Date(event.starts_at)) === day) as event}<div
-              class="schedule-event"
-              style={eventStyle(event)}
+    {#each days as day (day)}
+      <div class="day" class:picked={day === date}>
+        <span class="head" class:today={day === dateInput()}
+          >{weekdayLabel(day)}<b class="figure">{Number(day.slice(8))}</b></span
+        >
+        <div class="track">
+          {#each hours as hour (hour)}<i style:top="{((hour - 8) / 14) * 100}%"
+            ></i>{/each}
+          {#each events.filter( (event) => onDay(event, day) ) as event (event.id)}
+            {@const range = `${formatTime(event.starts_at)}–${formatTime(event.ends_at)}`}
+            {@const word = event.status === "pending" ? "審核中" : "已占用"}
+            <div
+              class="event"
+              class:wait={event.status === "pending"}
+              class:short={shownMinutes(event, day) < 60}
+              data-motion="item"
+              style={eventStyle(event, day)}
+              use:tooltip={`${word} ${range}`}
             >
-              <strong>已占用</strong><span
-                >{formatTime(event.starts_at)}–{formatTime(event.ends_at)}</span
+              <strong>{word}</strong><span
+                >{formatTime(event.starts_at)}–<wbr />{formatTime(
+                  event.ends_at,
+                )}</span
               >
-            </div>{/each}
+            </div>
+          {/each}
         </div>
       </div>
     {/each}
   </div>
-  {#if !currentRoom}<p class="muted">請先查詢並選擇教室。</p>
-  {:else if !loading && !error && !events.length}<p class="muted">
-      本週沒有已核准的借用，您可以選擇時段提出申請。
-    </p>
-  {:else if !loading && !error}<p class="muted">
-      空白時段代表沒有已核准的借用。
-    </p>{/if}
+  <p class="note" role="status">
+    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有借用或審核中的申請。{:else}紅色為已核准、已交付鑰匙的借用；橘色為審核中的申請。{/if}
+  </p>
 </section>
 
 <style>
-  .week-navigation {
+  .tools {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    margin-bottom: 18px;
+    margin-bottom: 14px;
   }
-  .week-navigation strong {
-    font-size: 0.9rem;
-    font-variant-numeric: tabular-nums;
+  .range {
+    margin: 0;
+    font-weight: 700;
   }
-  .week-navigation > div {
+  .range .figure {
+    font-size: 22px;
+  }
+  .nav {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
   }
-  .week-navigation button {
-    min-height: 44px;
+  .nav button {
+    min-height: 36px;
+    padding: 4px 12px;
+    border: var(--border) solid var(--board);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
   }
-  .time-column {
+  .nav button:disabled {
+    opacity: 1;
+    border-style: dashed;
+    border-color: var(--line-strong);
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+  .flash {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    background: var(--lamp-busy-halo);
+    color: var(--lamp-busy-text);
+    border-left: 4px solid var(--lamp-busy);
+    font-weight: 700;
+  }
+  .flash button {
+    margin-left: auto;
+    border: 1px solid currentColor;
+    background: var(--paper);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 40px repeat(7, minmax(0, 1fr));
+    border: var(--border) solid var(--board);
+    background: var(--paper);
+  }
+  .head {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-bottom: var(--border) solid var(--board);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .head .figure {
+    font-size: 20px;
+  }
+  .head.today {
+    box-shadow: inset 0 -4px 0 var(--gold);
+  }
+  .day {
+    border-left: 1px solid var(--line);
+  }
+  .day.picked .head {
+    background: var(--board);
+    color: var(--paper);
+  }
+  /* 40px an hour: a 30-minute booking still fits one line of text. */
+  .track {
+    position: relative;
     height: 560px;
-    margin-bottom: 0;
+  }
+  .times .track span {
+    position: absolute;
+    right: 6px;
+    transform: translateY(-50%);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .times .track span:first-child {
+    transform: none;
+  }
+  .times .track span:last-child {
+    transform: translateY(-100%);
+  }
+  .track i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px dashed var(--line);
+  }
+  .event {
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    display: flex;
+    flex-direction: column;
+    padding: 2px 6px;
+    overflow: hidden;
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--lamp-busy-halo) 0 6px,
+      var(--paper) 6px 9px
+    );
+    border-left: 4px solid var(--lamp-busy);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .event strong {
+    color: var(--lamp-busy-text);
+  }
+  /* Under review: may still clash, not yet held. */
+  .event.wait {
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--lamp-wait-halo, var(--gold-pale)) 0 6px,
+      var(--paper) 6px 9px
+    );
+    border-left-color: var(--lamp-wait);
+  }
+  .event.wait strong,
+  .event.wait.short span {
+    color: var(--lamp-wait-text);
+  }
+  /* Under an hour: the time alone on one line (已占用 is in the tooltip). */
+  .event.short {
+    justify-content: center;
+    padding-block: 0;
+    white-space: nowrap;
+  }
+  .event.short strong {
+    display: none;
+  }
+  .event.short span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 700;
+    color: var(--lamp-busy-text);
+  }
+  /* Phone: seven ~40px columns. Day name over date, 已占用 left to the
+     colour and tooltip, the time breaks after its dash. */
+  @media (max-width: 720px) {
+    .grid {
+      grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+    }
+    .head {
+      flex-direction: column;
+      gap: 0;
+      height: 48px;
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    .head .figure {
+      font-size: 17px;
+    }
+    .times .track span {
+      right: 4px;
+      font-size: 11px;
+    }
+    .event {
+      left: 1px;
+      right: 1px;
+      padding: 2px 0 2px 3px;
+      border-left-width: 3px;
+      font-family: var(--font-figure);
+      font-size: 11px;
+      line-height: 1.15;
+    }
+    .event strong {
+      display: none;
+    }
+    .event span {
+      font-weight: 700;
+      color: var(--lamp-busy-text);
+    }
+    .event.short span {
+      text-overflow: clip;
+    }
+    .nav {
+      width: 100%;
+    }
+    .nav button {
+      flex: 1 1 auto;
+      min-height: 44px;
+      padding: 4px 8px;
+    }
+  }
+  .note {
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--text-muted);
   }
 </style>

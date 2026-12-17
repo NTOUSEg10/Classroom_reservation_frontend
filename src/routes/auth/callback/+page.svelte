@@ -3,7 +3,10 @@
   import { afterNavigate, goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { completeGoogleSignIn, message } from "#lib/api.ts";
-  import Icon from "#lib/components/Icon.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
   let error = $state("");
   let handled = false;
   let active = true;
@@ -28,20 +31,31 @@
 </script>
 
 <svelte:head><title>確認 Google 登入 | 海大教室借用平台</title></svelte:head>
-<div class="auth-wrapper">
-  <div class="page-heading">
-    <div>
-      <h1>確認學校 Google 登入</h1>
-      <p>登入完成後，將帶您前往帳戶。</p>
-    </div>
-  </div>
+<PageTitle eyebrow="SIGN IN・登入" title="確認學校 Google 登入" />
+
+<div class="body">
   {#if error}
-    <section class="panel form-stack">
-      <div class="alert error" role="alert">{error}</div>
-      <a class="button" href="/login">重新登入<Icon name="arrow" size={18} /></a
-      ><a class="text-link" href="/">先查詢教室</a>
-    </section>
+    <EmptyState icon="user" tone="error" title="登入沒有完成" body={error}>
+      {#snippet actions()}<Button variant="primary" href="/login"
+          >重新登入</Button
+        ><Button variant="secondary" href="/">先查詢教室</Button>{/snippet}
+    </EmptyState>
   {:else}
-    <div class="panel loading-row" role="status">正在確認登入資訊…</div>
+    <p class="wait" role="status">正在確認登入資訊，完成後會帶你前往帳號頁…</p>
+    <LoadingShape kind="lines" count={3} label="正在確認登入資訊" />
   {/if}
 </div>
+
+<style>
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 24px;
+  }
+  .wait {
+    margin: 0;
+    font-weight: 700;
+    color: var(--text-soft);
+  }
+</style>

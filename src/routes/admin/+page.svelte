@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
+  import { tabFrom, tabHref } from "#lib/ui/tabParam.ts";
   import {
     api,
     initialize,
@@ -10,25 +13,129 @@
     message,
     refreshNotifications,
   } from "#lib/api.ts";
-  import { formatDateTime, formatTime } from "#lib/time.ts";
+  import { dateInput, formatDateTime, formatTime } from "#lib/time.ts";
   import { borrowerOptions } from "#lib/borrower-options.ts";
-  import {
-    type Reservation,
-    type Profile,
-    type Violation,
-    type Room,
-    type Collection,
-    type Status,
-    statusLabels,
+  import type {
+    Reservation,
+    Profile,
+    Violation,
+    Room,
+    Collection,
+    Status,
   } from "#lib/types.ts";
-  import StatusBadge from "#lib/components/Status.svelte";
-  import Icon from "#lib/components/Icon.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import Field from "#lib/ui/Field.svelte";
+  import Light from "#lib/ui/Light.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import type { Column } from "#lib/ui/columns.ts";
+  import { flip } from "svelte/animate";
+  import { closeGap, leave, motion } from "#lib/motion.ts";
+  import Pager from "#lib/ui/Pager.svelte";
+  import PointsMeter from "#lib/ui/PointsMeter.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import Stepper from "#lib/ui/Stepper.svelte";
+  import {
+    checks,
+    pointTo,
+    pointToButton,
+    tooltip,
+    type Problem,
+  } from "#lib/ui/tip.ts";
+  import { recall, remember } from "#lib/recall.ts";
+  import Tabs from "#lib/ui/Tabs.svelte";
+  import UpdatePill from "#lib/ui/UpdatePill.svelte";
+  import PagerBone from "#lib/ui/PagerBone.svelte";
+  import { fitRows, skeletonRows, turnPage } from "#lib/ui/paging.ts";
+  import {
+    autoRefresh,
+    diffById,
+    diffCount,
+    pageChanges,
+    staysInPlace,
+  } from "#lib/refresh.ts";
+  import { showToast } from "#lib/ui/toast.ts";
+  import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
+  import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
+  import {
+    isOverdue,
+    lampForReservation,
+    latestReply,
+  } from "#lib/ui/reservationInfo.ts";
+  import { shortDate } from "#lib/ui/dates.ts";
+  import { overlappingIds } from "#lib/ui/overlaps.ts";
+
   type Tab = "pending" | "records" | "users" | "violations" | "maps";
-  let tab = $state<Tab>("pending");
+  type Action = {
+    label: string;
+    next: Status;
+    variant: "board" | "danger" | "secondary";
+  };
+  type Confirm =
+    | { kind: "status"; record: Reservation; action: Action }
+    | { kind: "suspend"; user: Profile }
+    | { kind: "resolve"; violation: Violation }
+    | { kind: "violation" }
+    | { kind: "map" };
+
+  const TAB_IDS: Tab[] = ["pending", "records", "users", "violations", "maps"];
+  let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
+  // Fixed column widths shared by each table and its loading skeleton.
+  const recordColumns: Column[] = $derived([
+    { label: "申請人", width: "10%" },
+    { label: "教室", width: "15%" },
+    { label: "時段", width: "13%" },
+    { label: "人數", width: "6%", num: true },
+    { label: "借用事由", width: "19%" },
+    { label: tab === "pending" ? "檢查" : "狀態", width: "13%" },
+    { label: "操作", width: "24%" },
+  ]);
+  // A row shows the purpose and the newest reply; the detail sheet
+  // (opened from the purpose) shows all of it.
+  let detail = $state<Reservation | null>(null);
+  let detailOpen = $state(false);
+  function showDetail(record: Reservation) {
+    detail = record;
+    detailOpen = true;
+  }
+  // 記錄違規 from a record: borrower and booking filled in.
+  let linkedRecord = $state<Reservation | null>(null);
+  function recordViolation(record: Reservation) {
+    detailOpen = false;
+    selectedViolationUser = {
+      id: record.user_id,
+      name: record.user_name || record.user_id,
+      role: "borrower",
+    } as Profile;
+    violationUser = record.user_id;
+    violationReservation = record.id;
+    linkedRecord = record;
+    tab = "violations";
+    changeTab();
+    window.scrollTo({ top: 0 });
+  }
+  const userColumns: Column[] = [
+    { label: "姓名", width: "16%" },
+    { label: "系所・證號", width: "15%" },
+    { label: "聯絡方式", width: "23%" },
+    { label: "違規點數", width: "11%" },
+    { label: "身分", width: "10%" },
+    { label: "帳號", width: "10%" },
+    { label: "操作", width: "15%" },
+  ];
+  const violationColumns: Column[] = [
+    { label: "借用人", width: "12%" },
+    { label: "點數", width: "8%", num: true },
+    { label: "原因", width: "27%" },
+    { label: "記錄時間", width: "22%" },
+    { label: "狀態", width: "13%" },
+    { label: "操作", width: "18%" },
+  ];
   let loading = $state(true);
   let busy = $state("");
-  let error = $state("");
-  let success = $state("");
+  let error = $state(""); // loading failed: shown where the tab content goes
   let records = $state<Reservation[]>([]);
   let users = $state<Profile[]>([]);
   let violations = $state<Violation[]>([]);
@@ -40,22 +147,132 @@
   let userOffset = $state(0);
   let violationOffset = $state(0);
   let filterStatus = $state("");
-  let decision = $state<{ id: string; status: Status } | null>(null);
   let reason = $state("");
   let violationUser = $state("");
   let violationReservation = $state("");
   let violationPoints = $state(1);
   let violationReason = $state("");
   let selectedViolationUser = $state<Profile | null>(null);
+  // The 違規借用人 picker searches borrowers on the server (name, 學號,
+  // email, department) instead of paging through every account.
+  let borrowerResults = $state<Profile[]>([]);
+  let searchingBorrowers = $state(false);
+  let borrowerError = $state("");
+  let borrowerSearch = 0;
+  let borrowerTimer: ReturnType<typeof setTimeout> | undefined;
   const violationChoices = $derived(
-    borrowerOptions(users, selectedViolationUser),
+    borrowerOptions(borrowerResults, selectedViolationUser),
   );
+  // The borrower's open points now and after this record: 3 suspends.
+  const pointsNow = $derived(
+    violationUser && selectedViolationUser?.id === violationUser
+      ? selectedViolationUser.violation_points
+      : undefined,
+  );
+  const pointsAfter = $derived(
+    pointsNow === undefined ? undefined : pointsNow + (violationPoints ?? 0),
+  );
+  function searchBorrowers(query: string) {
+    clearTimeout(borrowerTimer);
+    const current = ++borrowerSearch;
+    searchingBorrowers = true;
+    borrowerError = "";
+    borrowerResults = [];
+    borrowerTimer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ role: "borrower", limit: "20" });
+        if (query.trim()) params.set("q", query.trim());
+        const result = await api<Collection<Profile>>(`/admin/users?${params}`);
+        if (current === borrowerSearch) borrowerResults = result.items;
+      } catch (cause) {
+        if (current === borrowerSearch) borrowerError = message(cause);
+      } finally {
+        if (current === borrowerSearch) searchingBorrowers = false;
+      }
+    }, 250);
+  }
   let mapRoom = $state("");
   let file = $state<File | null>(null);
   let inputFile = $state<HTMLInputElement>();
-  const limit = 20;
+  let confirm = $state<Confirm | null>(null);
+  let confirmOpen = $state(false);
+  // The open dialog's problem: floated on its confirm button.
+  let modalError = $state("");
+  $effect(() => {
+    if (!modalError) return;
+    const text = modalError;
+    modalError = "";
+    void pointToButton("dialog[open] footer button:last-child", text);
+  });
+  // Page size for every admin table, remembered on this browser (API max 100).
+  const PAGE_SIZES = [10, 20, 50, 100];
+  const SIZE_KEY = "admin-page-size";
+  const storedSize = Number(
+    typeof localStorage === "undefined" ? 0 : localStorage.getItem(SIZE_KEY),
+  );
+  let limit = $state(PAGE_SIZES.includes(storedSize) ? storedSize : 20);
+  function setLimit(size: number) {
+    limit = size;
+    localStorage.setItem(SIZE_KEY, String(size));
+    recordOffset = 0;
+    userOffset = 0;
+    violationOffset = 0;
+    void load();
+  }
   let generation = 0;
   let active = true;
+  // One tab's rows as fetched, applied together.
+  type Snapshot =
+    | { kind: "records"; items: Reservation[]; total: number }
+    | { kind: "users"; items: Profile[]; total: number }
+    | { kind: "violations"; items: Violation[]; total: number }
+    | { kind: "rooms"; items: Room[] };
+  // Fresh rows that would move the table wait here for the user.
+  let pending = $state<{ snapshot: Snapshot; count: number } | null>(null);
+
+  const overlaps = $derived(
+    tab === "pending" ? overlappingIds(records) : new Set<string>(),
+  );
+  const mapRoomInfo = $derived(rooms.find((room) => room.id === mapRoom));
+  const rejectReasons = [
+    "該時段已核准其他借用",
+    "借用人數超過教室容量",
+    "借用事由不明確，請補充後重新申請",
+    "該時段教室另有安排",
+  ];
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "pending", label: "借用審核" },
+    { id: "records", label: "借用紀錄・鑰匙" },
+    { id: "users", label: "使用者" },
+    { id: "violations", label: "違規紀錄" },
+    { id: "maps", label: "教室圖資" },
+  ];
+  const statusOptions = [
+    { value: "", label: "所有狀態" },
+    { value: "pending", label: "審核中" },
+    { value: "approved", label: "已核准" },
+    { value: "checked_out", label: "使用中" },
+    { value: "overdue", label: "逾時未還" },
+    { value: "completed", label: "已歸還" },
+    { value: "rejected", label: "已拒絕" },
+    { value: "cancelled", label: "已取消" },
+  ];
+  const transitions: Record<Status, Action[]> = {
+    pending: [
+      { label: "核准", next: "approved", variant: "board" },
+      { label: "拒絕", next: "rejected", variant: "danger" },
+      { label: "取消借用", next: "cancelled", variant: "secondary" },
+    ],
+    approved: [
+      { label: "交付鑰匙", next: "checked_out", variant: "board" },
+      { label: "取消借用", next: "cancelled", variant: "secondary" },
+    ],
+    checked_out: [{ label: "記錄歸還", next: "completed", variant: "board" }],
+    completed: [],
+    cancelled: [],
+    rejected: [],
+  };
+
   onDestroy(() => {
     active = false;
     generation++;
@@ -64,11 +281,36 @@
     if ($profile?.role === "admin") void load();
     else loading = !$ready;
   });
-  async function load() {
+
+  // A handled row slides out and the rest close up. Rows swapped as a whole
+  // (another tab, filter or page, or a remembered answer) change at once:
+  // pending and records share one table, so their rows would slide away.
+  let still = 0;
+  async function swapRows(snapshot: Snapshot) {
+    still++;
+    applySnapshot(snapshot);
+    await tick();
+    still--;
+  }
+  const leaveRow = (node: Element) => (still ? { duration: 0 } : leave(node));
+  const closeRows = () => (still ? { duration: 0 } : closeGap());
+
+  // quiet: refresh after an action without swapping the table for bones.
+  // A view seen before (tab, filter, page) shows its last answer at once
+  // while the fresh one comes; not after an action, whose rows it predates.
+  async function load(quiet = false, reuse = !quiet) {
     if (!active) return;
     const current = ++generation;
-    loading = true;
+    // Untracked: load runs inside an effect that must not rerun on these.
+    const { key, kept } = untrack(() => {
+      const key = viewKey();
+      const kept = reuse ? recall<Snapshot>($session?.user.id, key) : undefined;
+      if (kept) void swapRows(kept);
+      return { key, kept };
+    });
+    if (!quiet) loading = !kept;
     error = "";
+    pending = null;
     try {
       await initialize();
       const owner = $session?.user.id;
@@ -84,121 +326,269 @@
         current === generation &&
         $session?.user.id === owner &&
         $profile?.role === "admin";
-      if (tab === "pending" || tab === "records") {
-        const params = new URLSearchParams({
-          limit: String(limit),
-          offset: String(recordOffset),
-        });
-        if (tab === "pending") params.set("status", "pending");
-        else if (filterStatus) params.set("status", filterStatus);
-        const result = await api<Collection<Reservation>>(
-          `/reservations?${params}`,
-        );
-        if (!valid()) return;
-        records = result.items;
-        recordTotal = result.total ?? result.items.length;
-      } else if (tab === "users") {
-        const result = await api<Collection<Profile>>(
-          `/admin/users?limit=${limit}&offset=${userOffset}`,
-        );
-        if (!valid()) return;
-        users = result.items;
-        userTotal = result.total ?? result.items.length;
-      } else if (tab === "violations") {
-        const [result, userResult] = await Promise.all([
-          api<Collection<Violation>>(
-            `/admin/violations?limit=${limit}&offset=${violationOffset}`,
-          ),
-          api<Collection<Profile>>(
-            `/admin/users?limit=${limit}&offset=${userOffset}`,
-          ),
-        ]);
-        if (!valid()) return;
-        violations = result.items;
-        violationTotal = result.total ?? result.items.length;
-        users = userResult.items;
-        userTotal = userResult.total ?? userResult.items.length;
-        selectedViolationUser =
-          users.find((user) => user.id === violationUser) ??
-          selectedViolationUser;
-      } else {
-        const result = await api<Collection<Room>>("/rooms");
-        if (!valid()) return;
-        rooms = result.items;
-        mapRoom ||= rooms[0]?.id || "";
-      }
+      const snapshot = await fetchTab();
+      if (!valid()) return;
+      remember(owner, key, snapshot);
+      // After an action (no reuse) its row slides out; otherwise a swap.
+      if (reuse) await swapRows(snapshot);
+      else applySnapshot(snapshot);
     } catch (cause) {
       if (active && current === generation) error = message(cause);
     } finally {
       if (active && current === generation) loading = false;
     }
   }
-  function changeTab(value: Tab) {
-    tab = value;
-    decision = null;
+
+  // What a fetch of the open tab depends on: one remembered answer each.
+  const viewKey = () =>
+    tab === "users"
+      ? `admin:users:${limit}:${userOffset}`
+      : tab === "violations"
+        ? `admin:violations:${limit}:${violationOffset}`
+        : tab === "maps"
+          ? "admin:rooms"
+          : `admin:${tab}:${tab === "records" ? filterStatus : ""}:${limit}:${recordOffset}`;
+  // The open tab's rows, from the server, at the current page.
+  async function fetchTab(): Promise<Snapshot> {
+    if (tab === "pending" || tab === "records") {
+      const params = new URLSearchParams({
+        limit: String(limit),
+        offset: String(recordOffset),
+      });
+      if (tab === "pending") params.set("status", "pending");
+      else if (filterStatus === "overdue") params.set("overdue", "true");
+      else if (filterStatus) params.set("status", filterStatus);
+      const result = await api<Collection<Reservation>>(
+        `/reservations?${params}`,
+      );
+      return {
+        kind: "records",
+        items:
+          tab === "records" && filterStatus === "overdue"
+            ? result.items.filter((record) => isOverdue(record))
+            : result.items,
+        total: result.total ?? result.items.length,
+      };
+    }
+    if (tab === "users") {
+      const result = await api<Collection<Profile>>(
+        `/admin/users?limit=${limit}&offset=${userOffset}`,
+      );
+      return {
+        kind: "users",
+        items: result.items,
+        total: result.total ?? result.items.length,
+      };
+    }
+    if (tab === "violations") {
+      const result = await api<Collection<Violation>>(
+        `/admin/violations?limit=${limit}&offset=${violationOffset}`,
+      );
+      return {
+        kind: "violations",
+        items: result.items,
+        total: result.total ?? result.items.length,
+      };
+    }
+    const result = await api<Collection<Room>>("/rooms");
+    return { kind: "rooms", items: result.items };
+  }
+  function applySnapshot(snapshot: Snapshot) {
+    if (snapshot.kind === "records") {
+      records = snapshot.items;
+      recordTotal = snapshot.total;
+    } else if (snapshot.kind === "users") {
+      users = snapshot.items;
+      userTotal = snapshot.total;
+    } else if (snapshot.kind === "violations") {
+      violations = snapshot.items;
+      violationTotal = snapshot.total;
+    } else {
+      rooms = snapshot.items;
+      mapRoom ||= rooms[0]?.id || "";
+    }
+  }
+  const shownRows = (kind: Snapshot["kind"]): { id: string }[] =>
+    kind === "records"
+      ? records
+      : kind === "users"
+        ? users
+        : kind === "violations"
+          ? violations
+          : rooms;
+  const shownTotal = (kind: Snapshot["kind"]) =>
+    kind === "records"
+      ? recordTotal
+      : kind === "users"
+        ? userTotal
+        : kind === "violations"
+          ? violationTotal
+          : rooms.length;
+
+  // Background round every 30s (new requests, keys, accounts). Never bones
+  // or errors; rows coming, going or reordering wait behind the pill.
+  async function refresh() {
+    if (!active || loading || error || busy || tab === "maps") return;
+    if ($profile?.role !== "admin") return;
+    const current = generation;
+    const owner = $session?.user.id;
+    const key = viewKey();
+    const snapshot = await fetchTab();
+    if (!active || current !== generation || loading) return;
+    if ($session?.user.id !== owner || snapshot.kind === "rooms") return;
+    remember(owner, key, snapshot);
+    const shown = shownRows(snapshot.kind);
+    const diff = diffById(shown, snapshot.items);
+    const sameOrder =
+      shown.map((row) => row.id).join() ===
+      snapshot.items.map((row) => row.id).join();
+    // Nothing on screen to push around: rows can just come in.
+    if ((staysInPlace(diff) && sameOrder) || !shown.length) {
+      if (diffCount(diff) || snapshot.total !== shownTotal(snapshot.kind))
+        applySnapshot(snapshot);
+      pending = null;
+    } else
+      pending = {
+        snapshot,
+        count: pageChanges(diff, shownTotal(snapshot.kind), snapshot.total),
+      };
+  }
+  // The open tab's paging, for the pagers above and below its table.
+  const paging = $derived(
+    tab === "users"
+      ? {
+          label: "使用者分頁",
+          offset: userOffset,
+          total: userTotal,
+          unit: "人",
+          disabled: false,
+        }
+      : tab === "violations"
+        ? {
+            label: "違規紀錄分頁",
+            offset: violationOffset,
+            total: violationTotal,
+            unit: "筆",
+            disabled: busy !== "",
+          }
+        : {
+            label: "借用紀錄分頁",
+            offset: recordOffset,
+            total: recordTotal,
+            unit: "筆",
+            disabled: false,
+          },
+  );
+  // Page turns keep the table on screen (dimmed if slow) instead of bones;
+  // from the pager below a long table, scroll back up first, then swap.
+  let turning = $state(false);
+  let flipping = false;
+  async function goPage(delta: -1 | 1) {
+    if (flipping) return;
+    flipping = true;
+    await turnPage(".paged", async () => {
+      if (tab === "users") userOffset += delta * limit;
+      else if (tab === "violations") violationOffset += delta * limit;
+      else recordOffset += delta * limit;
+      turning = true;
+      await load(true, true);
+      await tick();
+      turning = false;
+    });
+    flipping = false;
+  }
+  function applyPending() {
+    if (!pending) return;
+    applySnapshot(pending.snapshot);
+    pending = null;
+  }
+  onMount(() => autoRefresh(refresh));
+
+  function changeTab() {
+    replaceState(tabHref(page.url, tab, "pending"), page.state);
+    // 借用審核 and 借用紀錄 share the record list: its size is unknown now.
+    recordTotal = 0;
     recordOffset = 0;
     userOffset = 0;
     violationOffset = 0;
-    success = "";
     void load();
   }
-  function chooseStatus(id: string, status: Status) {
-    decision = { id, status };
+  function ask(next: Confirm) {
+    confirm = next;
     reason = "";
+    modalError = "";
+    confirmOpen = true;
   }
-  async function updateStatus() {
-    if (!decision) return;
-    if (decision.status === "rejected" && !reason.trim()) {
-      error = "拒絕申請時，請填寫原因。";
+  function done(text: string) {
+    confirmOpen = false;
+    showToast(text);
+  }
+
+  async function updateStatus(record: Reservation, action: Action) {
+    if (action.next === "rejected" && !reason.trim()) {
+      modalError = "拒絕申請時，請填寫原因。";
       return;
     }
-    busy = decision.id;
-    error = "";
-    success = "";
+    busy = record.id;
+    modalError = "";
     try {
       const updated = await api<Reservation>(
-        `/reservations/${decision.id}/status`,
+        `/reservations/${record.id}/status`,
         {
           method: "PATCH",
           body: json({
-            status: decision.status,
+            status: action.next,
             ...(reason.trim() ? { reason: reason.trim() } : {}),
           }),
         },
       );
-      decision = null;
-      await load();
+      await load(true);
       await refreshNotifications();
-      success = `借用紀錄已更新為「${statusLabels[updated.status]}」。`;
+      done(`借用紀錄已更新為「${lampText(lampForStatus(updated.status))}」。`);
     } catch (cause) {
-      error = message(cause);
+      modalError = message(cause);
     } finally {
       busy = "";
     }
   }
   async function suspend(user: Profile) {
     busy = user.id;
-    error = "";
-    success = "";
+    modalError = "";
     try {
       await api(`/admin/users/${user.id}`, {
         method: "PATCH",
         body: json({ suspended: !user.suspended }),
       });
-      await load();
-      success = user.suspended
-        ? "帳號已恢復借用資格。"
-        : "帳號已停權，新的借用申請將立即被阻擋。";
+      await load(true);
+      done(
+        user.suspended
+          ? "帳號已恢復借用資格。"
+          : "帳號已停權，新的借用申請將立即被阻擋。",
+      );
     } catch (cause) {
-      error = message(cause);
+      modalError = message(cause);
     } finally {
       busy = "";
     }
   }
+  // The borrower is our own Select, not a form field: checked alongside.
+  function violationProblems(): Problem[] {
+    const trigger = document.querySelector<HTMLElement>(
+      ".violation-form .select .trigger",
+    );
+    if (violationUser || !trigger) {
+      trigger?.removeAttribute("aria-invalid");
+      return [];
+    }
+    trigger.setAttribute("aria-invalid", "true");
+    return [{ field: trigger, text: "請選擇違規借用人" }];
+  }
+  function reviewViolation() {
+    ask({ kind: "violation" });
+  }
   async function addViolation() {
     busy = "violation";
-    error = "";
-    success = "";
+    modalError = "";
     try {
       await api("/admin/violations", {
         method: "POST",
@@ -211,477 +601,1204 @@
             : {}),
         }),
       });
+      // The picker's points move with the record just added.
+      if (selectedViolationUser?.violation_points !== undefined)
+        selectedViolationUser = {
+          ...selectedViolationUser,
+          violation_points:
+            selectedViolationUser.violation_points + (violationPoints ?? 0),
+        };
       violationReason = "";
       violationReservation = "";
+      linkedRecord = null;
       violationOffset = 0;
-      await load();
-      success = "違規已記錄；有效違規達 3 點的帳號會自動停權。";
+      await load(true);
+      done("違規已記錄；有效違規達 3 點的帳號會自動停權。");
     } catch (cause) {
-      error = message(cause);
+      modalError = message(cause);
     } finally {
       busy = "";
     }
   }
   async function resolve(id: string) {
     busy = id;
-    error = "";
-    success = "";
+    modalError = "";
     try {
       await api(`/admin/violations/${id}`, {
         method: "PATCH",
         body: json({ resolved: true }),
       });
-      await load();
-      success = "違規已結案。確認有效違規點數後，可至使用者頁恢復帳號。";
+      await load(true);
+      done("違規已結案。確認有效違規點數後，可至使用者頁恢復帳號。");
     } catch (cause) {
-      error = message(cause);
+      modalError = message(cause);
     } finally {
       busy = "";
     }
   }
-  async function uploadMap() {
+  function reviewMap() {
     if (!file) return;
     if (
       !["image/png", "image/webp"].includes(file.type) ||
       file.size > 2 * 1024 * 1024
     ) {
-      error = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
+      const drop = document.querySelector<HTMLElement>(".drop");
+      if (drop) void pointTo(drop, "請上傳 2 MB 以內的 PNG 或 WebP 圖檔");
       return;
     }
+    if (mapRoomInfo?.map_url) ask({ kind: "map" });
+    else void uploadMap();
+  }
+  async function uploadMap() {
+    if (!file) return;
     busy = "map";
-    error = "";
-    success = "";
+    modalError = "";
     try {
       const form = new FormData();
       form.append("file", file);
       await api(`/admin/rooms/${mapRoom}/map`, { method: "POST", body: form });
       file = null;
       if (inputFile) inputFile.value = "";
-      await load();
-      success = "教室圖資已上傳至受保護的儲存空間。";
+      await load(true);
+      done("教室圖資已上傳至受保護的儲存空間。");
     } catch (cause) {
-      error = message(cause);
+      if (confirmOpen) modalError = message(cause);
+      else showToast(message(cause), "error");
     } finally {
       busy = "";
     }
   }
-  const transitions: Record<
-    Status,
-    { label: string; next: Status; icon: string }[]
-  > = {
-    pending: [
-      { label: "核准", next: "approved", icon: "check" },
-      { label: "拒絕", next: "rejected", icon: "close" },
-      { label: "取消借用", next: "cancelled", icon: "close" },
-    ],
-    approved: [
-      { label: "交付鑰匙", next: "checked_out", icon: "key" },
-      { label: "取消借用", next: "cancelled", icon: "close" },
-    ],
-    checked_out: [{ label: "記錄歸還", next: "completed", icon: "key" }],
-    completed: [],
-    cancelled: [],
-    rejected: [],
-  };
+  function runConfirm() {
+    if (!confirm) return;
+    if (confirm.kind === "status")
+      void updateStatus(confirm.record, confirm.action);
+    else if (confirm.kind === "suspend") void suspend(confirm.user);
+    else if (confirm.kind === "resolve") void resolve(confirm.violation.id);
+    else if (confirm.kind === "violation") void addViolation();
+    else void uploadMap();
+  }
+
+  const day = (iso: string) => dateInput(new Date(iso));
+  const userName = (id: string) =>
+    violationChoices.find((user) => user.id === id)?.name ?? id;
+  const borrowerLabel = (user: Profile) =>
+    user.institutional_id
+      ? `${user.name}・${user.institutional_id}`
+      : user.name;
+  const modal = $derived.by(() => {
+    if (!confirm)
+      return { title: "", label: "確認", variant: "board" as const };
+    if (confirm.kind === "status") {
+      const { action } = confirm;
+      return {
+        title: `${action.label}這筆申請？`,
+        label: action.next === "rejected" ? "確認拒絕" : `確認${action.label}`,
+        variant:
+          action.variant === "danger"
+            ? ("danger" as const)
+            : ("board" as const),
+      };
+    }
+    if (confirm.kind === "suspend")
+      return confirm.user.suspended
+        ? {
+            title: "恢復這個帳號？",
+            label: "恢復帳號",
+            variant: "board" as const,
+          }
+        : {
+            title: "停權這個帳號？",
+            label: "確認停權",
+            variant: "danger" as const,
+          };
+    if (confirm.kind === "resolve")
+      return {
+        title: "將這筆違規結案？",
+        label: "確認結案",
+        variant: "board" as const,
+      };
+    if (confirm.kind === "violation")
+      return {
+        title: "新增這筆違規？",
+        label: "確認新增",
+        variant: "danger" as const,
+      };
+    return {
+      title: "取代目前的教室圖資？",
+      label: "確認上傳",
+      variant: "board" as const,
+    };
+  });
 </script>
 
-<svelte:head><title>管理台 | 海大教室借用平台</title></svelte:head>
-<div class="page-heading">
-  <div>
-    <h1>借用管理台</h1>
-    <p>審核借用申請、追蹤鑰匙交還，並管理借用資格。</p>
+<!-- Above the table: size, waiting rows, count, page turns. Below it: the
+     notes, and the count and page turns again for long pages. -->
+{#snippet pagerTop()}
+  {@render pill()}
+  <Pager
+    label={paging.label}
+    sizes={PAGE_SIZES}
+    onsize={setLimit}
+    offset={paging.offset}
+    {limit}
+    total={paging.total}
+    unit={paging.unit}
+    disabled={paging.disabled}
+    onpage={goPage}
+  />
+{/snippet}
+{#snippet pagerFoot(note: string)}
+  <div class="foot">
+    {#if note}<p class="note">{note}</p>{/if}
+    <Pager
+      label="{paging.label}（表格下方）"
+      offset={paging.offset}
+      {limit}
+      total={paging.total}
+      unit={paging.unit}
+      disabled={paging.disabled}
+      onpage={goPage}
+    />
   </div>
-  {#if $profile?.role === "admin"}<button
-      class="button secondary"
-      onclick={load}><Icon name="refresh" size={17} />重新整理</button
-    >{/if}
-</div>
-{#if error}<div class="alert error" role="alert">
-    {error}
-  </div>{/if}{#if success}<div class="alert" role="status">{success}</div>{/if}
-{#if !$profile && !loading}<div class="panel empty-state">
-    <Icon name="shield" size={34} />
-    <h2>請登入管理員帳號</h2>
-    <p>此頁面僅供授權的系統管理員使用。</p>
-    <a class="button" href="/login">前往登入</a>
-  </div>{:else if $profile && $profile.role !== "admin"}<div
-    class="panel empty-state"
-  >
-    <Icon name="shield" size={34} />
-    <h2>您沒有管理台存取權限</h2>
-    <p>若需要管理權限，請聯絡系統管理員。</p>
-    <a class="button" href="/">返回教室查詢</a>
-  </div>{:else}<div class="admin-tabs" aria-label="管理項目">
-    <button
-      class:active={tab === "pending"}
-      aria-pressed={tab === "pending"}
-      onclick={() => changeTab("pending")}>待審申請</button
-    ><button
-      class:active={tab === "records"}
-      aria-pressed={tab === "records"}
-      onclick={() => changeTab("records")}>借用紀錄</button
-    ><button
-      class:active={tab === "users"}
-      aria-pressed={tab === "users"}
-      onclick={() => changeTab("users")}>使用者</button
-    ><button
-      class:active={tab === "violations"}
-      aria-pressed={tab === "violations"}
-      onclick={() => changeTab("violations")}>違規管理</button
-    ><button
-      class:active={tab === "maps"}
-      aria-pressed={tab === "maps"}
-      onclick={() => changeTab("maps")}>教室圖資</button
+{/snippet}
+
+<!-- Waiting rows: the pill lies in the pager row above the table and, as
+     the table scrolls up, stays just under the page header. -->
+{#snippet pill()}
+  {#if pending}<div class="pill-slot">
+      <UpdatePill count={pending.count} onapply={applyPending} />
+    </div>{/if}
+{/snippet}
+
+{#snippet tableHead(columns: Column[])}
+  <colgroup>
+    {#each columns as column (column.label)}<col
+        style:width={column.width}
+      />{/each}
+  </colgroup>
+  <thead>
+    <tr>
+      {#each columns as column (column.label)}<th
+          scope="col"
+          class:num={column.num}>{column.label}</th
+        >{/each}
+    </tr>
+  </thead>
+{/snippet}
+
+<svelte:head><title>管理後台 | 海大教室借用平台</title></svelte:head>
+
+<PageTitle eyebrow="ADMIN・管理後台" title="借用管理">
+  {#snippet actions()}
+    {#if $profile?.role === "admin"}<Button
+        variant="secondary"
+        onclick={() => load()}>重新整理</Button
+      >{/if}
+  {/snippet}
+</PageTitle>
+
+<div class="page">
+  {#if !$profile && !loading}
+    <EmptyState
+      icon="shield"
+      title="請登入管理員帳號"
+      body="此頁面僅供授權的系統管理員使用。"
     >
-  </div>
-  {#if loading}<div class="panel loading-row" role="status">
-      正在載入管理資料…
-    </div>{:else if tab === "pending" || tab === "records"}
-    {#if tab === "records"}<div class="admin-toolbar">
-        <label
-          >借用狀態<select
-            bind:value={filterStatus}
-            onchange={() => {
-              recordOffset = 0;
-              void load();
-            }}
-            ><option value="">所有狀態</option
-            >{#each Object.entries(statusLabels) as [value, label]}<option
-                {value}>{label}</option
-              >{/each}</select
-          ></label
-        >
-      </div>{/if}
-    {#if records.length}<section
-        class="panel record-list"
-        aria-label="管理借用紀錄"
-      >
-        {#each records as record}<article class="record">
-            <div class="record-top">
-              <h3>{record.room_name || "教室借用"}</h3>
-              <StatusBadge status={record.status} />
-            </div>
-            <div class="record-details">
-              <span
-                ><Icon name="user" size={16} />{record.user_name ||
-                  record.user_id}</span
-              ><span
-                ><Icon name="calendar" size={16} />{formatDateTime(
-                  record.starts_at,
-                )}–{formatTime(record.ends_at)}</span
-              ><span><Icon name="users" size={16} />{record.attendees} 人</span>
-            </div>
-            <p class="record-purpose">{record.purpose}</p>
-            {#if record.decision_reason}<p class="record-note">
-                審核說明：{record.decision_reason}
-              </p>{/if}{#if record.key_handed_at}<p class="record-note">
-                交付鑰匙：{formatDateTime(record.key_handed_at)}
-              </p>{/if}{#if record.key_returned_at}<p class="record-note">
-                歸還鑰匙：{formatDateTime(record.key_returned_at)}
-              </p>{/if}{#if decision?.id === record.id}<form
-                class="inline-form"
-                onsubmit={(event) => {
-                  event.preventDefault();
-                  void updateStatus();
-                }}
-              >
-                <label
-                  >{decision.status === "rejected"
-                    ? "拒絕原因（必填）"
-                    : "操作說明（選填）"}<input
-                    bind:value={reason}
-                    required={decision.status === "rejected"}
-                    maxlength="500"
-                    placeholder={decision.status === "rejected"
-                      ? "請說明無法核准的原因"
-                      : "備註操作原因"}
-                  /></label
-                ><button class="button compact" disabled={busy === record.id}
-                  >{busy === record.id
-                    ? "更新中…"
-                    : `確認${transitions[record.status].find((item) => item.next === decision?.status)?.label || "更新"}`}</button
-                ><button
-                  type="button"
-                  class="button secondary compact"
-                  onclick={() => (decision = null)}>返回</button
-                >
-              </form>{:else}<div class="record-actions">
-                {#each transitions[record.status] as action}<button
-                    class="button compact"
-                    class:secondary={action.next === "cancelled" ||
-                      action.next === "rejected"}
-                    onclick={() => chooseStatus(record.id, action.next)}
-                    ><Icon name={action.icon} size={16} />{action.label}</button
-                  >{/each}
-              </div>{/if}
-            <p class="record-note">紀錄編號：{record.id}</p>
-          </article>{/each}
-      </section>
-      <div class="pagination">
-        <span
-          >{recordOffset + 1}–{Math.min(recordOffset + limit, recordTotal)} / {recordTotal}
-          筆</span
-        ><button
-          class="button secondary compact"
-          disabled={!recordOffset}
-          onclick={() => {
-            recordOffset -= limit;
-            void load();
-          }}>上一頁</button
-        ><button
-          class="button secondary compact"
-          disabled={recordOffset + limit >= recordTotal}
-          onclick={() => {
-            recordOffset += limit;
-            void load();
-          }}>下一頁</button
-        >
-      </div>{:else}<div class="panel empty-state">
-        <Icon name="check" size={34} />
-        <h2>
-          {tab === "pending" ? "目前沒有待審申請" : "沒有符合條件的借用紀錄"}
-        </h2>
-        <p>新的借用申請會顯示於待審申請。</p>
-      </div>{/if}
-  {:else if tab === "users"}<section
-      class="panel record-list"
-      aria-label="使用者列表"
+      {#snippet actions()}<Button variant="primary" href="/login"
+          >前往登入</Button
+        >{/snippet}
+    </EmptyState>
+  {:else if $profile && $profile.role !== "admin"}
+    <EmptyState
+      icon="shield"
+      title="你沒有管理後台的存取權限"
+      body="若需要管理權限，請聯絡系統管理員。"
     >
-      {#each users as user}<article class="user-row">
-          <div class="record-top">
-            <div>
-              <h3>
-                {user.name}<span class="role-tag"
-                  >{user.role === "admin" ? "管理員" : "借用人"}</span
-                >
-              </h3>
-              <p>{user.department}・{user.institutional_id}</p>
-              <p>{user.email}・{user.phone}</p>
-              <p>
-                身分：{user.verified
-                  ? "已驗證"
-                  : "未驗證"}・帳號：{user.suspended ? "已停權" : "正常"}
-              </p>
-            </div>
-            <button
-              class="button compact"
-              class:secondary={!user.suspended}
-              disabled={busy === user.id || user.id === $profile?.id}
-              onclick={() => suspend(user)}
-              >{busy === user.id
-                ? "更新中…"
-                : user.suspended
-                  ? "恢復帳號"
-                  : "停權帳號"}</button
+      {#snippet actions()}<Button variant="primary" href="/"
+          >返回教室查詢</Button
+        >{/snippet}
+    </EmptyState>
+  {:else}
+    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab}>
+      {#snippet end()}
+        {#if tab === "records"}
+          <span class="inline-filter"
+            >狀態<Select
+              label="借用狀態"
+              options={statusOptions}
+              bind:value={filterStatus}
+              plain
+              onchange={() => {
+                recordOffset = 0;
+                void load();
+              }}
+            /></span
+          >
+        {/if}
+      {/snippet}
+    </Tabs>
+
+    {#if tab === "pending" || tab === "records"}
+      {#if loading}
+        <div class="paged" class:turning>
+          <PagerBone />
+          <LoadingShape
+            kind="table"
+            count={skeletonRows(
+              limit,
+              paging.total,
+              paging.offset,
+              fitRows("table"),
+            )}
+            headers={recordColumns}
+            label="正在載入借用紀錄"
+          />
+          <PagerBone sizes={false} />
+        </div>
+      {:else if error}
+        {@render loadError()}
+      {:else if records.length}
+        <div class="paged" class:turning>
+          {@render pagerTop()}
+          <div class="table-wrap">
+            <table>
+              {@render tableHead(recordColumns)}
+              <tbody use:motion={{ kind: "results", key: tab }}>
+                {#each records as record (record.id)}
+                  {@const lamp = lampForReservation(record)}
+                  {@const note = latestReply(record)}
+                  <tr
+                    data-motion="item"
+                    out:leaveRow
+                    animate:flip={closeRows()}
+                  >
+                    <th scope="row">
+                      <span class="line"
+                        ><b>{record.user_name || record.user_id}</b></span
+                      >
+                      <span class="sub mono" use:tooltip={"紀錄編號"}
+                        >{record.id.slice(0, 8)}</span
+                      >
+                    </th>
+                    <td>
+                      <span class="line" use:tooltip={record.room_name}
+                        ><b>{record.room_name || "教室借用"}</b></span
+                      >
+                    </td>
+                    <td>
+                      <span class="line figure t"
+                        >{formatTime(record.starts_at)}–{formatTime(
+                          record.ends_at,
+                        )}</span
+                      >
+                      <span class="sub">{shortDate(day(record.starts_at))}</span
+                      >
+                    </td>
+                    <td class="num">
+                      <span class="line figure t">{record.attendees}</span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="line open"
+                        aria-haspopup="dialog"
+                        use:tooltip={"查看借用詳情"}
+                        onclick={() => showDetail(record)}
+                        >{record.purpose}</button
+                      >
+                      {#if note}<span class="sub">{note}</span>{/if}
+                    </td>
+                    <td>
+                      <span class="line box">
+                        {#if tab === "pending"}
+                          {#if overlaps.has(record.id)}
+                            <Light
+                              tone="wait"
+                              label="與其他申請重疊"
+                              size="sm"
+                            />
+                          {:else}
+                            <Light tone="ok" label="本頁無重疊" size="sm" />
+                          {/if}
+                        {:else}
+                          <Light
+                            tone={lamp.tone}
+                            label={lamp.label}
+                            pulse={lamp.pulse}
+                            size="sm"
+                          />
+                        {/if}
+                      </span>
+                      {#if tab !== "pending" && lamp.detail}<span class="sub"
+                          >{lamp.detail}</span
+                        >{/if}
+                    </td>
+                    <td>
+                      <div class="line box actions">
+                        {#each transitions[record.status] as action (action.next)}
+                          <Button
+                            variant={action.variant}
+                            size="sm"
+                            disabled={busy === record.id}
+                            onclick={() =>
+                              ask({ kind: "status", record, action })}
+                            >{action.label}</Button
+                          >
+                        {:else}
+                          <span class="dash">—</span>
+                        {/each}
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {@render pagerFoot(
+            tab === "pending"
+              ? "依申請時間排序，先到先審。「檢查」只比對本頁列出的申請。"
+              : "",
+          )}
+        </div>
+      {:else}
+        <EmptyState
+          icon="check"
+          title={tab === "pending"
+            ? "目前沒有待審申請"
+            : "沒有符合條件的借用紀錄"}
+          body="新的借用申請會顯示在「借用審核」。"
+        />
+      {/if}
+    {:else if tab === "users" && loading}
+      <div class="paged" class:turning>
+        <PagerBone />
+        <LoadingShape
+          kind="table"
+          count={skeletonRows(
+            limit,
+            paging.total,
+            paging.offset,
+            fitRows("table"),
+          )}
+          headers={userColumns}
+          actions={1}
+          label="正在載入使用者"
+        />
+        <PagerBone sizes={false} />
+      </div>
+    {:else if tab === "users" && error}
+      {@render loadError()}
+    {:else if tab === "users"}
+      <div class="paged" class:turning>
+        {@render pagerTop()}
+        <div class="table-wrap">
+          <table>
+            {@render tableHead(userColumns)}
+            <tbody use:motion={{ kind: "results", key: tab }}>
+              {#each users as user (user.id)}
+                <tr data-motion="item" out:leaveRow animate:flip={closeRows()}>
+                  <th scope="row">
+                    <span class="line box"
+                      ><b class="clip" use:tooltip={user.name}>{user.name}</b
+                      ><span class="role"
+                        >{user.role === "admin" ? "管理員" : "借用人"}</span
+                      ></span
+                    >
+                  </th>
+                  <td>
+                    <span class="line" use:tooltip={user.department}
+                      >{user.department}</span
+                    >
+                    <span class="sub figure">{user.institutional_id}</span>
+                  </td>
+                  <td>
+                    <span class="line" use:tooltip={user.email}
+                      >{user.email}</span
+                    >
+                    <span class="sub">{user.phone}</span>
+                  </td>
+                  <td>
+                    <span class="line box points"
+                      >{#if user.role === "admin"}<span class="muted">—</span
+                        >{:else}<PointsMeter
+                          points={user.violation_points ?? 0}
+                          size="sm"
+                          label="{user.name} 的違規點數"
+                        /><b class="figure">{user.violation_points ?? 0}</b
+                        >{/if}</span
+                    >
+                  </td>
+                  <td>
+                    <span class="line box"
+                      ><Light
+                        tone={user.verified ? "ok" : "wait"}
+                        label={user.verified ? "已驗證" : "未驗證"}
+                        size="sm"
+                      /></span
+                    >
+                  </td>
+                  <td>
+                    <span class="line box"
+                      ><Light
+                        tone={user.suspended ? "busy" : "ok"}
+                        label={user.suspended ? "已停權" : "正常"}
+                        size="sm"
+                      /></span
+                    >
+                  </td>
+                  <td>
+                    <div class="line box actions">
+                      <Button
+                        variant={user.suspended ? "board" : "secondary"}
+                        size="sm"
+                        disabled={busy === user.id || user.id === $profile?.id}
+                        onclick={() => ask({ kind: "suspend", user })}
+                        >{user.suspended ? "恢復帳號" : "停權帳號"}</Button
+                      >
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {@render pagerFoot("")}
+      </div>
+    {:else if tab === "violations"}
+      <section class="card" aria-labelledby="violation-form-title">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">RECORD・記錄違規</span>
+            <h2 id="violation-form-title">記錄違規</h2>
+          </div>
+          <p class="note">
+            有效違規達 3 點時自動停權；結案後可由管理員恢復帳號。
+          </p>
+        </div>
+        <form
+          class="form violation-form"
+          use:checks={{ extra: violationProblems }}
+          onsubmit={(event) => {
+            event.preventDefault();
+            reviewViolation();
+          }}
+        >
+          <div class="row3">
+            <Select
+              label="違規借用人"
+              placeholder="搜尋並選擇借用人"
+              searchable
+              searchPlaceholder="姓名、學號、email 或系所"
+              onsearch={searchBorrowers}
+              searching={searchingBorrowers}
+              emptyText="目前沒有可記錄違規的借用人"
+              options={violationChoices.map((user) => ({
+                value: user.id,
+                label: borrowerLabel(user),
+                hint: user.department,
+              }))}
+              bind:value={violationUser}
+              hint={pointsAfter === undefined
+                ? "只列借用人；管理員帳號不能記錄違規。"
+                : `目前 ${pointsNow} / 3 點，記點後 ${pointsAfter} / 3 點${pointsAfter >= 3 ? "，將自動停權" : ""}`}
+              error={borrowerError}
+              onchange={(id) => {
+                selectedViolationUser =
+                  violationChoices.find((user) => user.id === id) ?? null;
+                violationProblems();
+              }}
+            />
+            <Field label="本次記點" figure>
+              <Stepper
+                bind:value={violationPoints}
+                name="本次記點"
+                unit="點"
+                min={1}
+                max={3}
+                required
+              />
+            </Field>
+            <Field
+              label="關聯借用編號（選填）"
+              hint={linkedRecord && linkedRecord.id === violationReservation
+                ? `${linkedRecord.room_name || "教室借用"}・${shortDate(day(linkedRecord.starts_at))} ${formatTime(linkedRecord.starts_at)}–${formatTime(linkedRecord.ends_at)}`
+                : undefined}
+            >
+              <input
+                bind:value={violationReservation}
+                placeholder="借用紀錄 UUID"
+              />
+            </Field>
+          </div>
+          <Field
+            label="違規原因"
+            count={{ length: violationReason.length, max: 500 }}
+          >
+            <textarea
+              bind:value={violationReason}
+              rows="2"
+              maxlength="500"
+              required
+              placeholder="例如：未依時歸還鑰匙"></textarea>
+          </Field>
+          <div>
+            <Button
+              variant="danger"
+              type="submit"
+              disabled={busy === "violation" || loading}>新增違規</Button
             >
           </div>
-        </article>{/each}
-    </section>
-    <div class="pagination">
-      <span
-        >{userOffset + 1}–{Math.min(userOffset + limit, userTotal)} / {userTotal}
-        人</span
-      ><button
-        class="button secondary compact"
-        disabled={!userOffset}
-        onclick={() => {
-          userOffset -= limit;
-          void load();
-        }}>上一頁</button
-      ><button
-        class="button secondary compact"
-        disabled={userOffset + limit >= userTotal}
-        onclick={() => {
-          userOffset += limit;
-          void load();
-        }}>下一頁</button
-      >
-    </div>
-  {:else if tab === "violations"}<section
-      class="panel panel-padding"
-      style="margin-bottom:25px"
-    >
-      <h2>記錄違規</h2>
-      <p class="record-note">
-        有效違規達 3 點時自動停權；結案後，可由管理員恢復帳號。
-      </p>
-      <nav class="pagination" aria-label="違規借用人名單分頁">
-        <span id="violation-user-page"
-          >使用者 {userTotal ? userOffset + 1 : 0}–{Math.min(
-            userOffset + limit,
-            userTotal,
-          )} / {userTotal} 人</span
-        ><button
-          type="button"
-          class="button secondary compact"
-          aria-label="上一頁使用者"
-          disabled={!userOffset || busy !== ""}
-          onclick={() => {
-            userOffset -= limit;
-            void load();
-          }}>上一頁</button
-        ><button
-          type="button"
-          class="button secondary compact"
-          aria-label="下一頁使用者"
-          disabled={userOffset + limit >= userTotal || busy !== ""}
-          onclick={() => {
-            userOffset += limit;
-            void load();
-          }}>下一頁</button
-        >
-      </nav>
-      <form
-        class="form-stack"
-        style="margin-top:20px"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void addViolation();
-        }}
-      >
-        <div class="form-row">
-          <label
-            >違規借用人<select
-              bind:value={violationUser}
-              onchange={(event) =>
-                (selectedViolationUser =
-                  violationChoices.find(
-                    (user) => user.id === event.currentTarget.value,
-                  ) ?? null)}
-              aria-describedby="violation-user-page violation-user-help"
-              required
-              ><option value="">請選擇使用者</option
-              >{#each violationChoices as user (user.id)}<option value={user.id}
-                  >{user.name}・{user.institutional_id}{#if user.id === violationUser && !users.some((current) => current.id === user.id)}（已選擇）{/if}</option
-                >{/each}</select
-            ><span id="violation-user-help" class="form-help"
-              >切換名單頁次時，已選擇的借用人會保留。</span
-            ></label
-          ><label
-            >違規點數<input
-              type="number"
-              bind:value={violationPoints}
-              min="1"
-              max="3"
-              required
-            /></label
-          >
-        </div>
-        <label
-          >關聯借用編號（選填）<input
-            bind:value={violationReservation}
-            placeholder="借用紀錄 UUID"
-          /></label
-        ><label
-          >違規原因<textarea
-            bind:value={violationReason}
-            minlength="2"
-            maxlength="500"
-            required
-            placeholder="例如：未依時歸還鑰匙"></textarea></label
-        ><button class="button" disabled={busy === "violation"}
-          >{busy === "violation" ? "正在記錄…" : "新增違規"}</button
-        >
-      </form>
-    </section>
-    {#if violations.length}<section
-        class="panel record-list"
-        aria-label="違規紀錄"
-      >
-        {#each violations as violation (violation.id)}<article class="record">
-            <div class="record-top">
-              <h3>
-                {violation.user_name ||
-                  users.find((user) => user.id === violation.user_id)?.name ||
-                  violation.user_id}・{violation.points} 點
-              </h3>
-              <span class="status" class:pending={!violation.resolved}
-                >{violation.resolved ? "已結案" : "未結案"}</span
-              >
-            </div>
-            <p class="record-purpose">{violation.reason}</p>
-            {#if violation.institutional_id}<p class="record-note">
-                借用人編號：{violation.institutional_id}
-              </p>{/if}
-            <p class="record-note">
-              記錄時間：{formatDateTime(violation.created_at)}
-            </p>
-            {#if !violation.resolved}<button
-                class="button secondary compact"
-                style="margin-top:12px"
-                disabled={busy === violation.id}
-                onclick={() => resolve(violation.id)}
-                >{busy === violation.id ? "更新中…" : "違規結案"}</button
-              >{/if}
-          </article>{/each}
+        </form>
       </section>
-      <nav class="pagination" aria-label="違規紀錄分頁">
-        <span
-          >{violationOffset + 1}–{Math.min(
-            violationOffset + limit,
-            violationTotal,
-          )} / {violationTotal} 筆</span
-        ><button
-          type="button"
-          class="button secondary compact"
-          aria-label="上一頁違規紀錄"
-          disabled={!violationOffset || busy !== ""}
-          onclick={() => {
-            violationOffset -= limit;
-            void load();
-          }}>上一頁</button
-        ><button
-          type="button"
-          class="button secondary compact"
-          aria-label="下一頁違規紀錄"
-          disabled={violationOffset + limit >= violationTotal || busy !== ""}
-          onclick={() => {
-            violationOffset += limit;
-            void load();
-          }}>下一頁</button
+
+      {#if loading}
+        <div class="paged" class:turning>
+          <PagerBone />
+          <LoadingShape
+            kind="table"
+            count={skeletonRows(
+              limit,
+              paging.total,
+              paging.offset,
+              fitRows("table"),
+            )}
+            headers={violationColumns}
+            actions={1}
+            label="正在載入違規紀錄"
+          />
+          <PagerBone sizes={false} />
+        </div>
+      {:else if error}
+        {@render loadError()}
+      {:else if violations.length}
+        <div class="paged" class:turning>
+          {@render pagerTop()}
+          <div class="table-wrap">
+            <table>
+              {@render tableHead(violationColumns)}
+              <tbody use:motion={{ kind: "results", key: tab }}>
+                {#each violations as violation (violation.id)}
+                  {@const who =
+                    violation.user_name ||
+                    users.find((user) => user.id === violation.user_id)?.name ||
+                    violation.user_id}
+                  <tr
+                    data-motion="item"
+                    out:leaveRow
+                    animate:flip={closeRows()}
+                  >
+                    <th scope="row">
+                      <span class="line" use:tooltip={who}><b>{who}</b></span>
+                      {#if violation.institutional_id}<span class="sub figure"
+                          >{violation.institutional_id}</span
+                        >{/if}
+                    </th>
+                    <td class="num">
+                      <span class="line figure t">+{violation.points}</span>
+                    </td>
+                    <td>
+                      <span class="line" use:tooltip={violation.reason}
+                        >{violation.reason}</span
+                      >
+                    </td>
+                    <td>
+                      <span class="line"
+                        >{formatDateTime(violation.created_at)}</span
+                      >
+                    </td>
+                    <td>
+                      <span class="line box"
+                        ><Light
+                          tone={violation.resolved ? "off" : "wait"}
+                          label={violation.resolved ? "已結案" : "未結案"}
+                          size="sm"
+                        /></span
+                      >
+                    </td>
+                    <td>
+                      <div class="line box actions">
+                        {#if !violation.resolved}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busy === violation.id}
+                            onclick={() => ask({ kind: "resolve", violation })}
+                            >違規結案</Button
+                          >
+                        {:else}<span class="dash">—</span>{/if}
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {@render pagerFoot("")}
+        </div>
+      {:else}
+        <EmptyState
+          icon="list"
+          title="目前沒有違規紀錄"
+          body="新增的違規及結案情況會保存在這裡。"
+        />
+      {/if}
+    {:else if tab === "maps" && error}
+      {@render loadError()}
+    {:else if tab === "maps"}
+      <section class="card narrow" aria-labelledby="map-title">
+        <span class="eyebrow">MAP・教室圖資</span>
+        <h2 id="map-title">上傳教室位置圖</h2>
+        <p class="note">
+          使用經校方確認的平面圖。限 PNG 或 WebP、2 MB 以內，儲存在 Supabase
+          的受保護空間。
+        </p>
+        <form
+          class="form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            reviewMap();
+          }}
         >
-      </nav>{:else}<div class="panel empty-state">
-        <h2>目前沒有違規紀錄</h2>
-        <p>新增的違規及結案情況會保存在這裡。</p>
-      </div>{/if}
-  {:else if tab === "maps"}<section
-      class="panel panel-padding"
-      style="max-width:650px"
-    >
-      <h2>上傳教室位置圖</h2>
-      <p class="record-note">
-        使用經校方確認的平面圖。限 PNG 或 WebP、2 MB 以內，儲存在 Supabase
-        的受保護空間。
-      </p>
-      <form
-        class="form-stack"
-        style="margin-top:20px"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void uploadMap();
-        }}
+          <Select
+            loading={loading && !rooms.length}
+            label="教室"
+            options={rooms.map((room) => ({
+              value: room.id,
+              label: `${room.code}・${room.name}`,
+              hint: room.map_url ? "已設定圖資" : undefined,
+            }))}
+            bind:value={mapRoom}
+          />
+          <div class="file">
+            <span class="field-label">教室圖資</span>
+            <label class="drop">
+              <input
+                bind:this={inputFile}
+                type="file"
+                accept="image/png,image/webp"
+                required
+                onchange={(event) =>
+                  (file = event.currentTarget.files?.[0] ?? null)}
+              />
+              <span class="drop-text"
+                >{file ? file.name : "選擇 PNG 或 WebP 檔案"}</span
+              >
+              <span class="drop-btn">瀏覽…</span>
+            </label>
+          </div>
+          {#if mapRoomInfo?.map_url}<p class="note warn">
+              此教室已設定圖資；上傳後會取代目前圖檔。
+            </p>{/if}
+          <div>
+            <Button
+              variant="board"
+              type="submit"
+              disabled={!file || busy === "map" || loading}
+              >{busy === "map" ? "正在上傳…" : "上傳圖資"}</Button
+            >
+          </div>
+        </form>
+      </section>
+    {/if}
+  {/if}
+</div>
+
+{#snippet confirmSummary()}
+  {#if confirm?.kind === "status"}
+    {@const record = confirm.record}
+    <p class="sum">
+      <b>{record.room_name || "教室借用"}</b>・<b class="figure"
+        >{formatTime(record.starts_at)}–{formatTime(record.ends_at)}</b
       >
-        <label
-          >教室<select bind:value={mapRoom} required
-            >{#each rooms as room}<option value={room.id}
-                >{room.code}・{room.name}</option
-              >{/each}</select
-          ></label
-        ><label
-          >教室圖資<input
-            bind:this={inputFile}
-            type="file"
-            accept="image/png,image/webp"
-            required
-            onchange={(event) =>
-              (file = event.currentTarget.files?.[0] ?? null)}
-          /></label
-        >{#if rooms.find((room) => room.id === mapRoom)?.map_url}<p
-            class="form-help"
-          >
-            此教室已設定圖資；上傳後會取代目前圖檔。
-          </p>{/if}<button class="button" disabled={!file || busy === "map"}
-          >{busy === "map" ? "正在上傳…" : "上傳圖資"}</button
+    </p>
+    <p class="sum">
+      {shortDate(day(record.starts_at))}・申請人
+      <b>{record.user_name || record.user_id}</b>
+    </p>
+    <p class="sum"><b class="figure">{record.attendees}</b> 人・借用事由</p>
+    <p class="sum purpose-box">{record.purpose}</p>
+    {#if overlaps.has(record.id)}<p class="sum warn">
+        與本頁其他審核中申請時段重疊。
+      </p>{/if}
+  {:else if confirm?.kind === "suspend"}
+    <p class="sum"><b>{confirm.user.name}</b>・{confirm.user.department}</p>
+    <p class="sum">
+      {confirm.user.email}・<span class="figure"
+        >{confirm.user.institutional_id}</span
+      >
+    </p>
+  {:else if confirm?.kind === "resolve"}
+    <p class="sum">
+      <b>{confirm.violation.user_name || confirm.violation.user_id}</b>・<b
+        class="figure">{confirm.violation.points}</b
+      > 點
+    </p>
+    <p class="sum">{confirm.violation.reason}</p>
+  {:else if confirm?.kind === "violation"}
+    <p class="sum">
+      <b>{userName(violationUser)}</b>・本次記
+      <b class="figure">{violationPoints}</b> 點
+    </p>
+    {#if pointsAfter !== undefined}<p
+        class="sum"
+        class:alarm={pointsAfter >= 3}
+      >
+        有效點數 {pointsNow} → <b class="figure">{pointsAfter}</b> / 3 點{pointsAfter >=
+        3
+          ? "，送出後帳號將自動停權"
+          : ""}
+      </p>{/if}
+    <p class="sum">{violationReason.trim() || "（未填原因）"}</p>
+    {#if violationReservation.trim()}<p class="sum">
+        關聯借用：<span class="mono">{violationReservation.trim()}</span>
+      </p>{/if}
+  {:else if confirm?.kind === "map"}
+    <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
+    <p class="sum">新檔案：{file?.name}</p>
+  {/if}
+{/snippet}
+
+{#snippet loadError()}
+  <EmptyState
+    icon="shield"
+    tone="error"
+    title="目前無法載入管理資料"
+    body={error}
+  >
+    {#snippet actions()}<Button variant="primary" onclick={() => load()}
+        >重新載入</Button
+      >{/snippet}
+  </EmptyState>
+{/snippet}
+
+<ConfirmModal
+  bind:open={detailOpen}
+  eyebrow="RESERVATION・借用詳情"
+  title={detail?.room_name || "教室借用"}
+  cancelLabel="關閉"
+  wide
+>
+  {#if detail}<ReservationDetail record={detail} admin />{/if}
+  {#snippet actions()}
+    {#if detail}
+      {@const record = detail}
+      <Button variant="danger" onclick={() => recordViolation(record)}
+        >記錄違規</Button
+      >
+      {#each transitions[record.status] as action (action.next)}
+        <Button
+          variant={action.variant === "board" ? "board" : "secondary"}
+          disabled={busy === record.id}
+          onclick={() => {
+            detailOpen = false;
+            ask({ kind: "status", record, action });
+          }}>{action.label}</Button
         >
-      </form>
-    </section>{/if}{/if}
+      {/each}
+    {/if}
+  {/snippet}
+</ConfirmModal>
+
+<ConfirmModal
+  bind:open={confirmOpen}
+  eyebrow="REVIEW・確認"
+  title={modal.title}
+  summary={confirmSummary}
+  confirmLabel={modal.label}
+  confirmVariant={modal.variant}
+  confirmDisabled={confirm?.kind === "status" &&
+    confirm.action.next === "rejected" &&
+    !reason.trim()}
+  busy={busy !== ""}
+  cancelLabel="返回"
+  onconfirm={runConfirm}
+>
+  {#if confirm?.kind === "status"}
+    {#if confirm.action.next === "rejected"}
+      <div class="presets" role="group" aria-label="常用拒絕原因">
+        {#each rejectReasons as preset (preset)}
+          <button
+            type="button"
+            class="preset"
+            class:on={reason === preset}
+            onclick={() => (reason = preset)}>{preset}</button
+          >
+        {/each}
+      </div>
+      <Field
+        label="拒絕原因（必填，會通知申請人）"
+        count={{ length: reason.length, max: 500 }}
+      >
+        <textarea
+          rows="3"
+          bind:value={reason}
+          maxlength="500"
+          placeholder="請說明無法核准的原因"></textarea>
+      </Field>
+    {:else}
+      <Field
+        label="操作說明（選填）"
+        count={{ length: reason.length, max: 500 }}
+      >
+        <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
+      </Field>
+      {#if confirm.action.next === "approved"}<p class="modal-note">
+          核准後時段即被占用，與此筆重疊的其他審核中申請需另外處理。
+        </p>{/if}
+    {/if}
+  {:else if confirm?.kind === "suspend" && !confirm.user.suspended}
+    <p class="modal-note">停權後，這個帳號的新借用申請會立即被阻擋。</p>
+  {/if}
+</ConfirmModal>
+
+<style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin-top: 24px;
+  }
+  .inline-filter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  /* The word beside it names the control; its own label is for readers. */
+  .inline-filter :global(.field-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .note {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .note.warn {
+    color: var(--lamp-wait-text);
+    font-weight: 700;
+  }
+  /* Pager, table, notes and the pager again, as one block: the pill's
+     sticky range ends with the table. */
+  .paged {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  /* A page turn keeps the old rows until the new ones arrive; dimmed only
+     if that takes a moment, so a quick turn does not flash. */
+  .paged .table-wrap {
+    transition: opacity 120ms ease;
+  }
+  .paged.turning .table-wrap {
+    opacity: 0.55;
+    transition-delay: 150ms;
+  }
+  /* Zero height (the gap after it is taken back): the pill lies over the
+     pager's first line (44px high), centred, and while the table scrolls
+     up it stays 20px under the page header. */
+  .pill-slot {
+    position: sticky;
+    top: calc(var(--header-height) + 20px);
+    z-index: 3;
+    height: 0;
+    margin-bottom: -16px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .pill-slot > :global(.pill) {
+    flex: none;
+    transform: translateY(5px);
+    pointer-events: auto;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .foot .note {
+    flex: 1 1 280px;
+    margin: 0;
+  }
+  .foot :global(.pager) {
+    margin-left: auto;
+  }
+  .table-wrap {
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: var(--paper);
+    border: var(--border) solid var(--board);
+  }
+  /* Fixed layout: widths come from the shared columns, not the content. */
+  table {
+    width: 100%;
+    min-width: 960px;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  thead th {
+    padding: 10px 14px;
+    background: var(--board);
+    color: var(--paper);
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+  }
+  /* Every cell: a first line 36px high (a small button's height), content
+     centred in it, so all first lines share one line across the row; then
+     at most one muted second line. Rows are all the same height. */
+  tbody th,
+  td {
+    height: var(--row-height);
+    padding: 10px 14px;
+    border-top: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .line {
+    display: block;
+    height: 36px;
+    line-height: 36px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The purpose opens the detail sheet. */
+  .line.open {
+    width: fit-content;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .line.open:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  /* Hugs the text, not the whole 36px cell, so it never covers the line
+     under it (focus comes back here when the sheet closes). */
+  .line.open:focus-visible {
+    outline: none;
+    background: var(--gold-pale);
+    text-decoration: underline 2px var(--gold-line);
+    text-underline-offset: 4px;
+  }
+  .line.box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  .clip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dash {
+    color: var(--text-muted);
+  }
+  tbody th {
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  tbody tr:hover {
+    background: var(--sand);
+  }
+  /* Counts sit right, with room before the next column's text. */
+  .num {
+    text-align: right;
+    padding-right: 28px;
+  }
+  .t {
+    font-size: 19px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Pulled up into the first line's spare space: the two lines read as
+     one entry. */
+  .sub {
+    display: block;
+    height: 18px;
+    margin-top: -6px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  .role {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 6px;
+    background: var(--sand-deep);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .actions {
+    gap: 6px;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 22px 24px;
+    background: var(--paper);
+    border: var(--border) solid var(--board);
+  }
+  .card.narrow {
+    max-width: 640px;
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px 24px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 900;
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .points {
+    gap: 8px;
+  }
+  .muted {
+    color: var(--text-muted);
+  }
+  .alarm {
+    color: var(--danger);
+    font-weight: 700;
+  }
+  .row3 {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) max-content minmax(0, 2fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .file {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .drop {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: var(--control-height);
+    padding: 4px 4px 4px 12px;
+    border: var(--border) dashed var(--board);
+    background: var(--sand);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+  }
+  .drop input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+  .drop:focus-within {
+    outline: 3px solid var(--gold-line);
+    outline-offset: 2px;
+  }
+  .drop-text {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drop-btn {
+    padding: 6px 14px;
+    background: var(--board);
+    color: var(--paper);
+    font-weight: 700;
+  }
+  .sum {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .sum .figure {
+    font-size: 19px;
+  }
+  /* The whole purpose, wrapped; a long one scrolls inside its own box. */
+  .purpose-box {
+    box-sizing: content-box;
+    max-height: calc(1.7em * 6);
+    overflow-y: auto;
+    margin-top: 4px;
+    padding: 8px 10px;
+    background: var(--paper);
+    line-height: 1.7;
+    white-space: pre-wrap;
+  }
+  .sum.warn {
+    margin-top: 6px;
+    color: var(--lamp-wait-text);
+    font-weight: 700;
+  }
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .preset {
+    padding: 4px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--text-soft);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .preset.on {
+    border-color: var(--danger);
+    background: var(--lamp-busy-halo);
+    color: var(--lamp-busy-text);
+    font-weight: 700;
+  }
+  .modal-note {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-soft);
+  }
+  @media (max-width: 720px) {
+    .row3 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  /* Phone: the pager's first line holds only 每頁; the pill sits on its
+     right. */
+  @media (max-width: 720px) {
+    .pill-slot {
+      justify-content: flex-end;
+    }
+  }
+</style>

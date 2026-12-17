@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dateInput, taipeiISO, validateSlot, weekDates } from "./time";
+import {
+  addDays,
+  dateInput,
+  defaultWindow,
+  todayClosed,
+  taipeiISO,
+  validateSlot,
+  weekDates,
+} from "./time";
 const now = new Date("2026-10-11T01:00:00Z");
 describe("借用時段防呆", () => {
   it("接受同日合法時段，拒絕倒置、超出開放時間與無效格式", () => {
@@ -51,5 +59,54 @@ describe("借用時段防呆", () => {
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
     expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
     expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
+  });
+});
+
+describe("查詢頁預設時段跟著現在時間走", () => {
+  const at = (hhmm: string) => new Date(`2026-12-16T${hhmm}:00+08:00`);
+  it("開放前從 08:00 起兩小時", () => {
+    expect(defaultWindow(at("06:40"))).toEqual({
+      date: "2026-12-16",
+      start: "08:00",
+      end: "10:00",
+    });
+  });
+  it("從下一個 5 分鐘起兩小時", () => {
+    expect(defaultWindow(at("10:41"))).toMatchObject({
+      start: "10:45",
+      end: "12:45",
+    });
+    expect(defaultWindow(at("10:22"))).toMatchObject({
+      start: "10:25",
+      end: "12:25",
+    });
+    expect(defaultWindow(at("10:30"))).toMatchObject({
+      start: "10:30",
+      end: "12:30",
+    });
+  });
+  it("接近閉館時只到 22:00", () => {
+    expect(defaultWindow(at("20:03"))).toMatchObject({
+      date: "2026-12-16",
+      start: "20:05",
+      end: "22:00",
+    });
+    expect(defaultWindow(at("21:30"))).toMatchObject({
+      start: "21:30",
+      end: "22:00",
+    });
+  });
+  it("21:30 後今天不能再選", () => {
+    expect(todayClosed(at("21:30"))).toBe(false);
+    expect(todayClosed(at("21:31"))).toBe(true);
+    expect(todayClosed(at("23:05"))).toBe(true);
+    expect(todayClosed(at("06:40"))).toBe(false);
+  });
+  it("21:30 後跳到明天 08:00", () => {
+    expect(defaultWindow(at("21:31"))).toEqual({
+      date: "2026-12-17",
+      start: "08:00",
+      end: "10:00",
+    });
   });
 });

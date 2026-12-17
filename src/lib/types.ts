@@ -33,6 +33,8 @@ export interface Profile {
   role: "borrower" | "admin";
   verified: boolean;
   suspended: boolean;
+  /** Admin user list only: open violation points. */
+  violation_points?: number;
 }
 export interface AuthIdentity {
   email: string;

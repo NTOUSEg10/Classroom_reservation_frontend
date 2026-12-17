@@ -686,3 +686,73 @@ describe("school Google PKCE and onboarding", () => {
     expect(auth.signOut).not.toHaveBeenCalled();
   });
 });
+
+describe("notification catch-up polling", () => {
+  const polls = () =>
+    fetchMock.mock.calls.filter(([path]) =>
+      String(path).startsWith("/api/notifications"),
+    ).length;
+  const statusCallback = () =>
+    (
+      realtime.channel.mock.results[0].value.subscribe as ReturnType<
+        typeof vi.fn
+      >
+    ).mock.calls[0][0] as (status: string) => void;
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (path: string) =>
+      String(path).startsWith("/api/notifications")
+        ? Response.json({ items: [], total: 0 })
+        : new Response(null, { status: 204 }),
+    );
+    fetchMock.mockClear();
+  });
+
+  it("polls every 2s until Realtime is live, then every 30s", async () => {
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(polls()).toBe(2);
+
+    statusCallback()("SUBSCRIBED");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polls()).toBe(3); // caught up once on subscribe
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(polls()).toBe(3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(polls()).toBe(4);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("falls back to 2s when the Realtime channel drops", async () => {
+    statusCallback()("SUBSCRIBED");
+    await vi.advanceTimersByTimeAsync(0);
+    fetchMock.mockClear();
+    statusCallback()("CHANNEL_ERROR");
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(polls()).toBe(2);
+  });
+
+  it("does not poll while the tab is hidden", async () => {
+    vi.stubGlobal("document", { hidden: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(polls()).toBe(0);
+  });
+
+  it("ignores a status from a channel already signed out", async () => {
+    const report = statusCallback();
+    await platform.signOut();
+    report("SUBSCRIBED");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(polls()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not republish an unchanged list", async () => {
+    const changes = vi.fn();
+    platform.notices.set([]);
+    const stop = platform.notices.subscribe(changes);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(polls()).toBe(3);
+    expect(changes).toHaveBeenCalledOnce();
+    stop();
+  });
+});

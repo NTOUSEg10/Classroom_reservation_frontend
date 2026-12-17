@@ -18,6 +18,8 @@
     "#lib/*": "./src/lib/*"
   },
   "dependencies": {
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/noto-sans-tc": "5.3.2",
     "@supabase/supabase-js": "2.117.3",
     "gsap": "3.15.0",
     "svelte": "5.57.2"

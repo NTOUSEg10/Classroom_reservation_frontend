@@ -1,5 +1,9 @@
 <script lang="ts">
-  let { name, size = 20 }: { name: string; size?: number } = $props();
+  let {
+    name,
+    size = 20,
+    weight = 1.7,
+  }: { name: string; size?: number; weight?: number } = $props();
   const paths: Record<string, string> = {
     building:
       "M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 21v-4h6v4",
@@ -20,7 +24,8 @@
       "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3a4 4 0 0 1 0 8",
     key: "M7 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10M11 7l10 10M17 13l-3 3M20 16l-3 3",
     close: "M6 6l12 12M6 18L18 6",
-    refresh: "M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 1M18 18a8 8 0 0 1-13-1",
+    // One arc, arrowhead at its end: reads as "reload" at a glance.
+    refresh: "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5",
     logout: "M9 4H4v16h5M9 12h12M17 8l4 4-4 4",
   };
 </script>
@@ -31,7 +36,7 @@
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width="1.7"
+  stroke-width={weight}
   stroke-linecap="round"
   stroke-linejoin="round"
   aria-hidden="true"><path d={paths[name] || paths.building} /></svg

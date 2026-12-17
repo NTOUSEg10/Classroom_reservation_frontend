@@ -34,12 +34,11 @@
       />
       {#if mapState === "ready" && hasCoordinates}<div
           class="map-pin"
+          use:motion={{ kind: "location" }}
           style:left="{Math.max(0, Math.min(100, room.map_x!))}%"
           style:top="{Math.max(0, Math.min(100, room.map_y!))}%"
         >
-          <Icon name="location" size={26} /><span
-            use:motion={{ kind: "location" }}>{room.code}</span
-          >
+          <Icon name="location" size={26} /><span>{room.code}</span>
         </div>{/if}
       {#if mapState === "loading"}<span class="map-loading"
           >正在載入教室位置…</span
@@ -59,3 +58,75 @@
       >{/if}
   </div>
 </div>
+
+<style>
+  .map-frame {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 700 / 440;
+    background: var(--sand-deep);
+    border: var(--border) solid var(--line-strong);
+    border-radius: var(--radius);
+  }
+  .map-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .map-pin {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    color: var(--danger);
+    transform: translate(-50%, -70%);
+  }
+  .map-pin span {
+    padding: 3px 7px;
+    background: var(--board);
+    color: var(--paper);
+    font-family: var(--font-figure);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .map-loading {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    padding: 5px 10px;
+    background: var(--paper);
+    border: 1px solid var(--line-strong);
+    font-size: 13px;
+  }
+  .map-fallback {
+    padding: 24px;
+    background: var(--sand-deep);
+    border: var(--border) dashed var(--line-strong);
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+  .map-fallback :global(svg) {
+    display: block;
+    margin-bottom: 10px;
+    color: var(--gold-line);
+  }
+  .map-fallback strong {
+    display: block;
+    color: var(--text);
+  }
+  .map-caption {
+    margin-top: 14px;
+    font-size: 14px;
+  }
+  .map-caption p {
+    margin-top: 6px;
+    color: var(--text-muted);
+  }
+  .map-caption small {
+    display: block;
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+</style>
