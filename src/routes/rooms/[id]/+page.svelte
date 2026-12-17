@@ -39,7 +39,6 @@
     DAY_END,
     DAY_START,
     STEP,
-    checkWindow,
     clockOf,
     minutesOf,
     type Span,
@@ -263,11 +262,7 @@
         ? picker?.querySelector<HTMLElement>(".track")
         : document.querySelector<HTMLElement>(".now");
     if (!where || !slot) return [];
-    const text =
-      validateSlot(date, slot.start, slot.end, new Date(), true) ||
-      (mode === "scheduled" && checkWindow(picked, spans, pastUntil).conflict
-        ? "所選時段與已核准的借用重疊，請調整時間。"
-        : "");
+    const text = validateSlot(date, slot.start, slot.end, new Date(), true);
     return text ? [{ field: where, text }] : [];
   }
   function review() {

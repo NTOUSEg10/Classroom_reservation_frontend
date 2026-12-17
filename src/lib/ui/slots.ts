@@ -85,7 +85,7 @@ export function checkWindow(
     tooLong,
     conflict,
     pendingOverlap,
-    valid: !past && !tooShort && !tooLong && !conflict,
+    valid: !past && !tooShort && !tooLong,
   };
 }
 

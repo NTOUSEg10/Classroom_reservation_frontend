@@ -54,10 +54,10 @@ describe("checking a window against the day", () => {
       checkWindow({ start: m("10:00"), end: m("10:40") }, spans).valid,
     ).toBe(true);
   });
-  it("rejects overlap with an approved booking by even ten minutes", () => {
+  it("allows submission but flags overlap with an approved booking", () => {
     const check = checkWindow({ start: m("11:00"), end: m("12:00") }, spans);
     expect(check.conflict).toBe(true);
-    expect(check.valid).toBe(false);
+    expect(check.valid).toBe(true);
   });
   it("allows but flags overlap with someone's pending request", () => {
     const check = checkWindow({ start: m("14:00"), end: m("15:00") }, spans);

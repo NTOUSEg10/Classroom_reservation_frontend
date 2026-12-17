@@ -100,13 +100,11 @@
   const problem = $derived(
     check.past
       ? "開始時間已過，請重新選擇。"
-      : check.conflict
-        ? "所選時段與已核准的借用重疊，請調整時間。"
-        : check.tooShort
-          ? "每次借用至少 30 分鐘。"
-          : check.tooLong
-            ? "單次借用最長 8 小時。"
-            : null,
+      : check.tooShort
+        ? "每次借用至少 30 分鐘。"
+        : check.tooLong
+          ? "單次借用最長 8 小時。"
+          : null,
   );
   $effect(() => {
     const text = problem;
@@ -149,7 +147,10 @@
       已選 <span class="figure">{clockOf(start)}</span>–<span class="figure"
         >{clockOf(end)}</span
       >・{lengthLabel(end - start)}
-      {#if check.pendingOverlap}<span class="pending-note"
+      {#if check.conflict}<span class="pending-note"
+          >與已核准的借用重疊，仍可送出申請。管理員核准時會再檢查時段。</span
+        >
+      {:else if check.pendingOverlap}<span class="pending-note"
           >有人申請中，送出後由管理者決定</span
         >{/if}
     {/if}
