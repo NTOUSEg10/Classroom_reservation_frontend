@@ -136,9 +136,12 @@
   async function fetchTab(current: number) {
     const items: Reservation[] = [];
     for (let from = 0; from < 1000; from += 100) {
+      // mine: only the caller's own, admins included (they see everyone's
+      // in 借用管理).
       const params = new URLSearchParams({
         limit: "100",
         offset: String(from),
+        mine: "true",
       });
       if (status !== "all") params.set("status", status);
       const result = await api<Collection<Reservation>>(
