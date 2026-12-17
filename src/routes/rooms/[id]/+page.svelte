@@ -239,7 +239,7 @@
             >借用用途<textarea
               bind:value={purpose}
               placeholder="例如：專題小組討論、系學會會議"
-              minlength="2"
+              minlength="1"
               maxlength="500"
               required></textarea></label
           >{#if formError}<div class="alert error" role="alert">
