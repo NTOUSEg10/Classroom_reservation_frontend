@@ -1,4 +1,4 @@
-import { addDays, dateInput, taipeiISO } from "$lib/time";
+import { addDays, dateInput, taipeiISO } from "#lib/time.ts";
 
 // Calendar helpers on "YYYY-MM-DD" strings, always in Asia/Taipei.
 const WEEKDAYS = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];

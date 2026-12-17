@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { Room } from "$lib/types";
-  import { watchMap, type MapState } from "$lib/map-loader";
+  import type { Room } from "#lib/types.ts";
+  import { watchMap, type MapState } from "#lib/map-loader.ts";
   import Icon from "./Icon.svelte";
-  import { motion } from "$lib/motion";
+  import { motion } from "#lib/motion.ts";
   let { room }: { room: Room } = $props();
   let mapState = $state<MapState>("loading");
   let watcher: ReturnType<typeof watchMap> | undefined;

@@ -1,4 +1,4 @@
-import type { Reservation } from "$lib/types";
+import type { Reservation } from "#lib/types.ts";
 
 export type ReservationSort = "upcoming" | "created" | "date-desc" | "date-asc";
 

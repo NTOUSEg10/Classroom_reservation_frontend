@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { api, json, message, profile, initialize } from "$lib/api";
+  import { api, json, message, profile, initialize } from "#lib/api.ts";
   import {
     addDays,
     dateInput,
@@ -9,27 +9,32 @@
     validateSlot,
     formatDateTime,
     todayClosed,
-  } from "$lib/time";
-  import { showToast } from "$lib/ui/toast";
-  import type { Room, Collection, Eligibility, Reservation } from "$lib/types";
-  import RoomMap from "$lib/components/RoomMap.svelte";
-  import WeekSchedule from "$lib/components/WeekSchedule.svelte";
-  import Button from "$lib/ui/Button.svelte";
-  import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
-  import DatePicker from "$lib/ui/DatePicker.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import Field from "$lib/ui/Field.svelte";
-  import Light from "$lib/ui/Light.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import Segmented from "$lib/ui/Segmented.svelte";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import SlotPicker from "$lib/ui/SlotPicker.svelte";
-  import Stepper from "$lib/ui/Stepper.svelte";
-  import Hint from "$lib/ui/Hint.svelte";
-  import { checks, hideTip, pointToButton, type Problem } from "$lib/ui/tip";
-  import { lampForStatus } from "$lib/ui/lamps";
-  import { autoRefresh, same } from "$lib/refresh";
-  import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
+  } from "#lib/time.ts";
+  import { showToast } from "#lib/ui/toast.ts";
+  import type {
+    Room,
+    Collection,
+    Eligibility,
+    Reservation,
+  } from "#lib/types.ts";
+  import RoomMap from "#lib/components/RoomMap.svelte";
+  import WeekSchedule from "#lib/components/WeekSchedule.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
+  import DatePicker from "#lib/ui/DatePicker.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import Field from "#lib/ui/Field.svelte";
+  import Light from "#lib/ui/Light.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import Segmented from "#lib/ui/Segmented.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import SlotPicker from "#lib/ui/SlotPicker.svelte";
+  import Stepper from "#lib/ui/Stepper.svelte";
+  import Hint from "#lib/ui/Hint.svelte";
+  import { checks, hideTip, pointToButton, type Problem } from "#lib/ui/tip.ts";
+  import { lampForStatus } from "#lib/ui/lamps.ts";
+  import { autoRefresh, same } from "#lib/refresh.ts";
+  import { minutesInDay, nowMinutes, shortDate } from "#lib/ui/dates.ts";
   import {
     DAY_END,
     DAY_START,
@@ -39,7 +44,7 @@
     minutesOf,
     type Span,
     type Window,
-  } from "$lib/ui/slots";
+  } from "#lib/ui/slots.ts";
 
   let room = $state<Room | null>(null);
   let eligibility = $state<Eligibility | null>(null);

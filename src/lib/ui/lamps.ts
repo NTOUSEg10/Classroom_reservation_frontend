@@ -1,4 +1,4 @@
-import type { Status } from "$lib/types";
+import type { Status } from "#lib/types.ts";
 
 export type LampTone = "ok" | "busy" | "wait" | "use" | "off";
 /** label: the state in a few characters; detail: a second, smaller line. */

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tooltip } from "./tip";
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import Bone from "./Bone.svelte";
   let {
     path,

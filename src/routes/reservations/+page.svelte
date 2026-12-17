@@ -2,7 +2,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page as route } from "$app/state";
-  import { tabFrom, tabHref } from "$lib/ui/tabParam";
+  import { tabFrom, tabHref } from "#lib/ui/tabParam.ts";
   import {
     api,
     initialize,
@@ -12,32 +12,32 @@
     notices,
     json,
     message,
-  } from "$lib/api";
-  import { formatDateTime, formatTime, dateInput } from "$lib/time";
-  import type { Reservation, Collection } from "$lib/types";
-  import Button from "$lib/ui/Button.svelte";
-  import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import Light from "$lib/ui/Light.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import { motion } from "$lib/motion";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import { recall, remember } from "$lib/recall";
-  import Tabs from "$lib/ui/Tabs.svelte";
-  import { showToast } from "$lib/ui/toast";
-  import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
+  } from "#lib/api.ts";
+  import { formatDateTime, formatTime, dateInput } from "#lib/time.ts";
+  import type { Reservation, Collection } from "#lib/types.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import Light from "#lib/ui/Light.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import { motion } from "#lib/motion.ts";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import { recall, remember } from "#lib/recall.ts";
+  import Tabs from "#lib/ui/Tabs.svelte";
+  import { showToast } from "#lib/ui/toast.ts";
+  import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import {
     lampForReservation,
     latestReply,
     modeLabel,
-  } from "$lib/ui/reservationInfo";
-  import { shortDate, weekdayLabel } from "$lib/ui/dates";
-  import Pager from "$lib/ui/Pager.svelte";
-  import PagerBone from "$lib/ui/PagerBone.svelte";
+  } from "#lib/ui/reservationInfo.ts";
+  import { shortDate, weekdayLabel } from "#lib/ui/dates.ts";
+  import Pager from "#lib/ui/Pager.svelte";
+  import PagerBone from "#lib/ui/PagerBone.svelte";
   import { flip } from "svelte/animate";
-  import { closeGap } from "$lib/motion";
-  import { diffById, diffCount } from "$lib/refresh";
-  import Select from "$lib/ui/Select.svelte";
+  import { closeGap } from "#lib/motion.ts";
+  import { diffById, diffCount } from "#lib/refresh.ts";
+  import Select from "#lib/ui/Select.svelte";
   import {
     PAGE_SIZES,
     clampOffset,
@@ -46,12 +46,12 @@
     skeletonRows,
     saveSize,
     savedSize,
-  } from "$lib/ui/paging";
+  } from "#lib/ui/paging.ts";
   import {
     RESERVATION_SORTS,
     sortReservations,
     type ReservationSort,
-  } from "$lib/ui/reservationSort";
+  } from "#lib/ui/reservationSort.ts";
 
   type Filter =
     | "all"

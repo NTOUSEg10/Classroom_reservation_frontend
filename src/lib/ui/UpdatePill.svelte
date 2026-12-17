@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   // Fresh rows are waiting; the caller places it (it moves nothing itself).
   let { count, onapply }: { count: number; onapply: () => void } = $props();
 </script>

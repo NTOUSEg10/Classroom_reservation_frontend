@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Reservation } from "$lib/types";
+import type { Reservation } from "#lib/types.ts";
 import { overlappingIds } from "./overlaps";
 
 const record = (id: string, room: string, start: string, end: string) =>

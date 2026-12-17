@@ -10,10 +10,10 @@
     enablePush,
     pushStatus,
     type PushStatus,
-  } from "$lib/api";
+  } from "#lib/api.ts";
   import { onMount } from "svelte";
-  import Pager from "$lib/ui/Pager.svelte";
-  import PagerBone from "$lib/ui/PagerBone.svelte";
+  import Pager from "#lib/ui/Pager.svelte";
+  import PagerBone from "#lib/ui/PagerBone.svelte";
   import {
     PAGE_SIZES,
     clampOffset,
@@ -22,15 +22,15 @@
     turnPage,
     saveSize,
     savedSize,
-  } from "$lib/ui/paging";
-  import { formatDateTime } from "$lib/time";
-  import Button from "$lib/ui/Button.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import { motion } from "$lib/motion";
-  import Segmented from "$lib/ui/Segmented.svelte";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import { showToast } from "$lib/ui/toast";
+  } from "#lib/ui/paging.ts";
+  import { formatDateTime } from "#lib/time.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import { motion } from "#lib/motion.ts";
+  import Segmented from "#lib/ui/Segmented.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import { showToast } from "#lib/ui/toast.ts";
 
   let loading = $state(true);
   let busy = $state("");

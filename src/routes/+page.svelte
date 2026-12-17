@@ -1,49 +1,49 @@
 <script lang="ts">
-  import Stepper from "$lib/ui/Stepper.svelte";
+  import Stepper from "#lib/ui/Stepper.svelte";
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
-  import { api, message, session } from "$lib/api";
-  import { recall, remember } from "$lib/recall";
+  import { api, message, session } from "#lib/api.ts";
+  import { recall, remember } from "#lib/recall.ts";
   import {
     dateInput,
     defaultWindow,
     taipeiISO,
     todayClosed,
     validateSlot,
-  } from "$lib/time";
-  import { showToast } from "$lib/ui/toast";
-  import type { Room, Collection, Reservation } from "$lib/types";
-  import { motion } from "$lib/motion";
-  import Button from "$lib/ui/Button.svelte";
-  import DatePicker from "$lib/ui/DatePicker.svelte";
-  import DayBar from "$lib/ui/DayBar.svelte";
-  import DoorPlate from "$lib/ui/DoorPlate.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import ToggleChip from "$lib/ui/ToggleChip.svelte";
-  import { lampForRoom } from "$lib/ui/lamps";
-  import { minutesInDay, nowMinutes, shortDate } from "$lib/ui/dates";
+  } from "#lib/time.ts";
+  import { showToast } from "#lib/ui/toast.ts";
+  import type { Room, Collection, Reservation } from "#lib/types.ts";
+  import { motion } from "#lib/motion.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import DatePicker from "#lib/ui/DatePicker.svelte";
+  import DayBar from "#lib/ui/DayBar.svelte";
+  import DoorPlate from "#lib/ui/DoorPlate.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import ToggleChip from "#lib/ui/ToggleChip.svelte";
+  import { lampForRoom } from "#lib/ui/lamps.ts";
+  import { minutesInDay, nowMinutes, shortDate } from "#lib/ui/dates.ts";
   import {
     DAY_END,
     DAY_START,
     MIN_LENGTH,
     clockOf,
     minutesOf,
-  } from "$lib/ui/slots";
-  import TimeRange from "$lib/ui/TimeRange.svelte";
-  import PeriodPicker from "$lib/ui/PeriodPicker.svelte";
-  import { buildingCode } from "$lib/ui/buildings";
-  import Pager from "$lib/ui/Pager.svelte";
-  import RefreshButton from "$lib/ui/RefreshButton.svelte";
+  } from "#lib/ui/slots.ts";
+  import TimeRange from "#lib/ui/TimeRange.svelte";
+  import PeriodPicker from "#lib/ui/PeriodPicker.svelte";
+  import { buildingCode } from "#lib/ui/buildings.ts";
+  import Pager from "#lib/ui/Pager.svelte";
+  import RefreshButton from "#lib/ui/RefreshButton.svelte";
   import {
     autoRefresh,
     diffById,
     diffCount,
     same,
     staysInPlace,
-  } from "$lib/refresh";
+  } from "#lib/refresh.ts";
   import {
     PAGE_SIZES,
     clampOffset,
@@ -52,7 +52,7 @@
     turnPage,
     saveSize,
     savedSize,
-  } from "$lib/ui/paging";
+  } from "#lib/ui/paging.ts";
 
   type Range = { from: number; to: number; kind: "busy" | "wait" };
   type Query = {

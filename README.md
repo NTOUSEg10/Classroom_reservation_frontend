@@ -1,6 +1,6 @@
 # 海大教室借用平台 — 前端
 
-SvelteKit 2、Svelte 5、TypeScript、Tailwind CSS；業務與權限驗證由 [FastAPI 後端](https://github.com/NTOUSEg10/Classroom_reservation_backend) 提供。
+SvelteKit 3、Svelte 5、TypeScript、Tailwind CSS；業務與權限驗證由 [FastAPI 後端](https://github.com/NTOUSEg10/Classroom_reservation_backend) 提供。
 
 ## Iteration 2 交付
 
@@ -8,7 +8,7 @@ SvelteKit 2、Svelte 5、TypeScript、Tailwind CSS；業務與權限驗證由 [F
 
 ## 開發
 
-Node.js 22.12 以上（建議 24），先執行 `npm ci`，再執行 `npm run dev`。開發 API 預設指向 `http://127.0.0.1:8000`，可用環境變數 `API_PROXY_TARGET` 調整。前端公開設定來自 `/api/config`，不得放入 Supabase secret key、Google client secret 或 `DISPATCH_SECRET`。
+Node.js 22.17 以上（建議 24），先執行 `npm ci`，再執行 `npm run dev`。開發 API 預設指向 `http://127.0.0.1:8000`，可用環境變數 `API_PROXY_TARGET` 調整。前端公開設定來自 `/api/config`，不得放入 Supabase secret key、Google client secret 或 `DISPATCH_SECRET`。
 
 ```powershell
 npm run format:check

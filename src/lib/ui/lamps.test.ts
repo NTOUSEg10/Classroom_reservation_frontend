@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Status } from "$lib/types";
+import type { Status } from "#lib/types.ts";
 import { lampForRoom, lampForStatus, lampText } from "./lamps";
 
 describe("status lamps", () => {

@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { tabFrom, tabHref } from "$lib/ui/tabParam";
+  import { tabFrom, tabHref } from "#lib/ui/tabParam.ts";
   import {
     api,
     initialize,
@@ -12,9 +12,9 @@
     json,
     message,
     refreshNotifications,
-  } from "$lib/api";
-  import { dateInput, formatDateTime, formatTime } from "$lib/time";
-  import { borrowerOptions } from "$lib/borrower-options";
+  } from "#lib/api.ts";
+  import { dateInput, formatDateTime, formatTime } from "#lib/time.ts";
+  import { borrowerOptions } from "#lib/borrower-options.ts";
   import type {
     Reservation,
     Profile,
@@ -22,50 +22,50 @@
     Room,
     Collection,
     Status,
-  } from "$lib/types";
-  import Button from "$lib/ui/Button.svelte";
-  import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import Field from "$lib/ui/Field.svelte";
-  import Light from "$lib/ui/Light.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import type { Column } from "$lib/ui/columns";
+  } from "#lib/types.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import Field from "#lib/ui/Field.svelte";
+  import Light from "#lib/ui/Light.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import type { Column } from "#lib/ui/columns.ts";
   import { flip } from "svelte/animate";
-  import { closeGap, leave, motion } from "$lib/motion";
-  import Pager from "$lib/ui/Pager.svelte";
-  import PointsMeter from "$lib/ui/PointsMeter.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import Stepper from "$lib/ui/Stepper.svelte";
+  import { closeGap, leave, motion } from "#lib/motion.ts";
+  import Pager from "#lib/ui/Pager.svelte";
+  import PointsMeter from "#lib/ui/PointsMeter.svelte";
+  import Select from "#lib/ui/Select.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import Stepper from "#lib/ui/Stepper.svelte";
   import {
     checks,
     pointTo,
     pointToButton,
     tooltip,
     type Problem,
-  } from "$lib/ui/tip";
-  import { recall, remember } from "$lib/recall";
-  import Tabs from "$lib/ui/Tabs.svelte";
-  import UpdatePill from "$lib/ui/UpdatePill.svelte";
-  import PagerBone from "$lib/ui/PagerBone.svelte";
-  import { fitRows, skeletonRows, turnPage } from "$lib/ui/paging";
+  } from "#lib/ui/tip.ts";
+  import { recall, remember } from "#lib/recall.ts";
+  import Tabs from "#lib/ui/Tabs.svelte";
+  import UpdatePill from "#lib/ui/UpdatePill.svelte";
+  import PagerBone from "#lib/ui/PagerBone.svelte";
+  import { fitRows, skeletonRows, turnPage } from "#lib/ui/paging.ts";
   import {
     autoRefresh,
     diffById,
     diffCount,
     pageChanges,
     staysInPlace,
-  } from "$lib/refresh";
-  import { showToast } from "$lib/ui/toast";
-  import { lampForStatus, lampText } from "$lib/ui/lamps";
-  import ReservationDetail from "$lib/ui/ReservationDetail.svelte";
+  } from "#lib/refresh.ts";
+  import { showToast } from "#lib/ui/toast.ts";
+  import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
+  import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import {
     isOverdue,
     lampForReservation,
     latestReply,
-  } from "$lib/ui/reservationInfo";
-  import { shortDate } from "$lib/ui/dates";
-  import { overlappingIds } from "$lib/ui/overlaps";
+  } from "#lib/ui/reservationInfo.ts";
+  import { shortDate } from "#lib/ui/dates.ts";
+  import { overlappingIds } from "#lib/ui/overlaps.ts";
 
   type Tab = "pending" | "records" | "users" | "violations" | "maps";
   type Action = {

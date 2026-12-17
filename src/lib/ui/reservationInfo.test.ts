@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Reservation } from "$lib/types";
+import type { Reservation } from "#lib/types.ts";
 import {
   isOverdue,
   lampForReservation,

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import Button from "$lib/ui/Button.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
+  import Button from "#lib/ui/Button.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
   const missing = $derived(page.status === 404);
 </script>
 

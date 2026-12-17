@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { addDays, dateInput, todayClosed } from "$lib/time";
+  import { addDays, dateInput, todayClosed } from "#lib/time.ts";
   import DateStrip from "./DateStrip.svelte";
   import {
     monthGrid,

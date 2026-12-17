@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { signInWithGoogle, message, identity } from "$lib/api";
-  import Button from "$lib/ui/Button.svelte";
-  import { pointToButton } from "$lib/ui/tip";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
+  import { signInWithGoogle, message, identity } from "#lib/api.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import { pointToButton } from "#lib/ui/tip.ts";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
   let busy = $state(false);
   async function login() {
     busy = true;

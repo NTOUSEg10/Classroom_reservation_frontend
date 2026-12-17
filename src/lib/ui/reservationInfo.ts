@@ -1,5 +1,5 @@
-import type { Reservation } from "$lib/types";
-import { formatDateTime } from "$lib/time";
+import type { Reservation } from "#lib/types.ts";
+import { formatDateTime } from "#lib/time.ts";
 import { lampForStatus, type Lamp } from "./lamps";
 
 // What a reservation's detail shows, shared by 我的借用 and 借用管理.

@@ -6,9 +6,9 @@
   import "@fontsource/barlow-condensed/500.css";
   import "@fontsource/barlow-condensed/600.css";
   import "@fontsource/barlow-condensed/700.css";
-  import "$lib/styles/tokens.css";
+  import "#lib/styles/tokens.css";
   import "../app.css";
-  import "$lib/styles/ui.css";
+  import "#lib/styles/ui.css";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import {
@@ -24,14 +24,14 @@
     pushStatus,
     message,
     reconnect,
-  } from "$lib/api";
-  import AppHeader from "$lib/ui/AppHeader.svelte";
-  import ConfirmModal from "$lib/ui/ConfirmModal.svelte";
-  import Toast from "$lib/ui/Toast.svelte";
-  import FloatingTip from "$lib/ui/FloatingTip.svelte";
-  import { dismissToast, showToast, toastMessage } from "$lib/ui/toast";
+  } from "#lib/api.ts";
+  import AppHeader from "#lib/ui/AppHeader.svelte";
+  import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
+  import Toast from "#lib/ui/Toast.svelte";
+  import FloatingTip from "#lib/ui/FloatingTip.svelte";
+  import { dismissToast, showToast, toastMessage } from "#lib/ui/toast.ts";
   import { afterNavigate } from "$app/navigation";
-  import { motion } from "$lib/motion";
+  import { motion } from "#lib/motion.ts";
   let { children } = $props();
   // Connection loss: the header keeps a red tag; the toast says it once.
   let toldOffline = false;

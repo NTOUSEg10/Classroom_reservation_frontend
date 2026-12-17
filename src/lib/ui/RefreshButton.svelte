@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tooltip } from "./tip";
   import { gsap } from "gsap";
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   // Round refresh: re-runs the search by hand. When a background round finds
   // rooms coming or going it hops (a ball under gravity, one rebound) and
   // shows the count; pressing it then takes the new rows in.

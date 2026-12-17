@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Reservation } from "$lib/types";
-  import { dateInput, formatDateTime, formatTime } from "$lib/time";
+  import type { Reservation } from "#lib/types.ts";
+  import { dateInput, formatDateTime, formatTime } from "#lib/time.ts";
   import Light from "./Light.svelte";
   import { shortDate } from "./dates";
   import { lampForReservation, modeLabel, replies } from "./reservationInfo";

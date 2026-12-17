@@ -1,4 +1,4 @@
-import type { Reservation } from "$lib/types";
+import type { Reservation } from "#lib/types.ts";
 
 /** Ids of reservations that overlap another listed one in the same room. */
 export function overlappingIds(records: Reservation[]) {

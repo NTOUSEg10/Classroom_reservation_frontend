@@ -6,7 +6,7 @@
     message,
     pushStatus,
     type PushStatus,
-  } from "$lib/api";
+  } from "#lib/api.ts";
   // 此裝置推播: on with permission and a subscription; blocked and
   // unsupported browsers say why the switch cannot move.
   let {

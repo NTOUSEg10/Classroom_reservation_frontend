@@ -1,6 +1,6 @@
 <script lang="ts">
-  import PointsMeter from "$lib/ui/PointsMeter.svelte";
-  import { checks, pointToButton } from "$lib/ui/tip";
+  import PointsMeter from "#lib/ui/PointsMeter.svelte";
+  import { checks, pointToButton } from "#lib/ui/tip.ts";
   import { onMount } from "svelte";
   import {
     initialize,
@@ -11,16 +11,16 @@
     json,
     message,
     refreshIdentity,
-  } from "$lib/api";
-  import type { Eligibility } from "$lib/types";
-  import Button from "$lib/ui/Button.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import Field from "$lib/ui/Field.svelte";
-  import Light from "$lib/ui/Light.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
-  import { showToast } from "$lib/ui/toast";
-  import PushSwitch from "$lib/ui/PushSwitch.svelte";
+  } from "#lib/api.ts";
+  import type { Eligibility } from "#lib/types.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import Field from "#lib/ui/Field.svelte";
+  import Light from "#lib/ui/Light.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import { showToast } from "#lib/ui/toast.ts";
+  import PushSwitch from "#lib/ui/PushSwitch.svelte";
 
   let loading = $state(true);
   let busy = $state(false);

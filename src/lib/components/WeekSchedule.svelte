@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { tooltip } from "$lib/ui/tip";
-  import { api, message } from "$lib/api";
+  import { tooltip } from "#lib/ui/tip.ts";
+  import { api, message } from "#lib/api.ts";
   import {
     weekDates,
     addDays,
     taipeiISO,
     dateInput,
     formatTime,
-  } from "$lib/time";
-  import type { Room, Collection, Reservation } from "$lib/types";
-  import { motion } from "$lib/motion";
-  import { autoRefresh, same } from "$lib/refresh";
-  import { minutesInDay, weekdayLabel } from "$lib/ui/dates";
+  } from "#lib/time.ts";
+  import type { Room, Collection, Reservation } from "#lib/types.ts";
+  import { motion } from "#lib/motion.ts";
+  import { autoRefresh, same } from "#lib/refresh.ts";
+  import { minutesInDay, weekdayLabel } from "#lib/ui/dates.ts";
   // One room's approved / checked-out bookings for a Monday-first week.
   let { room, date }: { room: Room; date: string } = $props();
   let events = $state<Reservation[]>([]);

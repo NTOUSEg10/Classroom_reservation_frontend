@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { LampTone } from "./lamps";
-  import { motion } from "$lib/motion";
+  import { motion } from "#lib/motion.ts";
   let {
     tone,
     label,

@@ -2,11 +2,11 @@
   import { onDestroy } from "svelte";
   import { afterNavigate, goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { completeGoogleSignIn, message } from "$lib/api";
-  import Button from "$lib/ui/Button.svelte";
-  import EmptyState from "$lib/ui/EmptyState.svelte";
-  import PageTitle from "$lib/ui/PageTitle.svelte";
-  import LoadingShape from "$lib/ui/LoadingShape.svelte";
+  import { completeGoogleSignIn, message } from "#lib/api.ts";
+  import Button from "#lib/ui/Button.svelte";
+  import EmptyState from "#lib/ui/EmptyState.svelte";
+  import PageTitle from "#lib/ui/PageTitle.svelte";
+  import LoadingShape from "#lib/ui/LoadingShape.svelte";
   let error = $state("");
   let handled = false;
   let active = true;
