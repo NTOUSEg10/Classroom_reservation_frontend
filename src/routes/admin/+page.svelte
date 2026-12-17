@@ -3,6 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { tabFrom, tabHref } from "#lib/ui/tabParam.ts";
+  import { linkedReservation } from "#lib/ui/linked.ts";
   import {
     api,
     initialize,
@@ -21,6 +22,7 @@
     Violation,
     Room,
     Collection,
+    Conflict,
     Status,
   } from "#lib/types.ts";
   import Button from "#lib/ui/Button.svelte";
@@ -59,15 +61,19 @@
   import { showToast } from "#lib/ui/toast.ts";
   import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
   import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
+  import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
   import {
     isOverdue,
     lampForReservation,
     latestReply,
   } from "#lib/ui/reservationInfo.ts";
   import { shortDate } from "#lib/ui/dates.ts";
-  import { overlappingIds } from "#lib/ui/overlaps.ts";
+  import Segmented from "#lib/ui/Segmented.svelte";
 
-  type Tab = "pending" | "records" | "users" | "violations" | "maps";
+  type Tab = "pending" | "keys" | "records" | "users" | "violations" | "maps";
+  // The tabs that list reservations, one table between them.
+  const listsRecords = (id: Tab) =>
+    id === "pending" || id === "keys" || id === "records";
   type Action = {
     label: string;
     next: Status;
@@ -80,24 +86,56 @@
     | { kind: "violation" }
     | { kind: "map" };
 
-  const TAB_IDS: Tab[] = ["pending", "records", "users", "violations", "maps"];
+  const TAB_IDS: Tab[] = [
+    "pending",
+    "keys",
+    "records",
+    "users",
+    "violations",
+    "maps",
+  ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
   // Fixed column widths shared by each table and its loading skeleton.
-  const recordColumns: Column[] = $derived([
-    { label: "申請人", width: "10%" },
-    { label: "教室", width: "15%" },
-    { label: "時段", width: "13%" },
-    { label: "人數", width: "6%", num: true },
-    { label: "借用事由", width: "19%" },
-    { label: tab === "pending" ? "檢查" : "狀態", width: "13%" },
-    { label: "操作", width: "24%" },
-  ]);
+  const recordColumns: Column[] = $derived(
+    tab === "pending"
+      ? [
+          { label: "申請人", width: "10%" },
+          { label: "教室", width: "10%" },
+          { label: "時段", width: "14%" },
+          { label: "登記時間", width: "10%" },
+          { label: "人數", width: "6%", num: true },
+          { label: "借用事由", width: "16%" },
+          { label: "檢查", width: "15%" },
+          { label: "操作", width: "19%" },
+        ]
+      : tab === "keys"
+        ? [
+            { label: "借用人", width: "14%" },
+            { label: "教室", width: "18%" },
+            { label: "時段", width: "15%" },
+            { label: "人數", width: "7%", num: true },
+            { label: "狀態", width: "18%" },
+            { label: "操作", width: "28%" },
+          ]
+        : [
+            { label: "申請人", width: "12%" },
+            { label: "教室", width: "16%" },
+            { label: "時段", width: "13%" },
+            { label: "登記時間", width: "12%" },
+            { label: "人數", width: "7%", num: true },
+            { label: "借用事由", width: "24%" },
+            { label: "狀態", width: "16%" },
+          ],
+  );
+
   // A row shows the purpose and the newest reply; the detail sheet
   // (opened from the purpose) shows all of it.
   let detail = $state<Reservation | null>(null);
   let detailOpen = $state(false);
   function showDetail(record: Reservation) {
     detail = record;
+    // The review board starts with every overlapping request ticked.
+    rejectIds = waitingConflicts(record).map((c) => c.id);
     detailOpen = true;
   }
   // 記錄違規 from a record: borrower and booking filled in.
@@ -147,6 +185,15 @@
   let userOffset = $state(0);
   let violationOffset = $state(0);
   let filterStatus = $state("");
+  // 鑰匙: today's bookings and every key still out, or everything open.
+  let keyScope = $state<"today" | "all">("today");
+  const keyScopes = [
+    { value: "today" as const, label: "今天" },
+    { value: "all" as const, label: "全部" },
+  ];
+  // Approving: the overlapping pending requests to reject in the same step.
+  let rejectIds = $state<string[]>([]);
+  let rejectReason = $state("");
   let reason = $state("");
   let violationUser = $state("");
   let violationReservation = $state("");
@@ -230,9 +277,11 @@
   // Fresh rows that would move the table wait here for the user.
   let pending = $state<{ snapshot: Snapshot; count: number } | null>(null);
 
-  const overlaps = $derived(
-    tab === "pending" ? overlappingIds(records) : new Set<string>(),
-  );
+  // Conflicts already holding the room (核准 is refused) and waiting ones.
+  const heldConflicts = (record: Reservation) =>
+    (record.conflicts ?? []).filter((c) => c.status !== "pending");
+  const waitingConflicts = (record: Reservation) =>
+    (record.conflicts ?? []).filter((c) => c.status === "pending");
   const mapRoomInfo = $derived(rooms.find((room) => room.id === mapRoom));
   const rejectReasons = [
     "該時段已核准其他借用",
@@ -242,7 +291,8 @@
   ];
   const tabs: { id: Tab; label: string }[] = [
     { id: "pending", label: "借用審核" },
-    { id: "records", label: "借用紀錄・鑰匙" },
+    { id: "keys", label: "鑰匙" },
+    { id: "records", label: "借用紀錄" },
     { id: "users", label: "使用者" },
     { id: "violations", label: "違規紀錄" },
     { id: "maps", label: "教室圖資" },
@@ -252,26 +302,48 @@
     { value: "pending", label: "審核中" },
     { value: "approved", label: "已核准" },
     { value: "checked_out", label: "使用中" },
-    { value: "overdue", label: "逾時未還" },
     { value: "completed", label: "已歸還" },
     { value: "rejected", label: "已拒絕" },
     { value: "cancelled", label: "已取消" },
   ];
-  const transitions: Record<Status, Action[]> = {
-    pending: [
-      { label: "核准", next: "approved", variant: "board" },
-      { label: "拒絕", next: "rejected", variant: "danger" },
-      { label: "取消借用", next: "cancelled", variant: "secondary" },
-    ],
-    approved: [
-      { label: "交付鑰匙", next: "checked_out", variant: "board" },
-      { label: "取消借用", next: "cancelled", variant: "secondary" },
-    ],
-    checked_out: [{ label: "記錄歸還", next: "completed", variant: "board" }],
-    completed: [],
-    cancelled: [],
-    rejected: [],
-  };
+  // Each action lives on one tab: review (and cancelling a request) on
+  // 借用審核; keys, and cancelling before the key is out, on 鑰匙.
+  // 借用紀錄 only reads (its sheet keeps 記錄違規).
+  function actionsFor(record: Reservation, on: Tab): Action[] {
+    const cancel: Action = {
+      label: "取消借用",
+      next: "cancelled",
+      variant: "secondary",
+    };
+    if (on === "pending" && record.status === "pending")
+      return [
+        { label: "核准", next: "approved", variant: "board" },
+        { label: "拒絕", next: "rejected", variant: "danger" },
+        cancel,
+      ];
+    if (on === "keys" && record.status === "approved")
+      return [
+        { label: "交付鑰匙", next: "checked_out", variant: "board" },
+        cancel,
+      ];
+    if (on === "keys" && record.status === "checked_out")
+      return [{ label: "記錄歸還", next: "completed", variant: "board" }];
+    return [];
+  }
+  // The server hands keys over from 15 minutes before the start.
+  const HAND_OVER_EARLY = 15 * 60_000;
+  const handOverOpen = (record: Reservation, at: number) =>
+    at >= Date.parse(record.starts_at) - HAND_OVER_EARLY;
+  const handOverFrom = (record: Reservation) =>
+    formatTime(
+      new Date(Date.parse(record.starts_at) - HAND_OVER_EARLY).toISOString(),
+    );
+  // Lamps and the hand-over button follow the clock, not only the data.
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
 
   onDestroy(() => {
     active = false;
@@ -347,26 +419,25 @@
         ? `admin:violations:${limit}:${violationOffset}`
         : tab === "maps"
           ? "admin:rooms"
-          : `admin:${tab}:${tab === "records" ? filterStatus : ""}:${limit}:${recordOffset}`;
+          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? keyScope : ""}:${limit}:${recordOffset}`;
   // The open tab's rows, from the server, at the current page.
   async function fetchTab(): Promise<Snapshot> {
-    if (tab === "pending" || tab === "records") {
+    if (listsRecords(tab)) {
       const params = new URLSearchParams({
         limit: String(limit),
         offset: String(recordOffset),
       });
       if (tab === "pending") params.set("status", "pending");
-      else if (filterStatus === "overdue") params.set("overdue", "true");
-      else if (filterStatus) params.set("status", filterStatus);
+      else if (tab === "keys") {
+        params.set("keys", "true");
+        if (keyScope === "today") params.set("day", dateInput(new Date()));
+      } else if (filterStatus) params.set("status", filterStatus);
       const result = await api<Collection<Reservation>>(
         `/reservations?${params}`,
       );
       return {
         kind: "records",
-        items:
-          tab === "records" && filterStatus === "overdue"
-            ? result.items.filter((record) => isOverdue(record))
-            : result.items,
+        items: result.items,
         total: result.total ?? result.items.length,
       };
     }
@@ -503,19 +574,52 @@
     pending = null;
   }
   onMount(() => autoRefresh(refresh));
+  // From a notification: open that booking's detail once, on the tab that
+  // handles it (逾時未還 → 鑰匙, where 記錄違規 is next to it).
+  $effect(() => {
+    if ($profile?.role !== "admin") return;
+    const { id, rest } = linkedReservation(page.url);
+    if (!id) return;
+    untrack(() => {
+      replaceState(rest, page.state);
+      api<Reservation>(`/reservations/${encodeURIComponent(id)}`)
+        .then((record) => {
+          const home: Tab =
+            record.status === "pending"
+              ? "pending"
+              : record.status === "approved" || record.status === "checked_out"
+                ? "keys"
+                : "records";
+          if (tab !== home) {
+            tab = home;
+            changeTab();
+          }
+          showDetail(record);
+        })
+        .catch((cause) => showToast(message(cause), "error"));
+    });
+  });
 
   function changeTab() {
     replaceState(tabHref(page.url, tab, "pending"), page.state);
-    // 借用審核 and 借用紀錄 share the record list: its size is unknown now.
+    // 借用審核, 鑰匙 and 借用紀錄 share the record list: its size is unknown.
     recordTotal = 0;
     recordOffset = 0;
     userOffset = 0;
     violationOffset = 0;
     void load();
   }
-  function ask(next: Confirm) {
+  function ask(next: Confirm, keepTicks = false) {
     confirm = next;
     reason = "";
+    // Approving: every overlapping pending request is ticked to go too,
+    // unless the review board already set the ticks.
+    if (!keepTicks)
+      rejectIds =
+        next.kind === "status" && next.action.next === "approved"
+          ? waitingConflicts(next.record).map((c) => c.id)
+          : [];
+    rejectReason = "該時段已核准其他借用";
     modalError = "";
     confirmOpen = true;
   }
@@ -529,22 +633,34 @@
       modalError = "拒絕申請時，請填寫原因。";
       return;
     }
+    const rejecting = action.next === "approved" ? rejectIds : [];
+    if (rejecting.length && rejectReason.trim().length < 2) {
+      modalError = "一併拒絕時，請填寫拒絕原因。";
+      return;
+    }
     busy = record.id;
     modalError = "";
     try {
-      const updated = await api<Reservation>(
+      const updated = await api<Reservation & { rejected_ids?: string[] }>(
         `/reservations/${record.id}/status`,
         {
           method: "PATCH",
           body: json({
             status: action.next,
             ...(reason.trim() ? { reason: reason.trim() } : {}),
+            ...(rejecting.length
+              ? { reject_ids: rejecting, reject_reason: rejectReason.trim() }
+              : {}),
           }),
         },
       );
       await load(true);
       await refreshNotifications();
-      done(`借用紀錄已更新為「${lampText(lampForStatus(updated.status))}」。`);
+      const rejected = updated.rejected_ids?.length ?? 0;
+      done(
+        `借用紀錄已更新為「${lampText(lampForStatus(updated.status))}」` +
+          (rejected ? `，並拒絕 ${rejected} 筆重疊申請。` : "。"),
+      );
     } catch (cause) {
       modalError = message(cause);
     } finally {
@@ -679,6 +795,8 @@
   }
 
   const day = (iso: string) => dateInput(new Date(iso));
+  const conflictText = (c: Conflict) =>
+    `${c.user_name || "借用人"} ${formatTime(c.starts_at)}–${formatTime(c.ends_at)}`;
   const userName = (id: string) =>
     violationChoices.find((user) => user.id === id)?.name ?? id;
   const borrowerLabel = (user: Profile) =>
@@ -834,11 +952,21 @@
               }}
             /></span
           >
+        {:else if tab === "keys"}
+          <Segmented
+            label="鑰匙範圍"
+            options={keyScopes}
+            bind:value={keyScope}
+            onchange={() => {
+              recordOffset = 0;
+              void load();
+            }}
+          />
         {/if}
       {/snippet}
     </Tabs>
 
-    {#if tab === "pending" || tab === "records"}
+    {#if listsRecords(tab)}
       {#if loading}
         <div class="paged" class:turning>
           <PagerBone />
@@ -865,23 +993,34 @@
               {@render tableHead(recordColumns)}
               <tbody use:motion={{ kind: "results", key: tab }}>
                 {#each records as record (record.id)}
-                  {@const lamp = lampForReservation(record)}
+                  {@const lamp = lampForReservation(record, now)}
                   {@const note = latestReply(record)}
+                  {@const actions = actionsFor(record, tab)}
+                  <!-- A row opens its detail sheet on click; keyboard users
+                       get the same from the name button in its first cell. -->
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
                   <tr
                     data-motion="item"
+                    class="clickable"
+                    class:urgent={tab === "pending" && record.urgent}
                     out:leaveRow
                     animate:flip={closeRows()}
+                    onclick={() => showDetail(record)}
                   >
                     <th scope="row">
-                      <span class="line"
-                        ><b>{record.user_name || record.user_id}</b></span
+                      <button
+                        type="button"
+                        class="line open"
+                        aria-haspopup="dialog"
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          showDetail(record);
+                        }}><b>{record.user_name || record.user_id}</b></button
                       >
-                      <span class="sub mono" use:tooltip={"紀錄編號"}
-                        >{record.id.slice(0, 8)}</span
-                      >
+                      <span class="sub mono">{record.id.slice(0, 8)}</span>
                     </th>
                     <td>
-                      <span class="line" use:tooltip={record.room_name}
+                      <span class="line"
                         ><b>{record.room_name || "教室借用"}</b></span
                       >
                     </td>
@@ -891,34 +1030,53 @@
                           record.ends_at,
                         )}</span
                       >
-                      <span class="sub">{shortDate(day(record.starts_at))}</span
+                      <span class="sub"
+                        >{shortDate(
+                          day(record.starts_at),
+                        )}{#if tab === "pending" && record.urgent}<span
+                            class="urgent-chip"
+                            use:tooltip={"下一個上班日結束前開始"}>急</span
+                          >{/if}</span
                       >
                     </td>
+                    {#if tab !== "keys"}
+                      <td>
+                        <span class="line figure t"
+                          >{formatTime(record.created_at)}</span
+                        >
+                        <span class="sub"
+                          >{shortDate(day(record.created_at))}</span
+                        >
+                      </td>
+                    {/if}
                     <td class="num">
                       <span class="line figure t">{record.attendees}</span>
                     </td>
-                    <td>
-                      <button
-                        type="button"
-                        class="line open"
-                        aria-haspopup="dialog"
-                        use:tooltip={"查看借用詳情"}
-                        onclick={() => showDetail(record)}
-                        >{record.purpose}</button
-                      >
-                      {#if note}<span class="sub">{note}</span>{/if}
-                    </td>
+                    {#if tab !== "keys"}
+                      <td>
+                        <span class="line">{record.purpose}</span>
+                        {#if note}<span class="sub">{note}</span>{/if}
+                      </td>
+                    {/if}
                     <td>
                       <span class="line box">
                         {#if tab === "pending"}
-                          {#if overlaps.has(record.id)}
+                          {@const held = heldConflicts(record).length}
+                          {@const waiting = waitingConflicts(record).length}
+                          {#if held}
+                            <Light
+                              tone="busy"
+                              label="與已核准借用衝突"
+                              size="sm"
+                            />
+                          {:else if waiting}
                             <Light
                               tone="wait"
-                              label="與其他申請重疊"
+                              label="與 {waiting} 筆審核中重疊"
                               size="sm"
                             />
                           {:else}
-                            <Light tone="ok" label="本頁無重疊" size="sm" />
+                            <Light tone="ok" label="無衝突" size="sm" />
                           {/if}
                         {:else}
                           <Light
@@ -933,22 +1091,42 @@
                           >{lamp.detail}</span
                         >{/if}
                     </td>
-                    <td>
-                      <div class="line box actions">
-                        {#each transitions[record.status] as action (action.next)}
-                          <Button
-                            variant={action.variant}
-                            size="sm"
-                            disabled={busy === record.id}
-                            onclick={() =>
-                              ask({ kind: "status", record, action })}
-                            >{action.label}</Button
-                          >
-                        {:else}
-                          <span class="dash">—</span>
-                        {/each}
-                      </div>
-                    </td>
+                    {#if tab !== "records"}
+                      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                      <td onclick={(event) => event.stopPropagation()}>
+                        <div class="line box actions">
+                          {#each actions as action (action.next)}
+                            {@const early =
+                              action.next === "checked_out" &&
+                              !handOverOpen(record, now)}
+                            <span
+                              use:tooltip={early
+                                ? `${handOverFrom(record)} 起可交付（開始前 15 分鐘）`
+                                : undefined}
+                            >
+                              <Button
+                                variant={action.variant}
+                                size="sm"
+                                disabled={busy === record.id || early}
+                                onclick={() =>
+                                  ask({ kind: "status", record, action })}
+                                >{action.label}</Button
+                              >
+                            </span>
+                          {/each}
+                          {#if tab === "keys" && isOverdue(record, now)}
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onclick={() => recordViolation(record)}
+                              >記錄違規</Button
+                            >
+                          {:else if !actions.length}
+                            <span class="dash">—</span>
+                          {/if}
+                        </div>
+                      </td>
+                    {/if}
                   </tr>
                 {/each}
               </tbody>
@@ -956,8 +1134,12 @@
           </div>
           {@render pagerFoot(
             tab === "pending"
-              ? "依申請時間排序，先到先審。「檢查」只比對本頁列出的申請。"
-              : "",
+              ? "標「急」的（下一個上班日結束前開始）排在前面；急件與一般各自依登記時間，先到先審。點一列可比較重疊的申請。"
+              : tab === "keys"
+                ? keyScope === "today"
+                  ? "依借用開始時間排序。「今天」列出今天開始的借用與所有尚未歸還的鑰匙。"
+                  : "依借用開始時間排序：尚未結束的已核准借用與所有尚未歸還的鑰匙。"
+                : "",
           )}
         </div>
       {:else}
@@ -965,7 +1147,11 @@
           icon="check"
           title={tab === "pending"
             ? "目前沒有待審申請"
-            : "沒有符合條件的借用紀錄"}
+            : tab === "keys"
+              ? keyScope === "today"
+                ? "今天沒有要交付或收回的鑰匙"
+                : "目前沒有要交付或收回的鑰匙"
+              : "沒有符合條件的借用紀錄"}
           body="新的借用申請會顯示在「借用審核」。"
         />
       {/if}
@@ -1317,8 +1503,11 @@
     </p>
     <p class="sum"><b class="figure">{record.attendees}</b> 人・借用事由</p>
     <p class="sum purpose-box">{record.purpose}</p>
-    {#if overlaps.has(record.id)}<p class="sum warn">
-        與本頁其他審核中申請時段重疊。
+    <p class="sum">登記於 {formatDateTime(record.created_at)}</p>
+    {#if confirm.action.next !== "approved" && record.conflicts?.length}<p
+        class="sum warn"
+      >
+        與 {record.conflicts.length} 筆借用時段重疊。
       </p>{/if}
   {:else if confirm?.kind === "suspend"}
     <p class="sum"><b>{confirm.user.name}</b>・{confirm.user.department}</p>
@@ -1378,20 +1567,28 @@
   cancelLabel="關閉"
   wide
 >
-  {#if detail}<ReservationDetail record={detail} admin />{/if}
+  {#if detail && tab === "pending" && detail.status === "pending" && detail.conflicts?.length}
+    <ReviewBoard record={detail} bind:rejectIds />
+  {:else if detail}<ReservationDetail record={detail} admin />{/if}
   {#snippet actions()}
     {#if detail}
       {@const record = detail}
-      <Button variant="danger" onclick={() => recordViolation(record)}
-        >記錄違規</Button
-      >
-      {#each transitions[record.status] as action (action.next)}
+      <!-- 借用紀錄: any booking (e.g. damage found after the return);
+           鑰匙: a key overdue. Review has no violations. -->
+      {#if tab === "records" || (tab === "keys" && isOverdue(record, now))}
+        <Button variant="danger" onclick={() => recordViolation(record)}
+          >記錄違規</Button
+        >
+      {/if}
+      {#each actionsFor(record, tab) as action (action.next)}
         <Button
-          variant={action.variant === "board" ? "board" : "secondary"}
-          disabled={busy === record.id}
+          variant={action.variant}
+          disabled={busy === record.id ||
+            (action.next === "checked_out" && !handOverOpen(record, now))}
           onclick={() => {
             detailOpen = false;
-            ask({ kind: "status", record, action });
+            // The ticks made on the board carry over to the confirmation.
+            ask({ kind: "status", record, action }, true);
           }}>{action.label}</Button
         >
       {/each}
@@ -1407,8 +1604,9 @@
   confirmLabel={modal.label}
   confirmVariant={modal.variant}
   confirmDisabled={confirm?.kind === "status" &&
-    confirm.action.next === "rejected" &&
-    !reason.trim()}
+    ((confirm.action.next === "rejected" && !reason.trim()) ||
+      (confirm.action.next === "approved" &&
+        heldConflicts(confirm.record).length > 0))}
   busy={busy !== ""}
   cancelLabel="返回"
   onconfirm={runConfirm}
@@ -1442,9 +1640,47 @@
       >
         <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
       </Field>
-      {#if confirm.action.next === "approved"}<p class="modal-note">
-          核准後時段即被占用，與此筆重疊的其他審核中申請需另外處理。
-        </p>{/if}
+      {#if confirm.action.next === "approved"}
+        {@const held = heldConflicts(confirm.record)}
+        {@const waiting = waitingConflicts(confirm.record)}
+        {#if held.length}
+          <p class="sum warn">
+            此時段已有核准借用（{held
+              .map((c) => conflictText(c))
+              .join("、")}），無法核准，請改為拒絕。
+          </p>
+        {:else if waiting.length}
+          <fieldset class="also-reject">
+            <legend
+              >這 {waiting.length} 筆審核中申請與此時段重疊，核准後將無法核准</legend
+            >
+            {#each waiting as conflict (conflict.id)}
+              <label class="tick">
+                <input
+                  type="checkbox"
+                  value={conflict.id}
+                  bind:group={rejectIds}
+                />
+                <span
+                  ><b>{conflict.user_name || "借用人"}</b>・<span class="figure"
+                    >{formatTime(conflict.starts_at)}–{formatTime(
+                      conflict.ends_at,
+                    )}</span
+                  >・登記 {formatDateTime(conflict.created_at)}</span
+                >
+              </label>
+            {/each}
+            {#if rejectIds.length}
+              <Field
+                label="勾選的 {rejectIds.length} 筆一併拒絕，原因（會通知申請人）"
+                count={{ length: rejectReason.length, max: 500 }}
+              >
+                <input bind:value={rejectReason} maxlength="500" />
+              </Field>
+            {/if}
+          </fieldset>
+        {/if}
+      {/if}
     {/if}
   {:else if confirm?.kind === "suspend" && !confirm.user.suspended}
     <p class="modal-note">停權後，這個帳號的新借用申請會立即被阻擋。</p>
@@ -1597,11 +1833,17 @@
     text-decoration: underline 2px var(--gold-line);
     text-underline-offset: 4px;
   }
+  /* Room on the left for the lamp's halo, which overflow would cut. */
   .line.box {
     display: flex;
     align-items: center;
     gap: 6px;
+    margin-left: -4px;
+    padding-left: 4px;
     line-height: 1.4;
+  }
+  tr.clickable {
+    cursor: pointer;
   }
   .clip {
     min-width: 0;
@@ -1783,6 +2025,47 @@
     background: var(--lamp-busy-halo);
     color: var(--lamp-busy-text);
     font-weight: 700;
+  }
+  /* Urgent requests: an orange edge and a 急 chip, no extra row. */
+  tr.urgent > th:first-child {
+    box-shadow: inset 4px 0 0 var(--lamp-wait);
+  }
+  .urgent-chip {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: var(--radius);
+    background: var(--lamp-wait-halo);
+    color: var(--lamp-wait-text);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 18px;
+  }
+  .also-reject {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+  }
+  .also-reject legend {
+    padding: 0 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--lamp-wait-text);
+  }
+  .tick {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .tick input {
+    margin-top: 4px;
+    accent-color: var(--board);
   }
   .modal-note {
     margin: 0;

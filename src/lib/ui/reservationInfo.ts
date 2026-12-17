@@ -7,10 +7,32 @@ import { lampForStatus, type Lamp } from "./lamps";
 export const modeLabel = (mode: string) =>
   mode === "immediate" ? "即時借用" : "預約借用";
 
-/** Key handed over and the booking has ended: 逾時未還. */
-export const isOverdue = (record: Reservation, now = Date.now()) =>
-  record.status === "checked_out" && Date.parse(record.ends_at) <= now;
+// How long after a booking ends its key may still come back before it is
+// 逾時未還: the server's RETURN_GRACE_PERIOD, read from /api/config.
+let graceMs = 30 * 60_000;
+export function setReturnGrace(minutes: number | undefined) {
+  if (typeof minutes === "number" && minutes >= 0) graceMs = minutes * 60_000;
+}
 
+const keyOut = (record: Reservation) =>
+  record.status === "checked_out" && !record.key_returned_at;
+
+/** Booking ended, key not back, grace not over yet: 待歸還. */
+export const isAwaitingReturn = (record: Reservation, now = Date.now()) => {
+  const end = Date.parse(record.ends_at);
+  return keyOut(record) && end <= now && now < end + graceMs;
+};
+
+/** Key still out once the grace after the booking is over: 逾時未還. */
+export const isOverdue = (record: Reservation, now = Date.now()) =>
+  keyOut(record) && Date.parse(record.ends_at) + graceMs <= now;
+
+const AWAITING: Lamp = {
+  tone: "wait",
+  label: "待歸還",
+  detail: "借用已結束",
+  pulse: true,
+};
 const OVERDUE: Lamp = {
   tone: "busy",
   label: "逾時未還",
@@ -18,10 +40,16 @@ const OVERDUE: Lamp = {
   pulse: true,
 };
 
+/** Lamp by status, and for a key out by time too (the status stays). */
 export const lampForReservation = (
   record: Reservation,
   now = Date.now(),
-): Lamp => (isOverdue(record, now) ? OVERDUE : lampForStatus(record.status));
+): Lamp =>
+  isOverdue(record, now)
+    ? OVERDUE
+    : isAwaitingReturn(record, now)
+      ? AWAITING
+      : lampForStatus(record.status);
 
 export type Reply = { label: string; text?: string; at?: string };
 

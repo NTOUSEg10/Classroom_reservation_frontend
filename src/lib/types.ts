@@ -64,6 +64,21 @@ export interface Reservation {
   key_handed_at?: string;
   key_returned_at?: string;
   created_at: string;
+  /** Admins, pending only: starts before the next working day ends. */
+  urgent?: boolean;
+  /** Admins, pending only: same-room bookings overlapping it, oldest first. */
+  conflicts?: Conflict[];
+}
+/** A booking that overlaps a pending request. */
+export interface Conflict {
+  id: string;
+  status: Status;
+  user_name?: string;
+  starts_at: string;
+  ends_at: string;
+  created_at: string;
+  purpose?: string;
+  attendees?: number;
 }
 export interface Notice {
   id: string;

@@ -24,6 +24,7 @@
     savedSize,
   } from "#lib/ui/paging.ts";
   import { formatDateTime } from "#lib/time.ts";
+  import { reservationHref } from "#lib/ui/linked.ts";
   import Button from "#lib/ui/Button.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
   import PageTitle from "#lib/ui/PageTitle.svelte";
@@ -254,8 +255,11 @@
                   <time datetime={notice.created_at}
                     >{formatDateTime(notice.created_at)}</time
                   >
-                  {#if notice.reservation_id}<a href="/reservations"
-                      >查看借用紀錄 →</a
+                  {#if notice.reservation_id}<a
+                      href={reservationHref(
+                        notice.reservation_id,
+                        $profile?.role === "admin",
+                      )}>查看借用詳情 →</a
                     >{/if}
                 </p>
               </div>

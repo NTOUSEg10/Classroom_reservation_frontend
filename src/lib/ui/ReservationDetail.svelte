@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Reservation } from "#lib/types.ts";
   import { dateInput, formatDateTime, formatTime } from "#lib/time.ts";
+  import ConflictList from "./ConflictList.svelte";
   import Light from "./Light.svelte";
   import { shortDate } from "./dates";
   import { lampForReservation, modeLabel, replies } from "./reservationInfo";
@@ -27,7 +28,7 @@
       detail={lamp.detail}
       pulse={lamp.pulse}
     />
-    <span class="applied">申請於 {formatDateTime(record.created_at)}</span>
+    <span class="applied">登記於 {formatDateTime(record.created_at)}</span>
   </div>
 
   <dl class="facts">
@@ -58,6 +59,13 @@
       </div>
     {/if}
   </dl>
+
+  {#if admin && record.conflicts?.length}
+    <section>
+      <h3>時段衝突（{record.conflicts.length} 筆，依登記時間）</h3>
+      <ConflictList conflicts={record.conflicts} open />
+    </section>
+  {/if}
 
   <section>
     <h3>借用事由</h3>

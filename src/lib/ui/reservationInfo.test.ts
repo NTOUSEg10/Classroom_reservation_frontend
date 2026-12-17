@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Reservation } from "#lib/types.ts";
 import {
+  isAwaitingReturn,
   isOverdue,
   lampForReservation,
   latestReply,
   modeLabel,
   replies,
+  setReturnGrace,
 } from "./reservationInfo";
 
 const base: Reservation = {
@@ -22,20 +24,43 @@ const base: Reservation = {
 };
 const at = (iso: string) => Date.parse(iso);
 
-describe("overdue keys", () => {
+describe("keys out after the booking", () => {
   const out = { ...base, status: "checked_out" as const };
-  it("is overdue only once a handed-over booking has ended", () => {
-    expect(isOverdue(out, at("2026-12-16T12:34:00+08:00"))).toBe(false);
-    expect(isOverdue(out, at("2026-12-16T12:35:00+08:00"))).toBe(true);
+  // Ends 12:35; the key may come back until 13:05 (30-minute grace).
+  it("is overdue only once the grace after the booking is over", () => {
+    expect(isOverdue(out, at("2026-12-16T12:35:00+08:00"))).toBe(false);
+    expect(isOverdue(out, at("2026-12-16T13:04:00+08:00"))).toBe(false);
+    expect(isOverdue(out, at("2026-12-16T13:05:00+08:00"))).toBe(true);
     expect(isOverdue(base, at("2026-12-17T00:00:00+08:00"))).toBe(false);
   });
-  it("lights a red 逾時未還 lamp instead of 使用中", () => {
-    const lamp = lampForReservation(out, at("2026-12-16T13:00:00+08:00"));
-    expect(lamp.label).toBe("逾時未還");
-    expect(lamp.tone).toBe("busy");
-    expect(lampForReservation(out, at("2026-12-16T12:10:00+08:00")).label).toBe(
-      "使用中",
-    );
+  it("awaits the return between the end and the grace", () => {
+    expect(isAwaitingReturn(out, at("2026-12-16T12:34:00+08:00"))).toBe(false);
+    expect(isAwaitingReturn(out, at("2026-12-16T12:35:00+08:00"))).toBe(true);
+    expect(isAwaitingReturn(out, at("2026-12-16T13:05:00+08:00"))).toBe(false);
+  });
+  it("lights 使用中, then orange 待歸還, then red 逾時未還", () => {
+    const lamp = (iso: string) => lampForReservation(out, at(iso));
+    expect(lamp("2026-12-16T12:10:00+08:00").label).toBe("使用中");
+    expect(lamp("2026-12-16T12:40:00+08:00")).toMatchObject({
+      label: "待歸還",
+      tone: "wait",
+    });
+    expect(lamp("2026-12-16T13:10:00+08:00")).toMatchObject({
+      label: "逾時未還",
+      tone: "busy",
+    });
+    const back = { ...base, status: "completed" as const };
+    expect(
+      lampForReservation(back, at("2026-12-16T14:00:00+08:00")).label,
+    ).toBe("已歸還");
+  });
+  it("follows the server's grace", () => {
+    setReturnGrace(10);
+    try {
+      expect(isOverdue(out, at("2026-12-16T12:45:00+08:00"))).toBe(true);
+    } finally {
+      setReturnGrace(30);
+    }
   });
 });
 
