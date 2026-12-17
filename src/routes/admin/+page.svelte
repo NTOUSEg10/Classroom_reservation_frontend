@@ -9,9 +9,9 @@
     json,
     message,
     refreshNotifications,
-  } from "$lib/api";
-  import { formatDateTime, formatTime } from "$lib/time";
-  import { borrowerOptions } from "$lib/borrower-options";
+  } from "#lib/api.ts";
+  import { formatDateTime, formatTime } from "#lib/time.ts";
+  import { borrowerOptions } from "#lib/borrower-options.ts";
   import {
     type Reservation,
     type Profile,
@@ -20,9 +20,9 @@
     type Collection,
     type Status,
     statusLabels,
-  } from "$lib/types";
-  import StatusBadge from "$lib/components/Status.svelte";
-  import Icon from "$lib/components/Icon.svelte";
+  } from "#lib/types.ts";
+  import StatusBadge from "#lib/components/Status.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   type Tab = "pending" | "records" | "users" | "violations" | "maps";
   let tab = $state<Tab>("pending");
   let loading = $state(true);

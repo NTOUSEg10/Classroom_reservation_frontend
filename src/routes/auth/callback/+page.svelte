@@ -2,8 +2,8 @@
   import { onDestroy } from "svelte";
   import { afterNavigate, goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { completeGoogleSignIn, message } from "$lib/api";
-  import Icon from "$lib/components/Icon.svelte";
+  import { completeGoogleSignIn, message } from "#lib/api.ts";
+  import Icon from "#lib/components/Icon.svelte";
   let error = $state("");
   let handled = false;
   let active = true;

@@ -1,17 +1,22 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { api, json, message, profile, initialize } from "$lib/api";
+  import { api, json, message, profile, initialize } from "#lib/api.ts";
   import {
     dateInput,
     taipeiISO,
     validateSlot,
     formatDateTime,
-  } from "$lib/time";
-  import type { Room, Collection, Eligibility, Reservation } from "$lib/types";
-  import Icon from "$lib/components/Icon.svelte";
-  import RoomMap from "$lib/components/RoomMap.svelte";
-  import Status from "$lib/components/Status.svelte";
+  } from "#lib/time.ts";
+  import type {
+    Room,
+    Collection,
+    Eligibility,
+    Reservation,
+  } from "#lib/types.ts";
+  import Icon from "#lib/components/Icon.svelte";
+  import RoomMap from "#lib/components/RoomMap.svelte";
+  import Status from "#lib/components/Status.svelte";
   let room = $state<Room | null>(null);
   let eligibility = $state<Eligibility | null>(null);
   let loading = $state(true);

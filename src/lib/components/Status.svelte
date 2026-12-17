@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { statusLabels, type Status } from "$lib/types";
-  import { motion } from "$lib/motion";
+  import { statusLabels, type Status } from "#lib/types.ts";
+  import { motion } from "#lib/motion.ts";
   let { status }: { status: Status } = $props();
 </script>
 

@@ -13,9 +13,9 @@
     signOut,
     message,
     reconnect,
-  } from "$lib/api";
-  import Icon from "$lib/components/Icon.svelte";
-  import { motion } from "$lib/motion";
+  } from "#lib/api.ts";
+  import Icon from "#lib/components/Icon.svelte";
+  import { motion } from "#lib/motion.ts";
   let { children } = $props();
   let logoutError = $state("");
   const unread = $derived($notices.filter((item) => !item.read_at).length);

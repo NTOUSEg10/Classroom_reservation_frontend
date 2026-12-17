@@ -8,16 +8,16 @@
     ready,
     json,
     message,
-  } from "$lib/api";
-  import { formatDateTime, formatTime } from "$lib/time";
+  } from "#lib/api.ts";
+  import { formatDateTime, formatTime } from "#lib/time.ts";
   import {
     statusLabels,
     type Reservation,
     type Collection,
     type Status,
-  } from "$lib/types";
-  import StatusBadge from "$lib/components/Status.svelte";
-  import Icon from "$lib/components/Icon.svelte";
+  } from "#lib/types.ts";
+  import StatusBadge from "#lib/components/Status.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   let records = $state<Reservation[]>([]);
   let total = $state(0);
   let offset = $state(0);
