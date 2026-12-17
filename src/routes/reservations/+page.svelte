@@ -3,6 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { page as route } from "$app/state";
   import { tabFrom, tabHref } from "#lib/ui/tabParam.ts";
+  import { linkedReservation } from "#lib/ui/linked.ts";
   import {
     api,
     initialize,
@@ -292,6 +293,18 @@
     detail = record;
     detailOpen = true;
   }
+  // From a notification: open that booking's detail once.
+  $effect(() => {
+    if (!$profile?.id) return;
+    const { id, rest } = linkedReservation(route.url);
+    if (!id) return;
+    untrack(() => {
+      replaceState(rest, route.state);
+      api<Reservation>(`/reservations/${encodeURIComponent(id)}`)
+        .then(showDetail)
+        .catch((cause) => showToast(message(cause), "error"));
+    });
+  });
 </script>
 
 <svelte:head><title>我的借用 | 海大教室借用平台</title></svelte:head>
