@@ -63,6 +63,7 @@
   import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
   import {
+    handOverBlock,
     isOverdue,
     lampForReservation,
     latestReply,
@@ -330,14 +331,6 @@
       return [{ label: "記錄歸還", next: "completed", variant: "board" }];
     return [];
   }
-  // The server hands keys over from 15 minutes before the start.
-  const HAND_OVER_EARLY = 15 * 60_000;
-  const handOverOpen = (record: Reservation, at: number) =>
-    at >= Date.parse(record.starts_at) - HAND_OVER_EARLY;
-  const handOverFrom = (record: Reservation) =>
-    formatTime(
-      new Date(Date.parse(record.starts_at) - HAND_OVER_EARLY).toISOString(),
-    );
   // Unreviewed past this the server refuses approval and its worker cancels
   // the request: a scheduled one at its start, an immediate one at its end.
   const isExpired = (record: Reservation, at: number) =>
@@ -346,8 +339,7 @@
       Date.parse(record.ends_at) <= at);
   /** Why an action cannot be taken now (shown on its disabled button). */
   function blockedReason(record: Reservation, action: Action, at: number) {
-    if (action.next === "checked_out" && !handOverOpen(record, at))
-      return `${handOverFrom(record)} 起可交付（開始前 15 分鐘）`;
+    if (action.next === "checked_out") return handOverBlock(record, at);
     if (action.next === "approved" && isExpired(record, at))
       return "借用已開始，無法核准；系統會自動取消";
     return undefined;

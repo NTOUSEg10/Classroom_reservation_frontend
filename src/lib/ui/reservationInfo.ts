@@ -1,5 +1,5 @@
 import type { Reservation } from "#lib/types.ts";
-import { formatDateTime } from "#lib/time.ts";
+import { formatDateTime, formatTime } from "#lib/time.ts";
 import { lampForStatus, type Lamp } from "./lamps";
 
 // What a reservation's detail shows, shared by 我的借用 and 借用管理.
@@ -50,6 +50,18 @@ export const lampForReservation = (
     : isAwaitingReturn(record, now)
       ? AWAITING
       : lampForStatus(record.status);
+
+// The server hands a key over from 15 minutes before the start until the
+// booking ends.
+const HAND_OVER_EARLY = 15 * 60_000;
+/** Why the key cannot be handed over at `now`, or undefined if it can. */
+export function handOverBlock(record: Reservation, now = Date.now()) {
+  if (Date.parse(record.ends_at) <= now) return "借用已結束，無法交付";
+  const from = Date.parse(record.starts_at) - HAND_OVER_EARLY;
+  if (now < from)
+    return `${formatTime(new Date(from).toISOString())} 起可交付（開始前 15 分鐘）`;
+  return undefined;
+}
 
 export type Reply = { label: string; text?: string; at?: string };
 

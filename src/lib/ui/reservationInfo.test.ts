@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Reservation } from "#lib/types.ts";
 import {
+  handOverBlock,
   isAwaitingReturn,
   isOverdue,
   lampForReservation,
@@ -61,6 +62,24 @@ describe("keys out after the booking", () => {
     } finally {
       setReturnGrace(30);
     }
+  });
+});
+
+describe("handing the key over", () => {
+  // Booking 12:05–12:35: the key may go out from 11:50 until 12:35.
+  it("opens 15 minutes before the start and closes at the end", () => {
+    expect(handOverBlock(base, at("2026-12-16T11:49:00+08:00"))).toBe(
+      "11:50 起可交付（開始前 15 分鐘）",
+    );
+    expect(
+      handOverBlock(base, at("2026-12-16T11:50:00+08:00")),
+    ).toBeUndefined();
+    expect(
+      handOverBlock(base, at("2026-12-16T12:34:00+08:00")),
+    ).toBeUndefined();
+    expect(handOverBlock(base, at("2026-12-16T12:35:00+08:00"))).toBe(
+      "借用已結束，無法交付",
+    );
   });
 });
 
