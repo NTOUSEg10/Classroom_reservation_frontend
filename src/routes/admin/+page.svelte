@@ -1915,7 +1915,6 @@
 {#if batchPickerOpen}
   <BatchReviewPicker
     filters={roomFilters}
-    {buildings}
     onclose={() => (batchPickerOpen = false)}
     oncomplete={refreshAfterBatchReview}
   />

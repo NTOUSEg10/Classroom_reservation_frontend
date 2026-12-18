@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount } from "svelte";
   import { api, json, message } from "#lib/api.ts";
   import { formatDateTime, formatTime } from "#lib/time.ts";
   import type { Collection, Reservation } from "#lib/types.ts";
@@ -8,7 +8,6 @@
   import ConfirmModal from "./ConfirmModal.svelte";
   import Field from "./Field.svelte";
   import Pager from "./Pager.svelte";
-  import ReservationRoomFilterForm from "./ReservationRoomFilterForm.svelte";
   import {
     addReservationRoomFilters,
     type ReservationRoomFilters,
@@ -18,20 +17,16 @@
   type Outcome = { id: string; reason?: string };
   let {
     filters,
-    buildings,
     onclose,
     oncomplete,
   }: {
     filters: ReservationRoomFilters;
-    buildings: string[];
     onclose: () => void;
     oncomplete: () => void;
   } = $props();
 
   const pageSize = 10;
   const maxSelection = 100;
-  const initialFilters = untrack(() => ({ ...filters }));
-  let modalFilters = $state(initialFilters);
   let open = $state(true);
   let records = $state<Reservation[]>([]);
   let selected = $state<Reservation[]>([]);
@@ -92,7 +87,7 @@
           limit: String(pageSize),
           offset: String(offset),
         }),
-        modalFilters,
+        filters,
       );
       const response = await api<Collection<Reservation>>(
         `/reservations?${params}`,
@@ -108,14 +103,6 @@
     } finally {
       if (active && generation === loadGeneration) loading = false;
     }
-  }
-
-  function applyFilters(next: ReservationRoomFilters) {
-    modalFilters = next;
-    selected = [];
-    submitError = "";
-    pageOffset = 0;
-    void load(0);
   }
 
   function unselect(id: string) {
@@ -206,12 +193,6 @@
       {/each}
     </ul>
   {:else}
-    <ReservationRoomFilterForm
-      filters={modalFilters}
-      {buildings}
-      disabled={submitting}
-      onapply={applyFilters}
-    />
     <div class="selection">
       <span aria-live="polite">已選 {selected.length} 筆申請</span>
       {#if selected.length}
