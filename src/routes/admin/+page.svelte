@@ -1059,14 +1059,7 @@
 
 <svelte:head><title>管理後台 | 海大教室借用平台</title></svelte:head>
 
-<PageTitle eyebrow="ADMIN・管理後台" title="借用管理">
-  {#snippet actions()}
-    {#if $profile?.role === "admin"}<Button
-        variant="secondary"
-        onclick={() => load()}>重新整理</Button
-      >{/if}
-  {/snippet}
-</PageTitle>
+<PageTitle eyebrow="ADMIN・管理後台" title="借用管理" />
 
 <div class="page">
   {#if !$profile && !loading}

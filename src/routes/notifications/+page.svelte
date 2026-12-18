@@ -189,11 +189,6 @@
         bind:value={filter}
         onchange={() => (offset = 0)}
       />
-      <div class="bar-end">
-        <Button variant="secondary" disabled={loading} onclick={load}
-          >重新整理</Button
-        >
-      </div>
     </div>
 
     <!-- Notices on hand (kept by the app) show at once; bones only before
@@ -345,16 +340,8 @@
     text-underline-offset: 3px;
     cursor: pointer;
   }
-  .bar-end {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-  }
   .bar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
   }
   /* Pager, list, pager again: one block. */
   .paged {
