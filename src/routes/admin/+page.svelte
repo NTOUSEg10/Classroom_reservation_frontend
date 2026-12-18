@@ -57,7 +57,9 @@
     diffById,
     diffCount,
     pageChanges,
+    same,
     staysInPlace,
+    userBusy,
   } from "#lib/refresh.ts";
   import { showToast } from "#lib/ui/toast.ts";
   import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
@@ -604,17 +606,16 @@
           ? violationTotal
           : rooms.length;
 
-  // Background round every 30s (new requests, keys, accounts). Never bones
-  // or errors; rows coming, going or reordering wait behind the pill.
+  // Background rounds refresh rooms directly. On paged tabs, changes
+  // that would move rows wait behind the update pill.
   async function refresh() {
     if (
       !active ||
       loading ||
       filtering ||
       filterError ||
-      error ||
-      busy ||
-      tab === "maps"
+      (error && tab !== "maps") ||
+      busy
     )
       return;
     if ($profile?.role !== "admin") return;
@@ -623,7 +624,14 @@
     const key = viewKey();
     const snapshot = await fetchTab();
     if (!active || current !== generation || loading) return;
-    if ($session?.user.id !== owner || snapshot.kind === "rooms") return;
+    if ($session?.user.id !== owner) return;
+    if (snapshot.kind === "rooms") {
+      if (busy || userBusy()) return;
+      remember(owner, key, snapshot);
+      if (!same(rooms, snapshot.items)) applySnapshot(snapshot);
+      error = "";
+      return;
+    }
     remember(owner, key, snapshot);
     const shown = shownRows(snapshot.kind);
     const diff = diffById(shown, snapshot.items);
