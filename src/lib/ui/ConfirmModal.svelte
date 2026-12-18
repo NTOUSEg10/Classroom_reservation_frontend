@@ -15,6 +15,7 @@
     confirmDisabled = false,
     busy = false,
     cancelLabel = "取消",
+    footerStatus,
     actions,
     wide = false,
     onconfirm,
@@ -31,6 +32,7 @@
     confirmDisabled?: boolean;
     busy?: boolean;
     cancelLabel?: string;
+    footerStatus?: string;
     /** Extra footer buttons, before the cancel button. */
     actions?: Snippet;
     /** Room for a detail sheet rather than a question. */
@@ -96,7 +98,10 @@
       {#if summary}<div class="summary">{@render summary()}</div>{/if}
       {@render children?.()}
     </div>
-    <footer>
+    <footer class:with-status={!!footerStatus}>
+      {#if footerStatus}<p class="footer-status" role="status">
+          {footerStatus}
+        </p>{/if}
       {@render actions?.()}
       <Button variant="ghost" disabled={busy} onclick={cancel}
         >{cancelLabel}</Button
@@ -205,6 +210,21 @@
     gap: 12px;
     padding: 0 20px 20px;
   }
+  footer.with-status {
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+  .footer-status {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+  footer.with-status > :global(button) {
+    flex: none;
+    white-space: nowrap;
+  }
   /* Phone: more of the screen, and two buttons to a row. */
   @media (max-width: 720px) {
     dialog {
@@ -224,7 +244,7 @@
       padding: 12px 16px 16px;
       border-top: 1px solid var(--line);
     }
-    footer > :global(*) {
+    footer:not(.with-status) > :global(*) {
       flex: 1 1 calc(50% - 5px);
     }
   }

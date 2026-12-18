@@ -7,6 +7,7 @@
     label,
     hint,
     figure = false,
+    autoGrow = true,
     count,
     children,
   }: {
@@ -14,6 +15,7 @@
     hint?: string;
     /** Use the condensed figure face for numeric inputs. */
     figure?: boolean;
+    autoGrow?: boolean;
     /** Characters typed so far against the limit, shown as x/max. */
     count?: { length: number; max: number };
     children: Snippet;
@@ -21,15 +23,21 @@
 
   // A textarea grows with its text (no drag handle), up to its max-height.
   function grow(field: HTMLLabelElement) {
-    const area = field.querySelector("textarea");
-    if (!area) return;
-    const fit = () => {
-      area.style.height = "auto";
-      area.style.height = `${area.scrollHeight + 3}px`;
-    };
-    fit();
-    area.addEventListener("input", fit);
-    return { destroy: () => area.removeEventListener("input", fit) };
+    $effect(() => {
+      if (!autoGrow) return;
+      const area = field.querySelector("textarea");
+      if (!area) return;
+      const fit = () => {
+        area.style.height = "auto";
+        area.style.height = `${area.scrollHeight + 3}px`;
+      };
+      fit();
+      area.addEventListener("input", fit);
+      return () => {
+        area.removeEventListener("input", fit);
+        area.style.height = "";
+      };
+    });
   }
 </script>
 

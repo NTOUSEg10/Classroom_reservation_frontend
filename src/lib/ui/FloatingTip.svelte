@@ -198,7 +198,7 @@
   style:clip-path="inset({clipTop}px -20px {clipBottom}px -20px)"
 >
   {#if $tip}
-    {#if $tip.tone === "error"}<svg
+    {#if $tip.tone === "error" || $tip.anchor.dataset.tipIcon === "warning"}<svg
         class="bang"
         viewBox="0 0 20 20"
         aria-hidden="true"
