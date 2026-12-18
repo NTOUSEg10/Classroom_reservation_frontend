@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
   import Button from "./Button.svelte";
   import Eyebrow from "./Eyebrow.svelte";
   // Native <dialog> confirmation: summary of the target, optional extra fields
@@ -18,6 +19,7 @@
     footerStatus,
     actions,
     wide = false,
+    batchReview = false,
     onconfirm,
     onclose,
   }: {
@@ -37,6 +39,7 @@
     actions?: Snippet;
     /** Room for a detail sheet rather than a question. */
     wide?: boolean;
+    batchReview?: boolean;
     onconfirm?: () => void;
     onclose?: () => void;
   } = $props();
@@ -46,14 +49,28 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
-      const root = document.documentElement;
-      root.style.setProperty(
-        "--scroll-gap",
-        `${window.innerWidth - root.clientWidth}px`,
-      );
-      dialog.showModal();
-    } else if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  });
+
+  $effect(() => {
+    if (!open) return;
+    // A wheel over the native backdrop can target the document directly.
+    return on(
+      window,
+      "wheel",
+      (event) => {
+        if (
+          !event.ctrlKey &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("dialog:modal .content")
+          )
+        )
+          event.preventDefault();
+      },
+      { capture: true, passive: false },
+    );
   });
 
   function handleClose() {
@@ -74,6 +91,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   class:wide
+  class:batch-review={batchReview}
   bind:this={dialog}
   aria-labelledby={titleId}
   onclose={handleClose}
@@ -128,6 +146,7 @@
     color: var(--text);
     box-shadow: var(--shadow-modal);
     overflow: hidden;
+    overscroll-behavior: contain;
   }
   /* Title and buttons stay in view; only the content between scrolls. */
   .sheet {
@@ -143,8 +162,21 @@
   dialog.wide {
     width: min(720px, calc(100vw - 32px));
   }
+  dialog.batch-review {
+    --batch-height: min(calc(100dvh - 32px), 680px);
+    width: min(860px, calc(100vw - 32px));
+    max-height: var(--batch-height);
+  }
+  .batch-review .sheet {
+    max-height: calc(var(--batch-height) - 2 * var(--border));
+  }
+  .batch-review .content {
+    gap: 12px;
+    padding-block: 12px;
+  }
   dialog::backdrop {
     background: rgba(15, 24, 48, 0.55);
+    touch-action: none;
   }
   dialog[open] {
     animation: drop var(--duration-slow) var(--ease-out);
@@ -193,6 +225,7 @@
     min-height: 0;
     padding: 20px;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .summary {
     padding: 14px 16px;

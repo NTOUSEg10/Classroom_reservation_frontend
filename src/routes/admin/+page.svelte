@@ -38,6 +38,7 @@
   import PointsMeter from "#lib/ui/PointsMeter.svelte";
   import Select from "#lib/ui/Select.svelte";
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
   import Stepper from "#lib/ui/Stepper.svelte";
   import { checks, pointToButton, tooltip, type Problem } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
@@ -56,7 +57,20 @@
   import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
   import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
+  import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
+  import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
+  import {
+    addPendingReview,
+    addReservationRoomFilters,
+    keyStateOptions,
+    reviewCheckOptions,
+    savedReservationRoomFilters,
+    savedReservationStatusFilters,
+    saveReservationRoomFilters,
+    saveReservationStatusFilters,
+    type ReservationRoomFilters,
+  } from "#lib/ui/reservationRoomFilters.ts";
   import {
     handOverBlock,
     isOverdue,
@@ -64,7 +78,6 @@
     latestReply,
   } from "#lib/ui/reservationInfo.ts";
   import { shortDate } from "#lib/ui/dates.ts";
-  import Segmented from "#lib/ui/Segmented.svelte";
 
   type Tab = "pending" | "keys" | "records" | "users" | "violations" | "maps";
   type ManagedRoom = Room & {
@@ -96,6 +109,62 @@
     "maps",
   ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
+  let roomFilters = $state(savedReservationRoomFilters());
+  let buildings = $state<string[]>([]);
+  let batchPickerOpen = $state(false);
+  function applyRoomFilters(filters: ReservationRoomFilters) {
+    roomFilters = filters;
+    saveReservationRoomFilters(roomFilters);
+    reloadReservationFilters();
+  }
+
+  function reloadReservationFilters() {
+    void load(true, false, true);
+  }
+
+  function applyStatusFilters() {
+    rememberStatusFilters();
+    reloadReservationFilters();
+  }
+
+  function rememberStatusFilters() {
+    saveReservationStatusFilters({
+      recordStatus: filterStatus,
+      reviewCheck,
+      keyState,
+      keyScope,
+    });
+  }
+
+  function clearActiveFilters() {
+    if (tab === "pending") reviewCheck = "";
+    if (tab === "records") filterStatus = "";
+    if (tab === "keys") {
+      keyState = "";
+      keyScope = "today";
+    }
+    rememberStatusFilters();
+    applyRoomFilters({ building: "", roomQuery: "" });
+  }
+
+  async function loadBuildings() {
+    try {
+      await initialize();
+      if (!active || $profile?.role !== "admin") return;
+      const result = await api<{ items: string[] }>(
+        "/admin/reservations/buildings",
+      );
+      if (active) buildings = result.items;
+    } catch (cause) {
+      if (active) showToast(message(cause), "error");
+    }
+  }
+
+  function refreshAfterBatchReview() {
+    recordOffset = 0;
+    void load(true);
+    void refreshNotifications().catch(() => {});
+  }
   // Fixed column widths shared by each table and its loading skeleton.
   const recordColumns: Column[] = $derived(
     tab === "pending"
@@ -179,6 +248,8 @@
     { label: "操作", width: "18%" },
   ];
   let loading = $state(true);
+  let filtering = $state(false);
+  let filterError = $state("");
   let busy = $state("");
   let error = $state(""); // loading failed: shown where the tab content goes
   let records = $state<Reservation[]>([]);
@@ -191,9 +262,12 @@
   let recordOffset = $state(0);
   let userOffset = $state(0);
   let violationOffset = $state(0);
-  let filterStatus = $state("");
+  const initialStatusFilters = savedReservationStatusFilters();
+  let reviewCheck = $state(initialStatusFilters.reviewCheck);
+  let filterStatus = $state(initialStatusFilters.recordStatus);
+  let keyState = $state(initialStatusFilters.keyState);
   // 鑰匙: today's bookings and every key still out, or everything open.
-  let keyScope = $state<"today" | "all">("today");
+  let keyScope = $state(initialStatusFilters.keyScope);
   const keyScopes = [
     { value: "today" as const, label: "今天" },
     { value: "all" as const, label: "全部" },
@@ -386,17 +460,19 @@
   // quiet: refresh after an action without swapping the table for bones.
   // A view seen before (tab, filter, page) shows its last answer at once
   // while the fresh one comes; not after an action, whose rows it predates.
-  async function load(quiet = false, reuse = !quiet) {
+  async function load(quiet = false, reuse = !quiet, filterChange = false) {
     if (!active) return;
     const current = ++generation;
     // Untracked: load runs inside an effect that must not rerun on these.
     const { key, kept } = untrack(() => {
-      const key = viewKey();
+      const key = viewKey(filterChange ? 0 : recordOffset);
       const kept = reuse ? recall<Snapshot>($session?.user.id, key) : undefined;
       if (kept) void swapRows(kept);
       return { key, kept };
     });
     if (!quiet) loading = !kept;
+    filtering = filterChange;
+    filterError = "";
     error = "";
     pending = null;
     try {
@@ -414,38 +490,49 @@
         current === generation &&
         $session?.user.id === owner &&
         $profile?.role === "admin";
-      const snapshot = await fetchTab();
+      const snapshot = await fetchTab(filterChange ? 0 : recordOffset);
       if (!valid()) return;
       remember(owner, key, snapshot);
+      if (filterChange) recordOffset = 0;
       // After an action (no reuse) its row slides out; otherwise a swap.
-      if (reuse) await swapRows(snapshot);
+      if (reuse || filterChange) await swapRows(snapshot);
       else applySnapshot(snapshot);
     } catch (cause) {
-      if (active && current === generation) error = message(cause);
+      if (active && current === generation) {
+        if (filterChange) filterError = message(cause);
+        else error = message(cause);
+      }
     } finally {
-      if (active && current === generation) loading = false;
+      if (active && current === generation) {
+        loading = false;
+        filtering = false;
+      }
     }
   }
 
   // What a fetch of the open tab depends on: one remembered answer each.
-  const viewKey = () =>
+  const viewKey = (offset = recordOffset) =>
     tab === "users"
       ? `admin:users:${limit}:${userOffset}`
       : tab === "violations"
         ? `admin:violations:${limit}:${violationOffset}`
         : tab === "maps"
           ? "admin:rooms"
-          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? keyScope : ""}:${limit}:${recordOffset}`;
+          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? `${keyScope}:${keyState}` : reviewCheck}:${limit}:${offset}:${JSON.stringify(roomFilters)}`;
   // The open tab's rows, from the server, at the current page.
-  async function fetchTab(): Promise<Snapshot> {
+  async function fetchTab(offset = recordOffset): Promise<Snapshot> {
     if (listsRecords(tab)) {
-      const params = new URLSearchParams({
-        limit: String(limit),
-        offset: String(recordOffset),
-      });
-      if (tab === "pending") params.set("status", "pending");
+      const params = addReservationRoomFilters(
+        new URLSearchParams({
+          limit: String(limit),
+          offset: String(offset),
+        }),
+        roomFilters,
+      );
+      if (tab === "pending") addPendingReview(params, reviewCheck);
       else if (tab === "keys") {
         params.set("keys", "true");
+        if (keyState) params.set("key_state", keyState);
         if (keyScope === "today") params.set("day", dateInput(new Date()));
       } else if (filterStatus) params.set("status", filterStatus);
       const result = await api<Collection<Reservation>>(
@@ -514,7 +601,16 @@
   // Background round every 30s (new requests, keys, accounts). Never bones
   // or errors; rows coming, going or reordering wait behind the pill.
   async function refresh() {
-    if (!active || loading || error || busy || tab === "maps") return;
+    if (
+      !active ||
+      loading ||
+      filtering ||
+      filterError ||
+      error ||
+      busy ||
+      tab === "maps"
+    )
+      return;
     if ($profile?.role !== "admin") return;
     const current = generation;
     const owner = $session?.user.id;
@@ -562,7 +658,7 @@
             offset: recordOffset,
             total: recordTotal,
             unit: "筆",
-            disabled: false,
+            disabled: filtering || !!filterError,
           },
   );
   // Page turns keep the table on screen (dimmed if slow) instead of bones;
@@ -589,6 +685,9 @@
     pending = null;
   }
   onMount(() => autoRefresh(refresh));
+  $effect(() => {
+    if ($profile?.role === "admin") untrack(() => void loadBuildings());
+  });
   // From a notification: open that booking's detail once, on the tab that
   // handles it (逾時未還 → 鑰匙, where 記錄違規 is next to it).
   $effect(() => {
@@ -985,38 +1084,81 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab}>
-      {#snippet end()}
-        {#if tab === "records"}
-          <span class="inline-filter"
-            >狀態<Select
-              label="借用狀態"
-              options={statusOptions}
-              bind:value={filterStatus}
-              plain
-              onchange={() => {
-                recordOffset = 0;
-                void load();
-              }}
-            /></span
-          >
-        {:else if tab === "keys"}
-          <Segmented
-            label="鑰匙範圍"
-            options={keyScopes}
-            bind:value={keyScope}
-            onchange={() => {
-              recordOffset = 0;
-              void load();
-            }}
-          />
+    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab} />
+
+    {#if listsRecords(tab)}
+      <div class="reservation-toolbar" class:with-batch={tab === "pending"}>
+        <ReservationRoomFilterForm
+          filters={roomFilters}
+          {buildings}
+          extraActive={tab === "records"
+            ? !!filterStatus
+            : tab === "keys"
+              ? !!keyState || keyScope !== "today"
+              : !!reviewCheck}
+          onapply={applyRoomFilters}
+          onclear={clearActiveFilters}
+        >
+          {#snippet controls()}
+            {#if tab === "pending"}
+              <div class="status-filter">
+                <Select
+                  label="檢查"
+                  options={reviewCheckOptions}
+                  bind:value={reviewCheck}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+            {:else if tab === "records"}
+              <div class="status-filter">
+                <Select
+                  label="借用狀態"
+                  options={statusOptions}
+                  bind:value={filterStatus}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+            {:else if tab === "keys"}
+              <div class="status-filter">
+                <Select
+                  label="鑰匙範圍"
+                  options={keyScopes}
+                  bind:value={keyScope}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+              <div class="status-filter">
+                <Select
+                  label="鑰匙狀態"
+                  options={keyStateOptions}
+                  bind:value={keyState}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+            {/if}
+          {/snippet}
+        </ReservationRoomFilterForm>
+        {#if tab === "pending"}
+          <div class="batch-action">
+            <Button
+              variant="board"
+              disabled={loading || filtering || !!filterError || !!error}
+              onclick={() => (batchPickerOpen = true)}>批次審核</Button
+            >
+          </div>
         {/if}
-      {/snippet}
-    </Tabs>
+      </div>
+      {#if filterError}
+        <div class="filter-error" role="alert">
+          <span>篩選未更新。{filterError}</span>
+          <Button size="sm" onclick={reloadReservationFilters}>重試篩選</Button>
+        </div>
+      {/if}
+    {/if}
 
     {#if listsRecords(tab)}
       {#if loading}
-        <div class="paged" class:turning>
+        <div class="paged" class:turning aria-busy={filtering}>
           <PagerBone />
           <LoadingShape
             kind="table"
@@ -1034,150 +1176,153 @@
       {:else if error}
         {@render loadError()}
       {:else if records.length}
-        <div class="paged" class:turning>
+        <div class="paged" class:turning aria-busy={filtering}>
           {@render pagerTop()}
-          <div class="table-wrap">
-            <table class:wide={tab === "pending"}>
-              {@render tableHead(recordColumns)}
-              <tbody use:motion={{ kind: "results", key: tab }}>
-                {#each records as record (record.id)}
-                  {@const lamp = lampForReservation(record, now)}
-                  {@const note = latestReply(record)}
-                  {@const actions = actionsFor(record, tab)}
-                  <!-- A row opens its detail sheet on click; keyboard users
+          <div class="table-surface">
+            <div class="table-wrap">
+              <table class:wide={tab === "pending"}>
+                {@render tableHead(recordColumns)}
+                <tbody use:motion={{ kind: "results", key: tab }}>
+                  {#each records as record (record.id)}
+                    {@const lamp = lampForReservation(record, now)}
+                    {@const note = latestReply(record)}
+                    {@const actions = actionsFor(record, tab)}
+                    <!-- A row opens its detail sheet on click; keyboard users
                        get the same from the name button in its first cell. -->
-                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-                  <tr
-                    data-motion="item"
-                    class="clickable"
-                    class:urgent={tab === "pending" && record.urgent}
-                    out:leaveRow
-                    animate:flip={closeRows()}
-                    onclick={() => showDetail(record)}
-                  >
-                    <th scope="row">
-                      <button
-                        type="button"
-                        class="line open"
-                        aria-haspopup="dialog"
-                        onclick={(event) => {
-                          event.stopPropagation();
-                          showDetail(record);
-                        }}><b>{record.user_name || record.user_id}</b></button
-                      >
-                      <span class="sub mono">{record.id.slice(0, 8)}</span>
-                    </th>
-                    <td>
-                      <span class="line"
-                        ><b>{record.room_name || "教室借用"}</b></span
-                      >
-                    </td>
-                    <td>
-                      <span class="line figure t"
-                        >{formatTime(record.starts_at)}–{formatTime(
-                          record.ends_at,
-                        )}</span
-                      >
-                      <span class="sub"
-                        >{shortDate(
-                          day(record.starts_at),
-                        )}{#if tab === "pending" && record.urgent}<span
-                            class="urgent-chip"
-                            use:tooltip={"下一個上班日結束前開始"}>急</span
-                          >{/if}</span
-                      >
-                    </td>
-                    {#if tab !== "keys"}
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                    <tr
+                      data-motion="item"
+                      class="clickable"
+                      class:urgent={tab === "pending" && record.urgent}
+                      out:leaveRow
+                      animate:flip={closeRows()}
+                      onclick={() => showDetail(record)}
+                    >
+                      <th scope="row">
+                        <button
+                          type="button"
+                          class="line open"
+                          aria-haspopup="dialog"
+                          onclick={(event) => {
+                            event.stopPropagation();
+                            showDetail(record);
+                          }}><b>{record.user_name || record.user_id}</b></button
+                        >
+                        <span class="sub mono">{record.id.slice(0, 8)}</span>
+                      </th>
+                      <td>
+                        <span class="line"
+                          ><b>{record.room_name || "教室借用"}</b></span
+                        >
+                      </td>
                       <td>
                         <span class="line figure t"
-                          >{formatTime(record.created_at)}</span
+                          >{formatTime(record.starts_at)}–{formatTime(
+                            record.ends_at,
+                          )}</span
                         >
                         <span class="sub"
-                          >{shortDate(day(record.created_at))}</span
+                          >{shortDate(
+                            day(record.starts_at),
+                          )}{#if tab === "pending" && record.urgent}<span
+                              class="urgent-chip"
+                              use:tooltip={"下一個上班日結束前開始"}>急</span
+                            >{/if}</span
                         >
                       </td>
-                    {/if}
-                    <td class="num">
-                      <span class="line figure t">{record.attendees}</span>
-                    </td>
-                    {#if tab !== "keys"}
+                      {#if tab !== "keys"}
+                        <td>
+                          <span class="line figure t"
+                            >{formatTime(record.created_at)}</span
+                          >
+                          <span class="sub"
+                            >{shortDate(day(record.created_at))}</span
+                          >
+                        </td>
+                      {/if}
+                      <td class="num">
+                        <span class="line figure t">{record.attendees}</span>
+                      </td>
+                      {#if tab !== "keys"}
+                        <td>
+                          <span class="line">{record.purpose}</span>
+                          {#if note}<span class="sub">{note}</span>{/if}
+                        </td>
+                      {/if}
                       <td>
-                        <span class="line">{record.purpose}</span>
-                        {#if note}<span class="sub">{note}</span>{/if}
-                      </td>
-                    {/if}
-                    <td>
-                      <span class="line box">
-                        {#if tab === "pending"}
-                          {@const held = heldConflicts(record).length}
-                          {@const waiting = waitingConflicts(record).length}
-                          {#if isExpired(record, now)}
-                            <Light tone="off" label="已逾期" size="sm" />
-                          {:else if held}
-                            <Light
-                              tone="busy"
-                              label="與已核准借用衝突"
-                              size="sm"
-                            />
-                          {:else if waiting}
-                            <Light
-                              tone="wait"
-                              label="與 {waiting} 筆審核中重疊"
-                              size="sm"
-                            />
-                          {:else}
-                            <Light tone="ok" label="無衝突" size="sm" />
-                          {/if}
-                        {:else}
-                          <Light
-                            tone={lamp.tone}
-                            label={lamp.label}
-                            pulse={lamp.pulse}
-                            size="sm"
-                          />
-                        {/if}
-                      </span>
-                      {#if tab !== "pending" && lamp.detail}<span class="sub"
-                          >{lamp.detail}</span
-                        >{/if}
-                    </td>
-                    {#if tab !== "records"}
-                      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-                      <td onclick={(event) => event.stopPropagation()}>
-                        <div class="line box actions">
-                          {#each actions as action (action.next)}
-                            {@const blocked = blockedReason(
-                              record,
-                              action,
-                              now,
-                            )}
-                            <span use:tooltip={blocked}>
-                              <Button
-                                variant={action.variant}
+                        <span class="line box">
+                          {#if tab === "pending"}
+                            {@const held = heldConflicts(record).length}
+                            {@const waiting = waitingConflicts(record).length}
+                            {#if isExpired(record, now)}
+                              <Light tone="off" label="已逾期" size="sm" />
+                            {:else if held}
+                              <Light
+                                tone="busy"
+                                label="與已核准借用衝突"
                                 size="sm"
-                                disabled={busy === record.id || !!blocked}
-                                onclick={() => openAction(record, action)}
-                                >{action.label}</Button
-                              >
-                            </span>
-                          {/each}
-                          {#if tab === "keys" && isOverdue(record, now)}
-                            <Button
-                              variant="danger"
+                              />
+                            {:else if waiting}
+                              <Light
+                                tone="wait"
+                                label="與 {waiting} 筆審核中重疊"
+                                size="sm"
+                              />
+                            {:else}
+                              <Light tone="ok" label="無衝突" size="sm" />
+                            {/if}
+                          {:else}
+                            <Light
+                              tone={lamp.tone}
+                              label={lamp.label}
+                              pulse={lamp.pulse}
                               size="sm"
-                              onclick={() => recordViolation(record)}
-                              >記錄違規</Button
-                            >
-                          {:else if !actions.length}
-                            <span class="dash">—</span>
+                            />
                           {/if}
-                        </div>
+                        </span>
+                        {#if tab !== "pending" && lamp.detail}<span class="sub"
+                            >{lamp.detail}</span
+                          >{/if}
                       </td>
-                    {/if}
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+                      {#if tab !== "records"}
+                        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                        <td onclick={(event) => event.stopPropagation()}>
+                          <div class="line box actions">
+                            {#each actions as action (action.next)}
+                              {@const blocked = blockedReason(
+                                record,
+                                action,
+                                now,
+                              )}
+                              <span use:tooltip={blocked}>
+                                <Button
+                                  variant={action.variant}
+                                  size="sm"
+                                  disabled={busy === record.id || !!blocked}
+                                  onclick={() => openAction(record, action)}
+                                  >{action.label}</Button
+                                >
+                              </span>
+                            {/each}
+                            {#if tab === "keys" && isOverdue(record, now)}
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onclick={() => recordViolation(record)}
+                                >記錄違規</Button
+                              >
+                            {:else if !actions.length}
+                              <span class="dash">—</span>
+                            {/if}
+                          </div>
+                        </td>
+                      {/if}
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+            {#if filtering}<RefreshVeil />{/if}
           </div>
           {@render pagerFoot(
             tab === "pending"
@@ -1789,28 +1934,47 @@
   {/if}
 </ConfirmModal>
 
+{#if batchPickerOpen}
+  <BatchReviewPicker
+    filters={roomFilters}
+    {reviewCheck}
+    onclose={() => (batchPickerOpen = false)}
+    oncomplete={refreshAfterBatchReview}
+  />
+{/if}
+
 <style>
+  .reservation-toolbar {
+    display: grid;
+    align-items: end;
+    gap: 12px;
+  }
+  .batch-action {
+    white-space: nowrap;
+  }
+  .table-surface {
+    position: relative;
+    --refresh-veil-inset: 0;
+  }
+  @media (min-width: 761px) {
+    .reservation-toolbar.with-batch {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+  }
   .page {
     display: flex;
     flex-direction: column;
     gap: 20px;
     margin-top: 24px;
   }
-  .inline-filter {
+  .status-filter {
+    flex: 0 1 120px;
+    min-width: 114px;
+  }
+  .filter-error {
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 14px;
-    font-weight: 700;
-  }
-  /* The word beside it names the control; its own label is for readers. */
-  .inline-filter :global(.field-label) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .note {
     margin: 0;
