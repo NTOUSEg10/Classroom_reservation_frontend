@@ -56,6 +56,12 @@
   import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
   import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
+  import BatchRejectPicker from "#lib/ui/BatchRejectPicker.svelte";
+  import {
+    addReservationRoomFilters,
+    savedReservationRoomFilters,
+    saveReservationRoomFilters,
+  } from "#lib/ui/reservationRoomFilters.ts";
   import {
     handOverBlock,
     isOverdue,
@@ -81,7 +87,6 @@
   };
   type Confirm =
     | { kind: "status"; record: Reservation; action: Action }
-    | { kind: "batch-reject"; records: Reservation[] }
     | { kind: "suspend"; user: Profile }
     | { kind: "resolve"; violation: Violation }
     | { kind: "violation" }
@@ -96,19 +101,73 @@
     "maps",
   ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
+  const initialRoomFilters = savedReservationRoomFilters();
+  let roomFilters = $state(initialRoomFilters);
+  let buildingDraft = $state(initialRoomFilters.building);
+  let roomQueryDraft = $state(initialRoomFilters.roomQuery);
+  let buildings = $state<string[]>([]);
+  let batchPickerOpen = $state(false);
+  const buildingOptions = $derived([
+    { value: "", label: "所有系館" },
+    ...[...new Set([...buildings, roomFilters.building].filter(Boolean))].map(
+      (value) => ({ value, label: value }),
+    ),
+  ]);
+
+  function applyRoomFilters() {
+    roomFilters = { building: buildingDraft, roomQuery: roomQueryDraft.trim() };
+    roomQueryDraft = roomFilters.roomQuery;
+    saveReservationRoomFilters(roomFilters);
+    recordOffset = 0;
+    void load();
+  }
+
+  function clearRoomFilters() {
+    buildingDraft = "";
+    roomQueryDraft = "";
+    applyRoomFilters();
+  }
+
+  async function loadBuildings() {
+    try {
+      await initialize();
+      if (!active || $profile?.role !== "admin") return;
+      const result = await api<{ items: string[] }>(
+        "/admin/reservations/buildings",
+      );
+      if (active) buildings = result.items;
+    } catch (cause) {
+      if (active) showToast(message(cause), "error");
+    }
+  }
+
+  function finishBatchReject(result: {
+    rejected_ids: string[];
+    skipped_ids: string[];
+  }) {
+    batchPickerOpen = false;
+    recordOffset = 0;
+    void load(true);
+    void refreshNotifications().catch(() => {});
+    showToast(
+      `已拒絕 ${result.rejected_ids.length} 筆申請。` +
+        (result.skipped_ids.length
+          ? `另有 ${result.skipped_ids.length} 筆已處理或找不到。`
+          : ""),
+    );
+  }
   // Fixed column widths shared by each table and its loading skeleton.
   const recordColumns: Column[] = $derived(
     tab === "pending"
       ? [
-          { label: "選取", width: "6%" },
           { label: "申請人", width: "10%" },
           { label: "教室", width: "11%" },
-          { label: "時段", width: "12%" },
+          { label: "時段", width: "13%" },
           { label: "登記時間", width: "10%" },
           { label: "人數", width: "6%", num: true },
-          { label: "借用事由", width: "13%" },
+          { label: "借用事由", width: "14%" },
           { label: "檢查", width: "14%" },
-          { label: "操作", width: "18%" },
+          { label: "操作", width: "22%" },
         ]
       : tab === "keys"
         ? [
@@ -136,22 +195,8 @@
     { label: "操作", width: "32%" },
   ];
 
-  let expandedPurpose = $state<string | null>(null);
-  let selectedReviews = $state<Reservation[]>([]);
-  const selectedReviewIds = $derived(
-    new Set(selectedReviews.map((record) => record.id)),
-  );
-  const MAX_BATCH_REJECT = 100;
-
-  function togglePurpose(id: string) {
-    expandedPurpose = expandedPurpose === id ? null : id;
-  }
-  function selectReview(record: Reservation, checked: boolean) {
-    selectedReviews = checked
-      ? [...selectedReviews, record]
-      : selectedReviews.filter((item) => item.id !== record.id);
-  }
-
+  // A row shows the purpose and the newest reply; the detail sheet
+  // (opened from the purpose) shows all of it.
   let detail = $state<Reservation | null>(null);
   let detailOpen = $state(false);
   function showDetail(record: Reservation) {
@@ -450,14 +495,17 @@
         ? `admin:violations:${limit}:${violationOffset}`
         : tab === "maps"
           ? "admin:rooms"
-          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? keyScope : ""}:${limit}:${recordOffset}`;
+          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? keyScope : ""}:${limit}:${recordOffset}:${JSON.stringify(roomFilters)}`;
   // The open tab's rows, from the server, at the current page.
   async function fetchTab(): Promise<Snapshot> {
     if (listsRecords(tab)) {
-      const params = new URLSearchParams({
-        limit: String(limit),
-        offset: String(recordOffset),
-      });
+      const params = addReservationRoomFilters(
+        new URLSearchParams({
+          limit: String(limit),
+          offset: String(recordOffset),
+        }),
+        roomFilters,
+      );
       if (tab === "pending") params.set("status", "pending");
       else if (tab === "keys") {
         params.set("keys", "true");
@@ -604,6 +652,9 @@
     pending = null;
   }
   onMount(() => autoRefresh(refresh));
+  $effect(() => {
+    if ($profile?.role === "admin") untrack(() => void loadBuildings());
+  });
   // From a notification: open that booking's detail once, on the tab that
   // handles it (逾時未還 → 鑰匙, where 記錄違規 is next to it).
   $effect(() => {
@@ -632,8 +683,6 @@
 
   function changeTab() {
     replaceState(tabHref(page.url, tab, "pending"), page.state);
-    expandedPurpose = null;
-    selectedReviews = [];
     // 借用審核, 鑰匙 and 借用紀錄 share the record list: its size is unknown.
     recordTotal = 0;
     recordOffset = 0;
@@ -668,38 +717,6 @@
     showToast(text);
   }
 
-  async function batchReject(items: Reservation[]) {
-    busy = "batch-reject";
-    modalError = "";
-    try {
-      const result = await api<{
-        rejected_ids: string[];
-        skipped_ids: string[];
-      }>("/admin/reservations/batch-reject", {
-        method: "POST",
-        body: json({
-          reservation_ids: items.map((item) => item.id),
-          reason: reason.trim(),
-        }),
-      });
-      selectedReviews = [];
-      expandedPurpose = null;
-      recordOffset = 0;
-      await load(true);
-      done(
-        `已拒絕 ${result.rejected_ids.length} 筆申請。` +
-          (result.skipped_ids.length
-            ? `另有 ${result.skipped_ids.length} 筆已處理或找不到。`
-            : ""),
-      );
-      void refreshNotifications().catch(() => {});
-    } catch (cause) {
-      modalError = message(cause);
-    } finally {
-      busy = "";
-    }
-  }
-
   async function updateStatus(record: Reservation, action: Action) {
     if (action.next === "rejected" && !reason.trim()) {
       modalError = "拒絕申請時，請填寫原因。";
@@ -725,10 +742,6 @@
               : {}),
           }),
         },
-      );
-      selectedReviews = selectedReviews.filter(
-        (item) =>
-          item.id !== record.id && !updated.rejected_ids?.includes(item.id),
       );
       await load(true);
       await refreshNotifications();
@@ -883,7 +896,6 @@
     if (!confirm) return;
     if (confirm.kind === "status")
       void updateStatus(confirm.record, confirm.action);
-    else if (confirm.kind === "batch-reject") void batchReject(confirm.records);
     else if (confirm.kind === "suspend") void suspend(confirm.user);
     else if (confirm.kind === "resolve") void resolve(confirm.violation.id);
     else if (confirm.kind === "violation") void addViolation();
@@ -902,12 +914,6 @@
   const modal = $derived.by(() => {
     if (!confirm)
       return { title: "", label: "確認", variant: "board" as const };
-    if (confirm.kind === "batch-reject")
-      return {
-        title: `拒絕這 ${confirm.records.length} 筆申請？`,
-        label: "確認批次駁回",
-        variant: "danger" as const,
-      };
     if (confirm.kind === "status") {
       const { action } = confirm;
       return {
@@ -1074,23 +1080,41 @@
       {/snippet}
     </Tabs>
 
-    {#if tab === "pending" && (records.length || selectedReviews.length)}
-      <div class="batch-toolbar" role="group" aria-label="批次駁回">
-        <span aria-live="polite">已選 {selectedReviews.length} 筆申請</span>
-        <Button
-          variant="danger"
-          size="sm"
-          disabled={selectedReviews.length < 2 || !!busy || loading}
-          onclick={() =>
-            ask({ kind: "batch-reject", records: selectedReviews })}
-          >批次駁回</Button
+    {#if listsRecords(tab)}
+      <div class="reservation-toolbar">
+        <form
+          class="room-filters"
+          onsubmit={(event) => {
+            event.preventDefault();
+            applyRoomFilters();
+          }}
         >
-        {#if selectedReviews.length}
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!!busy}
-            onclick={() => (selectedReviews = [])}>清除選取</Button
+          <div class="building-filter">
+            <Select
+              label="系館"
+              options={buildingOptions}
+              bind:value={buildingDraft}
+            />
+          </div>
+          <label class="room-query">
+            <span>教室名稱或代碼</span>
+            <input
+              type="search"
+              placeholder="例如 INS201"
+              maxlength="120"
+              bind:value={roomQueryDraft}
+            />
+          </label>
+          <Button type="submit" variant="primary">套用篩選</Button>
+          {#if buildingDraft || roomQueryDraft || roomFilters.building || roomFilters.roomQuery}
+            <Button variant="secondary" onclick={clearRoomFilters}
+              >清除篩選</Button
+            >
+          {/if}
+        </form>
+        {#if tab === "pending"}
+          <Button variant="danger" onclick={() => (batchPickerOpen = true)}
+            >批次駁回</Button
           >
         {/if}
       </div>
@@ -1126,7 +1150,8 @@
                   {@const lamp = lampForReservation(record, now)}
                   {@const note = latestReply(record)}
                   {@const actions = actionsFor(record, tab)}
-                  <!-- The name button provides the same action by keyboard. -->
+                  <!-- A row opens its detail sheet on click; keyboard users
+                       get the same from the name button in its first cell. -->
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
                   <tr
                     data-motion="item"
@@ -1134,42 +1159,16 @@
                     class:urgent={tab === "pending" && record.urgent}
                     out:leaveRow
                     animate:flip={closeRows()}
-                    onclick={() =>
-                      tab === "pending"
-                        ? togglePurpose(record.id)
-                        : showDetail(record)}
+                    onclick={() => showDetail(record)}
                   >
-                    {#if tab === "pending"}
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label="選取 {record.user_name ||
-                            record.user_id} 的借用申請 {record.id.slice(0, 8)}"
-                          checked={selectedReviewIds.has(record.id)}
-                          disabled={!!busy ||
-                            (selectedReviews.length >= MAX_BATCH_REJECT &&
-                              !selectedReviewIds.has(record.id))}
-                          onclick={(event) => event.stopPropagation()}
-                          onchange={(event) =>
-                            selectReview(record, event.currentTarget.checked)}
-                        />
-                      </td>
-                    {/if}
                     <th scope="row">
                       <button
                         type="button"
                         class="line open"
-                        aria-haspopup={tab === "pending" ? undefined : "dialog"}
-                        aria-expanded={tab === "pending"
-                          ? expandedPurpose === record.id
-                          : undefined}
-                        aria-controls={tab === "pending"
-                          ? `review-purpose-${record.id}`
-                          : undefined}
+                        aria-haspopup="dialog"
                         onclick={(event) => {
                           event.stopPropagation();
-                          if (tab === "pending") togglePurpose(record.id);
-                          else showDetail(record);
+                          showDetail(record);
                         }}><b>{record.user_name || record.user_id}</b></button
                       >
                       <span class="sub mono">{record.id.slice(0, 8)}</span>
@@ -1207,31 +1206,7 @@
                     <td class="num">
                       <span class="line figure t">{record.attendees}</span>
                     </td>
-                    {#if tab === "pending"}
-                      <td>
-                        <span class="line">
-                          {expandedPurpose === record.id
-                            ? "借用事由"
-                            : "展開事由"}
-                        </span>
-                        <div
-                          id="review-purpose-{record.id}"
-                          hidden={expandedPurpose !== record.id}
-                        >
-                          {#if expandedPurpose === record.id}
-                            <p class="row-purpose">{record.purpose}</p>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onclick={(event) => {
-                                event.stopPropagation();
-                                showDetail(record);
-                              }}>查看詳情</Button
-                            >
-                          {/if}
-                        </div>
-                      </td>
-                    {:else if tab === "records"}
+                    {#if tab !== "keys"}
                       <td>
                         <span class="line">{record.purpose}</span>
                         {#if note}<span class="sub">{note}</span>{/if}
@@ -1312,7 +1287,7 @@
           </div>
           {@render pagerFoot(
             tab === "pending"
-              ? "急件優先，同類依登記時間排序。點列展開事由，勾選多筆可一起駁回。"
+              ? "標「急」的（下一個上班日結束前開始）排在前面；急件與一般各自依登記時間，先到先審。點一列可比較重疊的申請。"
               : tab === "keys"
                 ? keyScope === "today"
                   ? "依借用開始時間排序。「今天」列出今天開始的借用與所有尚未歸還的鑰匙。"
@@ -1672,18 +1647,7 @@
 </div>
 
 {#snippet confirmSummary()}
-  {#if confirm?.kind === "batch-reject"}
-    <ul class="batch-summary">
-      {#each confirm.records as record (record.id)}
-        <li>
-          <b>{record.user_name || record.user_id}</b>・{record.room_name ||
-            "教室借用"}・{formatDateTime(record.starts_at)}–{formatTime(
-            record.ends_at,
-          )}
-        </li>
-      {/each}
-    </ul>
-  {:else if confirm?.kind === "status"}
+  {#if confirm?.kind === "status"}
     {@const record = confirm.record}
     <p class="sum">
       <b>{record.room_name || "教室借用"}</b>・<b class="figure"
@@ -1803,73 +1767,74 @@
   summary={confirmSummary}
   confirmLabel={modal.label}
   confirmVariant={modal.variant}
-  confirmDisabled={confirm?.kind === "batch-reject"
-    ? reason.trim().length < 2
-    : confirm?.kind === "status" &&
-      ((confirm.action.next === "rejected" && !reason.trim()) ||
-        (confirm.action.next === "approved" &&
-          heldConflicts(confirm.record).length > 0))}
+  confirmDisabled={confirm?.kind === "status" &&
+    ((confirm.action.next === "rejected" && !reason.trim()) ||
+      (confirm.action.next === "approved" &&
+        heldConflicts(confirm.record).length > 0))}
   busy={busy !== ""}
   cancelLabel="返回"
   onconfirm={runConfirm}
 >
-  {#if confirm?.kind === "batch-reject" || (confirm?.kind === "status" && confirm.action.next === "rejected")}
-    <div class="presets" role="group" aria-label="常用拒絕原因">
-      {#each rejectReasons as preset (preset)}
-        <button
-          type="button"
-          class="preset"
-          class:on={reason === preset}
-          onclick={() => (reason = preset)}>{preset}</button
-        >
-      {/each}
-    </div>
-    <Field
-      label={confirm.kind === "batch-reject"
-        ? "共同拒絕原因（必填，會通知每位申請人）"
-        : "拒絕原因（必填，會通知申請人）"}
-      count={{ length: reason.length, max: 500 }}
-    >
-      <textarea
-        rows="3"
-        bind:value={reason}
-        maxlength="500"
-        placeholder="請說明無法核准的原因"></textarea>
-    </Field>
-  {:else if confirm?.kind === "status"}
-    <Field label="操作說明（選填）" count={{ length: reason.length, max: 500 }}>
-      <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
-    </Field>
-    {#if confirm.action.next === "approved"}
-      {@const held = heldConflicts(confirm.record)}
-      {@const waiting = waitingConflicts(confirm.record)}
-      {#if held.length}
-        <p class="sum warn">
-          此時段已有核准借用（{held
-            .map((c) => conflictText(c))
-            .join("、")}），無法核准，請改為拒絕。
-        </p>
-      {:else if waiting.length}
-        <div class="also-reject">
-          {#if rejectIds.length}
-            <p class="sum">
-              將一併拒絕 <b>{rejectIds.length}</b> 筆：{waiting
-                .filter((c) => rejectIds.includes(c.id))
-                .map((c) => conflictText(c))
-                .join("、")}
-            </p>
-            <Field
-              label="拒絕原因（會通知申請人）"
-              count={{ length: rejectReason.length, max: 500 }}
-            >
-              <input bind:value={rejectReason} maxlength="500" />
-            </Field>
-          {:else}
-            <p class="sum">
-              重疊的 {waiting.length} 筆審核中申請保留，之後再處理。
-            </p>
-          {/if}
-        </div>
+  {#if confirm?.kind === "status"}
+    {#if confirm.action.next === "rejected"}
+      <div class="presets" role="group" aria-label="常用拒絕原因">
+        {#each rejectReasons as preset (preset)}
+          <button
+            type="button"
+            class="preset"
+            class:on={reason === preset}
+            onclick={() => (reason = preset)}>{preset}</button
+          >
+        {/each}
+      </div>
+      <Field
+        label="拒絕原因（必填，會通知申請人）"
+        count={{ length: reason.length, max: 500 }}
+      >
+        <textarea
+          rows="3"
+          bind:value={reason}
+          maxlength="500"
+          placeholder="請說明無法核准的原因"></textarea>
+      </Field>
+    {:else}
+      <Field
+        label="操作說明（選填）"
+        count={{ length: reason.length, max: 500 }}
+      >
+        <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
+      </Field>
+      {#if confirm.action.next === "approved"}
+        {@const held = heldConflicts(confirm.record)}
+        {@const waiting = waitingConflicts(confirm.record)}
+        {#if held.length}
+          <p class="sum warn">
+            此時段已有核准借用（{held
+              .map((c) => conflictText(c))
+              .join("、")}），無法核准，請改為拒絕。
+          </p>
+        {:else if waiting.length}
+          <div class="also-reject">
+            {#if rejectIds.length}
+              <p class="sum">
+                將一併拒絕 <b>{rejectIds.length}</b> 筆：{waiting
+                  .filter((c) => rejectIds.includes(c.id))
+                  .map((c) => conflictText(c))
+                  .join("、")}
+              </p>
+              <Field
+                label="拒絕原因（會通知申請人）"
+                count={{ length: rejectReason.length, max: 500 }}
+              >
+                <input bind:value={rejectReason} maxlength="500" />
+              </Field>
+            {:else}
+              <p class="sum">
+                重疊的 {waiting.length} 筆審核中申請保留，之後再處理。
+              </p>
+            {/if}
+          </div>
+        {/if}
       {/if}
     {/if}
   {:else if confirm?.kind === "suspend" && !confirm.user.suspended}
@@ -1929,7 +1894,41 @@
   {/if}
 </ConfirmModal>
 
+{#if batchPickerOpen}
+  <BatchRejectPicker
+    filters={roomFilters}
+    onclose={() => (batchPickerOpen = false)}
+    oncomplete={finishBatchReject}
+  />
+{/if}
+
 <style>
+  .reservation-toolbar,
+  .room-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+  }
+  .reservation-toolbar {
+    justify-content: space-between;
+  }
+  .building-filter,
+  .room-query {
+    display: grid;
+    gap: 4px;
+    width: min(100%, 220px);
+    color: var(--text-soft);
+    font-weight: 700;
+  }
+  .room-query input {
+    height: var(--control-height);
+    width: 100%;
+    padding: 0 10px;
+    border: var(--border) solid var(--board);
+    background: var(--paper);
+    color: var(--text);
+  }
   .page {
     display: flex;
     flex-direction: column;
@@ -2022,9 +2021,9 @@
   .room-table {
     min-width: 620px;
   }
-  /* Keep room for the selection column and the review buttons. */
+  /* 借用審核 has eight columns and three buttons: wider before scrolling. */
   table.wide {
-    min-width: 1200px;
+    min-width: 1100px;
   }
   thead th {
     padding: 10px 14px;
@@ -2054,7 +2053,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The name opens the row's purpose or detail sheet. */
+  /* The purpose opens the detail sheet. */
   .line.open {
     width: fit-content;
     max-width: 100%;
@@ -2140,23 +2139,6 @@
   }
   .actions {
     gap: 6px;
-  }
-  .batch-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-  }
-  .batch-summary {
-    max-height: 180px;
-    overflow-y: auto;
-    margin: 0;
-    padding-inline-start: 22px;
-  }
-  .row-purpose {
-    margin: 0 0 8px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   .card {
     display: flex;
