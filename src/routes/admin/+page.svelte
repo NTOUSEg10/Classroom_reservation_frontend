@@ -783,7 +783,7 @@
         },
       );
       await load(true);
-      await refreshNotifications();
+      await refreshNotifications({ afterWrite: true });
       const rejected = updated.rejected_ids?.length ?? 0;
       done(
         `借用紀錄已更新為「${lampText(lampForStatus(updated.status))}」` +

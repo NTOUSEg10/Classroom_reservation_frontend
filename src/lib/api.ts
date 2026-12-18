@@ -30,7 +30,7 @@ let authStorageKey: string | undefined;
 let initialization: Promise<void> | undefined;
 let channel: RealtimeChannel | undefined;
 let notificationTimer: ReturnType<typeof setInterval> | undefined;
-let fetchingNotifications = false;
+let notificationRequest: { owner: string; promise: Promise<void> } | undefined;
 let notificationOwner: string | undefined;
 // Realtime is the delivery path; polling only covers its gaps: every 2s
 // while the channel is down (FRA-003 / NFR-005), every 30s once it is live,
@@ -65,6 +65,7 @@ function mutateAuth<T>(generation: number, work: () => Promise<T>): Promise<T> {
 const supersededSignIn = () => new Error("登入流程已變更，請重新登入。");
 
 function clearPrivateState() {
+  notificationRequest = undefined;
   forget();
   identity.set(null);
   profile.set(null);
@@ -178,20 +179,33 @@ export async function refreshIdentity(): Promise<AuthIdentity> {
 export async function refreshProfile() {
   await refreshIdentity();
 }
-export async function refreshNotifications() {
+export async function refreshNotifications({ afterWrite = false } = {}) {
   const owner = get(session)?.user.id;
-  if (!owner || fetchingNotifications) return;
-  fetchingNotifications = true;
-  try {
-    const result = await api<Collection<Notice>>(
-      "/notifications?limit=100&offset=0",
-    );
-    // Unchanged lists are not set again, so pages see real news only.
-    if (get(session)?.user.id === owner && !same(get(notices), result.items))
-      notices.set(result.items);
-  } finally {
-    fetchingNotifications = false;
+  if (!owner) return;
+  if (notificationRequest?.owner === owner) {
+    if (!afterWrite) return notificationRequest.promise;
+    // A request started before the write may still return the old list.
+    const generation = authGeneration;
+    await notificationRequest.promise.catch(() => {});
+    if (generation === authGeneration && get(session)?.user.id === owner)
+      return refreshNotifications();
+    return;
   }
+  const promise = api<Collection<Notice>>("/notifications?limit=100&offset=0")
+    .then((result) => {
+      if (
+        notificationRequest?.promise === promise &&
+        get(session)?.user.id === owner &&
+        !same(get(notices), result.items)
+      )
+        notices.set(result.items);
+    })
+    .finally(() => {
+      if (notificationRequest?.promise === promise)
+        notificationRequest = undefined;
+    });
+  notificationRequest = { owner, promise };
+  return promise;
 }
 function pollNotifications() {
   if (notificationTimer) clearInterval(notificationTimer);

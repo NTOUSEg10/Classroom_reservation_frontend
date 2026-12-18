@@ -755,4 +755,59 @@ describe("notification catch-up polling", () => {
     expect(changes).toHaveBeenCalledOnce();
     stop();
   });
+
+  it("keeps a second caller waiting for the current notification refresh", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (finish = resolve)),
+    );
+    const background = platform.refreshNotifications();
+    const loaded = vi.fn();
+    const foreground = platform.refreshNotifications().then(loaded);
+    await Promise.resolve();
+    try {
+      expect(polls()).toBe(1);
+      expect(loaded).not.toHaveBeenCalled();
+    } finally {
+      finish(Response.json({ items: [], total: 0 }));
+      await Promise.all([background, foreground]);
+    }
+    expect(loaded).toHaveBeenCalledOnce();
+  });
+
+  it("shares a failed refresh and allows the next attempt", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ detail: "通知暫時無法載入" }, { status: 503 }),
+    );
+    const results = await Promise.allSettled([
+      platform.refreshNotifications(),
+      platform.refreshNotifications(),
+    ]);
+    expect(polls()).toBe(1);
+    for (const result of results)
+      expect(result).toMatchObject({
+        status: "rejected",
+        reason: { message: "通知暫時無法載入" },
+      });
+    await platform.refreshNotifications();
+    expect(polls()).toBe(2);
+  });
+
+  it("gets a fresh list after marking a notice as read during a refresh", async () => {
+    const old = get(platform.notices);
+    const read = { ...old[0], read_at: "2026-12-18T14:00:00Z" };
+    let finish!: (response: Response) => void;
+    fetchMock
+      .mockImplementationOnce(
+        () => new Promise<Response>((resolve) => (finish = resolve)),
+      )
+      .mockResolvedValueOnce(Response.json({ items: [read], total: 1 }));
+    const background = platform.refreshNotifications();
+    const afterWrite = platform.refreshNotifications({ afterWrite: true });
+    expect(polls()).toBe(1);
+    finish(Response.json({ items: old, total: 1 }));
+    await Promise.all([background, afterWrite]);
+    expect(polls()).toBe(2);
+    expect(get(platform.notices)).toEqual([read]);
+  });
 });

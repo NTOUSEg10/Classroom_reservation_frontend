@@ -3,6 +3,7 @@
     initialize,
     notices,
     profile,
+    ready,
     api,
     json,
     message,
@@ -75,7 +76,7 @@
 
   $effect(() => {
     if ($profile?.id) void load();
-    else loading = false;
+    else loading = !$ready;
   });
 
   async function load() {
@@ -97,7 +98,7 @@
         method: "PATCH",
         body: json({}),
       });
-      await refreshNotifications();
+      await refreshNotifications({ afterWrite: true });
     } catch (cause) {
       showToast(message(cause), "error");
     } finally {
@@ -113,11 +114,11 @@
           method: "PATCH",
           body: json({}),
         });
-      await refreshNotifications();
+      await refreshNotifications({ afterWrite: true });
       showToast("已全部標為已讀。");
     } catch (cause) {
       showToast(message(cause), "error");
-      await refreshNotifications().catch(() => {});
+      await refreshNotifications({ afterWrite: true }).catch(() => {});
     } finally {
       busy = "";
     }
@@ -203,7 +204,7 @@
         />
         <PagerBone sizes={false} />
       </div>
-    {:else if error}
+    {:else if error && !$notices.length}
       <EmptyState
         icon="bell"
         tone="error"
