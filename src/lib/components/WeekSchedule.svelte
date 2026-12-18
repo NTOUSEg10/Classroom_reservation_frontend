@@ -8,13 +8,23 @@
     dateInput,
     formatTime,
   } from "#lib/time.ts";
-  import type { Room, Collection, Reservation } from "#lib/types.ts";
+  import type {
+    CourseBlock,
+    Room,
+    RoomSchedule,
+    Reservation,
+  } from "#lib/types.ts";
   import { motion } from "#lib/motion.ts";
   import { autoRefresh, same } from "#lib/refresh.ts";
   import { minutesInDay, weekdayLabel } from "#lib/ui/dates.ts";
-  // One room's approved / checked-out bookings for a Monday-first week.
+  type WeekEvent = Pick<Reservation, "id" | "starts_at" | "ends_at"> &
+    (
+      | { status: Reservation["status"]; title?: never }
+      | { status: "course"; title: string }
+    );
+
   let { room, date }: { room: Room; date: string } = $props();
-  let events = $state<Reservation[]>([]);
+  let events = $state<WeekEvent[]>([]);
   let error = $state("");
   let loading = $state(false);
   let weekOffset = $state(0);
@@ -49,11 +59,19 @@
       error = "";
     }
     try {
-      const result = await api<Collection<Reservation>>(
+      const result = await api<RoomSchedule>(
         `/rooms/${id}/schedule?${new URLSearchParams({ start: taipeiISO(dates[0], "00:00"), end: taipeiISO(addDays(dates[6], 1), "00:00"), pending: "true" })}`,
       );
       if (request !== generation) return;
-      if (!same(result.items, events)) events = result.items;
+      const courses = (result.courses ?? []).map(
+        (course: CourseBlock): WeekEvent => ({
+          ...course,
+          id: "course:" + course.starts_at + ":" + course.ends_at,
+          status: "course",
+        }),
+      );
+      const next = [...result.items, ...courses];
+      if (!same(next, events)) events = next;
       error = "";
     } catch (cause) {
       if (request === generation && !quiet) {
@@ -64,16 +82,16 @@
       if (request === generation && !quiet) loading = false;
     }
   }
-  function eventStyle(event: Reservation, day: string) {
+  function eventStyle(event: WeekEvent, day: string) {
     const from = Math.max(480, minutesInDay(event.starts_at, day));
     const to = Math.min(1320, minutesInDay(event.ends_at, day));
     return `top:${((from - 480) / 840) * 100}%;height:${Math.max(((to - from) / 840) * 100, 3)}%`;
   }
   // Shown minutes of an event on a day; under an hour gets one line only.
-  const shownMinutes = (event: Reservation, day: string) =>
+  const shownMinutes = (event: WeekEvent, day: string) =>
     Math.min(1320, minutesInDay(event.ends_at, day)) -
     Math.max(480, minutesInDay(event.starts_at, day));
-  const onDay = (event: Reservation, day: string) =>
+  const onDay = (event: WeekEvent, day: string) =>
     minutesInDay(event.starts_at, day) < 1320 &&
     minutesInDay(event.ends_at, day) > 480;
 </script>
@@ -126,10 +144,16 @@
             ></i>{/each}
           {#each events.filter( (event) => onDay(event, day) ) as event (event.id)}
             {@const range = `${formatTime(event.starts_at)}–${formatTime(event.ends_at)}`}
-            {@const word = event.status === "pending" ? "審核中" : "已占用"}
+            {@const word =
+              event.status === "course"
+                ? event.title
+                : event.status === "pending"
+                  ? "審核中"
+                  : "已占用"}
             <div
               class="event"
               class:wait={event.status === "pending"}
+              class:course={event.status === "course"}
               class:short={shownMinutes(event, day) < 60}
               data-motion="item"
               style={eventStyle(event, day)}
@@ -147,7 +171,7 @@
     {/each}
   </div>
   <p class="note" role="status">
-    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有借用或審核中的申請。{:else}紅色為已核准、已交付鑰匙的借用；橘色為審核中的申請。{/if}
+    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有課程或借用紀錄。{:else}紅色為課程或已占用時段，橘色為審核中的申請。{/if}
   </p>
 </section>
 
@@ -301,7 +325,15 @@
     padding-block: 0;
     white-space: nowrap;
   }
-  .event.short strong {
+  .event.short:not(.course) strong {
+    display: none;
+  }
+  .event.course strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .event.short.course span {
     display: none;
   }
   .event.short span {
@@ -339,7 +371,7 @@
       font-size: 11px;
       line-height: 1.15;
     }
-    .event strong {
+    .event:not(.course) strong {
       display: none;
     }
     .event span {

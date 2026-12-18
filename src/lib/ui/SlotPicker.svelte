@@ -47,6 +47,7 @@
   const kindLabel: Record<SegmentKind, string> = {
     past: "已過",
     busy: "已核准占用",
+    course: "課程占用",
     pending: "有人申請審核中",
     free: "可借",
   };
@@ -100,11 +101,13 @@
   const problem = $derived(
     check.past
       ? "開始時間已過，請重新選擇。"
-      : check.tooShort
-        ? "每次借用至少 30 分鐘。"
-        : check.tooLong
-          ? "單次借用最長 8 小時。"
-          : null,
+      : check.courseOverlap
+        ? "此時段有課程，請調整借用時間。"
+        : check.tooShort
+          ? "每次借用至少 30 分鐘。"
+          : check.tooLong
+            ? "單次借用最長 8 小時。"
+            : null,
   );
   $effect(() => {
     const text = problem;
@@ -128,7 +131,8 @@
     if (!part) return;
     const mine =
       value && minute >= value.start && minute < value.end ? value : null;
-    const overlaps = part.kind === "busy" || part.kind === "pending";
+    const overlaps =
+      part.kind === "course" || part.kind === "busy" || part.kind === "pending";
     tip = {
       x: Math.max(8, Math.min(box.width - 8, event.clientX - box.left)),
       text: mine
@@ -148,7 +152,10 @@
       已選 <span class="figure">{clockOf(start)}</span>–<span class="figure"
         >{clockOf(end)}</span
       >・{lengthLabel(end - start)}
-      {#if check.conflict}<span class="pending-note"
+      {#if check.courseOverlap}<span class="pending-note"
+          >與課程重疊，請改選時段。</span
+        >
+      {:else if check.conflict}<span class="pending-note"
           >與已核准的借用重疊，仍可送出申請。管理員核准時會再檢查時段。</span
         >
       {:else if check.pendingOverlap}<span class="pending-note"
@@ -331,6 +338,7 @@
     background: var(--past);
   }
   .part.busy,
+  .part.course,
   .swatch.busy {
     --stripe-color: var(--lamp-busy);
     background: repeating-linear-gradient(

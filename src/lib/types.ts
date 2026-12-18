@@ -105,6 +105,16 @@ export interface Collection<T> {
   items: T[];
   total?: number;
 }
+
+export interface CourseBlock {
+  starts_at: string;
+  ends_at: string;
+  title: string;
+}
+
+export type RoomSchedule = Collection<Reservation> & {
+  courses?: CourseBlock[];
+};
 export const statusLabels: Record<Status, string> = {
   pending: "申請中",
   approved: "已核准",
