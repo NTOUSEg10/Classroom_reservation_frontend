@@ -5,15 +5,18 @@
   import {
     initialize,
     identity,
+    config,
     session,
     profile,
     api,
     json,
     message,
     refreshIdentity,
+    updateProfile,
   } from "#lib/api.ts";
-  import type { Eligibility } from "#lib/types.ts";
+  import type { Eligibility, Profile } from "#lib/types.ts";
   import Button from "#lib/ui/Button.svelte";
+  import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
   import Field from "#lib/ui/Field.svelte";
   import Light from "#lib/ui/Light.svelte";
@@ -21,6 +24,12 @@
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
   import { showToast } from "#lib/ui/toast.ts";
   import PushSwitch from "#lib/ui/PushSwitch.svelte";
+  import Select from "#lib/ui/Select.svelte";
+
+  const departmentSearchKeywords: Record<string, string> = {
+    資訊工程學系: "資工 資工系",
+    航運管理學系: "航管 航管系",
+  };
 
   let loading = $state(true);
   let busy = $state(false);
@@ -30,6 +39,63 @@
   let phone = $state("");
   let department = $state("");
   let institutionalId = $state("");
+
+  let originalProfile = $state<Profile | null>(null);
+  let editedName = $state("");
+  let editedPhone = $state("");
+  let editedDepartment = $state("");
+  let editedProgram = $state("");
+  let editedYear = $state<number>();
+  let editedClass = $state("");
+  let savingProfile = $state(false);
+  let profileEditError = $state("");
+  let studyProgramError = $state("");
+  const editingProfile = $derived(
+    originalProfile !== null && originalProfile.id === $profile?.id,
+  );
+  const nameChanged = $derived(editedName.trim() !== originalProfile?.name);
+  const phoneChanged = $derived(editedPhone.trim() !== originalProfile?.phone);
+  const departments = $derived(Object.keys($config?.department_programs ?? {}));
+  const departmentOptions = $derived(
+    departments.map((department) => ({
+      value: department,
+      label: department,
+      keywords: departmentSearchKeywords[department],
+    })),
+  );
+  const programs = $derived(
+    departments.includes(editedDepartment)
+      ? $config?.department_programs?.[editedDepartment]
+      : undefined,
+  );
+  const staffProgram = $derived($config?.staff_program);
+  const studyProgramOptions = $derived(
+    [...(programs ?? []), ...(staffProgram ? [staffProgram] : [])].map(
+      (program) => ({
+        value: program,
+        label: program,
+      }),
+    ),
+  );
+  const hasStudyYear = $derived(
+    !!editedProgram && editedProgram !== staffProgram,
+  );
+  const validStudyYear = $derived(
+    editedYear !== undefined &&
+      Number.isInteger(editedYear) &&
+      editedYear >= 1 &&
+      editedYear <= 32767,
+  );
+  const affiliationChanged = $derived(
+    originalProfile !== null &&
+      (editedDepartment !== originalProfile.department ||
+        editedProgram !== (originalProfile.study_program ?? "") ||
+        editedYear !== (originalProfile.study_year ?? undefined) ||
+        editedClass.trim() !== (originalProfile.class_name ?? "")),
+  );
+  const profileChanged = $derived(
+    nameChanged || phoneChanged || affiliationChanged,
+  );
 
   const points = $derived(eligibility?.violation_points ?? 0);
 
@@ -78,6 +144,84 @@
       busy = false;
     }
   }
+  function startProfileEdit() {
+    if (!$profile) return;
+    originalProfile = $profile;
+    editedName = $profile.name;
+    editedPhone = $profile.phone;
+    editedDepartment = $profile.department;
+    editedProgram = $profile.study_program ?? "";
+    editedYear = $profile.study_year ?? undefined;
+    editedClass = $profile.class_name ?? "";
+    profileEditError = "";
+  }
+
+  function resetStudyYear() {
+    editedYear = undefined;
+    editedClass = "";
+  }
+
+  function resetStudyProgram() {
+    studyProgramError = "";
+    editedProgram = "";
+    resetStudyYear();
+  }
+
+  function changeDepartment(department: string) {
+    if (department === editedDepartment) return;
+    editedDepartment = department;
+    resetStudyProgram();
+  }
+
+  function changeStudyProgram(program: string) {
+    if (program === editedProgram) return;
+    editedProgram = program;
+    studyProgramError = "";
+    resetStudyYear();
+  }
+
+  function closeProfileEdit() {
+    originalProfile = null;
+    editedName = "";
+    editedPhone = "";
+    editedDepartment = "";
+    resetStudyProgram();
+    profileEditError = "";
+  }
+
+  async function saveProfile() {
+    if (!editingProfile || savingProfile || !profileChanged) return;
+    if (affiliationChanged && !editedProgram) {
+      studyProgramError = "請選擇學制";
+      return;
+    }
+    const owner = $session?.user.id;
+    savingProfile = true;
+    profileEditError = "";
+    try {
+      const saved = await updateProfile({
+        name: nameChanged ? editedName.trim() : undefined,
+        phone: phoneChanged ? editedPhone.trim() : undefined,
+        affiliation: affiliationChanged
+          ? {
+              department: editedDepartment,
+              program: editedProgram,
+              year: hasStudyYear ? (editedYear ?? null) : null,
+              class_name: hasStudyYear ? editedClass.trim() || null : null,
+            }
+          : undefined,
+      });
+      if (saved) {
+        closeProfileEdit();
+        showToast("基本資料已更新。");
+      }
+    } catch (cause) {
+      if ($session?.user.id === owner) profileEditError = message(cause);
+    } finally {
+      savingProfile = false;
+    }
+  }
+
   async function verify() {
     busy = true;
     try {
@@ -217,7 +361,10 @@
     <div class="grid pairs">
       <section class="card" aria-labelledby="profile-title">
         <span class="eyebrow">PROFILE・基本資料</span>
-        <h2 id="profile-title">{$profile.name}</h2>
+        <div class="profile-heading">
+          <h2 id="profile-title">{$profile.name}</h2>
+          <Button onclick={startProfileEdit}>編輯基本資料</Button>
+        </div>
         <dl class="facts">
           <dt>校園證號</dt>
           <dd class="figure id">{$profile.institutional_id}</dd>
@@ -226,13 +373,19 @@
           <dt>聯絡電話</dt>
           <dd>{$profile.phone}</dd>
           <dt>系所 / 單位</dt>
-          <dd>{$profile.department}</dd>
+          <dd>
+            {$profile.department}
+            {#if $profile.study_program}
+              <span class="affiliation-detail">
+                {$profile.study_program}{#if $profile.study_year}・{$profile.study_year}
+                  年級{/if}{#if $profile.class_name}・{$profile.class_name}{/if}
+              </span>
+            {/if}
+          </dd>
           <dt>帳號角色</dt>
           <dd>{$profile.role === "admin" ? "系統管理員" : "借用人"}</dd>
         </dl>
-        <p class="hint">
-          目前無法在線上修改基本資料；如聯絡資料有誤，請聯絡平台管理員協助處理。
-        </p>
+        <p class="hint">校園證號需更正時，請聯絡平台管理員。</p>
       </section>
       <section class="card" aria-labelledby="eligibility-title">
         <span class="eyebrow">ELIGIBILITY・借用資格</span>
@@ -312,6 +465,103 @@
   {/if}
 </div>
 
+<ConfirmModal
+  open={editingProfile}
+  title="編輯基本資料"
+  confirmLabel="儲存"
+  form="profile-edit"
+  confirmDisabled={!profileChanged}
+  busy={savingProfile}
+  onclose={closeProfileEdit}
+>
+  {#if editingProfile}
+    <form
+      id="profile-edit"
+      class="form"
+      use:checks
+      onsubmit={(event) => {
+        event.preventDefault();
+        void saveProfile();
+      }}
+    >
+      <div class="pair">
+        <Field label="姓名">
+          <input
+            bind:value={editedName}
+            autocomplete="name"
+            maxlength="80"
+            disabled={savingProfile}
+            required
+          />
+        </Field>
+        <Field label="聯絡電話">
+          <input
+            type="tel"
+            bind:value={editedPhone}
+            autocomplete="tel"
+            minlength={phoneChanged ? 8 : undefined}
+            maxlength="24"
+            pattern={phoneChanged ? "\\+?[0-9 \\(\\)\\-]+" : undefined}
+            data-format="聯絡電話須為 8–24 個字元，可含空格、括號、連字號及開頭的 +"
+            disabled={savingProfile}
+            required={phoneChanged}
+          />
+        </Field>
+      </div>
+      <Select
+        label="系所／單位"
+        options={departmentOptions}
+        value={editedDepartment}
+        placeholder={editedDepartment
+          ? editedDepartment + "（原有資料）"
+          : "請選擇系所／單位"}
+        disabled={savingProfile || !departmentOptions.length}
+        searchable
+        visibleRows={5}
+        searchPlaceholder="搜尋系所名稱，例如 資訊或資工"
+        onchange={changeDepartment}
+      />
+      <Select
+        label="學制"
+        options={studyProgramOptions}
+        value={editedProgram}
+        placeholder={programs ? "請選擇學制" : "請先選擇系所／單位"}
+        disabled={savingProfile || !programs}
+        error={studyProgramError}
+        onchange={changeStudyProgram}
+      />
+      {#if hasStudyYear}
+        <div class="pair">
+          <Field label="年級" hint="填寫實際年級，延畢可填 5 以上。">
+            <input
+              type="number"
+              inputmode="numeric"
+              bind:value={editedYear}
+              min="1"
+              max="32767"
+              step="1"
+              placeholder="例如 5"
+              disabled={savingProfile}
+              required={affiliationChanged}
+            />
+          </Field>
+          <Field label="班級（選填）">
+            <input
+              bind:value={editedClass}
+              maxlength="40"
+              placeholder="例如 甲班"
+              disabled={savingProfile || !validStudyYear}
+            />
+          </Field>
+        </div>
+      {/if}
+      {#if profileEditError}
+        <p class="profile-error" role="alert">{profileEditError}</p>
+      {/if}
+    </form>
+  {/if}
+</ConfirmModal>
+
 <style>
   .page {
     display: flex;
@@ -367,6 +617,23 @@
     flex-direction: column;
     gap: 18px;
   }
+  .profile-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .profile-heading h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .profile-heading > :global(button) {
+    flex-shrink: 0;
+  }
+  .profile-error {
+    margin: 0;
+    color: var(--danger);
+  }
   .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -391,6 +658,11 @@
   }
   .facts .id {
     font-size: 22px;
+  }
+  .affiliation-detail {
+    display: block;
+    color: var(--text-muted);
+    font-size: 14px;
   }
   .facts.tight {
     grid-template-columns: 96px minmax(0, 1fr);

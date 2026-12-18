@@ -1,5 +1,11 @@
 import { get, writable } from "svelte/store";
-import type { Profile, Notice, Collection, AuthIdentity } from "./types";
+import type {
+  AcademicAffiliation,
+  Profile,
+  Notice,
+  Collection,
+  AuthIdentity,
+} from "./types";
 import { same } from "./refresh";
 import {
   createClient,
@@ -17,6 +23,8 @@ export interface PublicConfig {
   demo_data: boolean;
   /** Minutes after a booking ends before its key is 逾時未還. */
   return_grace_minutes?: number;
+  department_programs?: Record<string, string[]>;
+  staff_program?: string;
 }
 export const profile = writable<Profile | null>(null);
 export const identity = writable<AuthIdentity | null>(null);
@@ -148,10 +156,13 @@ export async function refreshIdentity(): Promise<AuthIdentity> {
   if (!current) throw new ApiError("請使用學校 Google 帳號登入。", 401);
   if (identityRequest?.token === current.access_token)
     return identityRequest.promise;
-  const promise = (async () => {
+  const isCurrent = () =>
+    identityRequest?.promise === promise &&
+    get(session)?.access_token === current.access_token;
+  const promise: Promise<AuthIdentity> = (async () => {
     try {
       const result = await api<AuthIdentity>("/auth/identity");
-      if (get(session)?.access_token === current.access_token) {
+      if (isCurrent()) {
         connectionError.set("");
         identity.set(result);
         profile.set(result.profile ?? null);
@@ -163,8 +174,7 @@ export async function refreshIdentity(): Promise<AuthIdentity> {
       }
       return result;
     } catch (error) {
-      if (get(session)?.access_token === current.access_token)
-        clearPrivateState();
+      if (isCurrent()) clearPrivateState();
       throw error;
     }
   })();
@@ -175,6 +185,30 @@ export async function refreshIdentity(): Promise<AuthIdentity> {
     if (identityRequest?.promise === promise) identityRequest = undefined;
   }
 }
+export async function updateProfile(
+  changes: Partial<Pick<Profile, "name" | "phone">> & {
+    affiliation?: AcademicAffiliation;
+  },
+): Promise<boolean> {
+  const owner = get(session)?.user.id;
+  if (!owner) throw new ApiError("請使用學校 Google 帳號登入。", 401);
+  const generation = authGeneration;
+  const updated = await api<Profile>("/me", {
+    method: "PATCH",
+    body: json(changes),
+  });
+  if (authGeneration !== generation || get(session)?.user.id !== owner)
+    return false;
+
+  // An identity read already in flight can still contain the previous profile.
+  identityRequest = undefined;
+  profile.set(updated);
+  identity.update((current) =>
+    current?.profile?.id === owner ? { ...current, profile: updated } : current,
+  );
+  return true;
+}
+
 export async function refreshProfile() {
   await refreshIdentity();
 }

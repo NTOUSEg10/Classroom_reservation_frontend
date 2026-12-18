@@ -687,6 +687,56 @@ describe("school Google PKCE and onboarding", () => {
   });
 });
 
+describe("profile updates", () => {
+  it("updates both profile stores even when an older identity read finishes later", async () => {
+    let finishIdentity!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishIdentity = resolve;
+        }),
+    );
+    const olderIdentity = platform.refreshIdentity();
+
+    const changes = { name: "更正姓名", phone: "0912345678" };
+    const updated = { ...borrower, ...changes };
+    fetchMock.mockImplementationOnce(async () => Response.json(updated));
+    await expect(platform.updateProfile(changes)).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/me",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+    );
+    finishIdentity(
+      Response.json({
+        email: "borrower@email.ntou.edu.tw",
+        onboarding_required: false,
+        profile: borrower,
+      }),
+    );
+    await olderIdentity;
+    expect(get(platform.profile)).toEqual(updated);
+    expect(get(platform.identity)?.profile).toEqual(updated);
+  });
+
+  it("ignores a save response that arrives after logout", async () => {
+    let finishSave!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    const pending = platform.updateProfile({ name: "更正姓名" });
+    await platform.signOut();
+    finishSave(Response.json({ ...borrower, name: "更正姓名" }));
+    await expect(pending).resolves.toBe(false);
+    await expectSignedOut();
+  });
+});
+
 describe("notification catch-up polling", () => {
   const polls = () =>
     fetchMock.mock.calls.filter(([path]) =>

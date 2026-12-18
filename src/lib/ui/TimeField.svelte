@@ -37,6 +37,7 @@
   let open = $state(false);
   let typed = $state<string | null>(null);
   let active = $state(0);
+  let keyboardNavigation = $state(false);
 
   // Typing narrows the list: "1" → 10–19, "9" → 09 (single digit as itself).
   const matches = (option: number, text: string) =>
@@ -55,6 +56,7 @@
     const text = typed ?? (value === null ? "" : pad(value));
     input.focus();
     typed = text.slice(0, -1);
+    keyboardNavigation = false;
     open = true;
     active = 0;
     await tick();
@@ -82,6 +84,7 @@
 
   function show() {
     if (disabled) return;
+    keyboardNavigation = false;
     open = true;
     const index = shown.findIndex((option) => option === value);
     active = index >= 0 ? index : 0;
@@ -92,6 +95,7 @@
       .replace(/\D/g, "")
       .slice(0, 2);
     typed = digits;
+    keyboardNavigation = false;
     open = true;
     active = 0;
     if (digits.length === 2) commit(Number(digits), true);
@@ -113,7 +117,12 @@
       onback();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!open) return show();
+      if (!open) {
+        show();
+        keyboardNavigation = true;
+        return;
+      }
+      keyboardNavigation = true;
       const step = event.key === "ArrowDown" ? 1 : -1;
       active = Math.max(0, Math.min(shown.length - 1, active + step));
     } else if (event.key === "Enter") {
@@ -175,7 +184,7 @@
           id="{id}-option-{index}"
           role="option"
           aria-selected={option === value}
-          class:active={index === active}
+          class:keyboard-active={keyboardNavigation && index === active}
           onpointerdown={(event) => {
             // Keep focus in the input; commit before blur fires.
             event.preventDefault();
@@ -252,9 +261,15 @@
     text-align: center;
     cursor: pointer;
   }
-  li.active {
-    background: var(--gold-pale);
-    box-shadow: inset 4px 0 0 var(--gold-line);
+  @media (any-hover: hover) {
+    li:hover {
+      background: var(--gold-pale);
+      box-shadow: inset 4px 0 0 var(--gold-line);
+    }
+  }
+  li.keyboard-active {
+    outline: 2px solid var(--board);
+    outline-offset: -2px;
   }
   li[aria-selected="true"] {
     font-weight: 700;

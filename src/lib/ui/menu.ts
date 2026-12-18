@@ -11,6 +11,9 @@ function px(name: string, fallback: number) {
 export function fitMenu(node: HTMLElement) {
   const control = node.offsetParent ?? node.parentElement;
   if (!control) return;
+  const dialog = node.closest("dialog");
+  if (dialog && typeof node.showPopover === "function")
+    return floatInDialog(node, control, dialog);
   const box = control.getBoundingClientRect();
   const height = node.getBoundingClientRect().height + 4;
   const below = window.innerHeight - px("--footer-height", 44) - box.bottom;
@@ -20,4 +23,69 @@ export function fitMenu(node: HTMLElement) {
   // Opened upward, the menu keeps its first height while a search narrows
   // it, so the search box above the options stays where it was.
   if (up) node.style.height = `${height - 4}px`;
+}
+
+// A top-layer menu can overlap the fields in a scrollable dialog.
+function floatInDialog(
+  node: HTMLElement,
+  control: Element,
+  dialog: HTMLDialogElement,
+) {
+  const gap = 4;
+  const edge = 8;
+  const viewport = window.visualViewport;
+  node.popover = "manual";
+  Object.assign(node.style, {
+    position: "fixed",
+    inset: "auto",
+    minWidth: "0",
+    margin: "0",
+  });
+  node.style.width = control.getBoundingClientRect().width + "px";
+  node.showPopover();
+  const preferredHeight = node.offsetHeight;
+
+  function place() {
+    const box = control.getBoundingClientRect();
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const viewportLeft = viewport?.offsetLeft ?? 0;
+    const viewportHeight = viewport?.height ?? window.innerHeight;
+    const viewportWidth = viewport?.width ?? window.innerWidth;
+    const width = Math.min(box.width, viewportWidth - 2 * edge);
+    const topEdge = viewportTop + edge;
+    const bottomEdge = viewportTop + viewportHeight - edge;
+    const below = bottomEdge - box.bottom - gap;
+    const above = box.top - gap - topEdge;
+    const up = preferredHeight > below && above > below;
+
+    node.style.width = width + "px";
+    node.style.maxHeight = Math.max(0, up ? above : below) + "px";
+    node.style.left =
+      Math.max(
+        viewportLeft + edge,
+        Math.min(box.left, viewportLeft + viewportWidth - edge - width),
+      ) + "px";
+    node.style.top =
+      (up ? box.top - gap - node.offsetHeight : box.bottom + gap) + "px";
+  }
+
+  place();
+  const resize = new ResizeObserver(place);
+  resize.observe(node);
+  resize.observe(control);
+  resize.observe(dialog);
+  window.addEventListener("resize", place);
+  window.addEventListener("scroll", place, true);
+  viewport?.addEventListener("resize", place);
+  viewport?.addEventListener("scroll", place);
+
+  return {
+    destroy() {
+      resize.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+    },
+  };
 }

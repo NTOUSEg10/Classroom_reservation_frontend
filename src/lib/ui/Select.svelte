@@ -22,6 +22,7 @@
     loading = false,
     suggested = false,
     searchable = false,
+    visibleRows,
     plain = false,
     searchPlaceholder = "輸入以搜尋",
     onsearch,
@@ -45,6 +46,8 @@
     plain?: boolean;
     /** Show a search box above the options (matches label, hint, keywords). */
     searchable?: boolean;
+    /** Fix the option list height, including when a search finds fewer rows. */
+    visibleRows?: number;
     searchPlaceholder?: string;
     /** Search done by the host (e.g. on the server): called with each
      * query, including "" on open; `options` are then shown as given. */
@@ -66,6 +69,7 @@
 
   let open = $state(false);
   let active = $state(0);
+  let keyboardNavigation = $state(false);
   let root: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
   let list: HTMLUListElement | undefined = $state();
@@ -85,13 +89,14 @@
   );
   const selected = $derived(options.find((option) => option.value === value));
 
-  async function show(start?: number) {
+  async function show(start?: number, byKeyboard = false) {
     if (disabled || (!options.length && !onsearch)) return;
     query = "";
     onsearch?.("");
     await tick();
     const at = start ?? selectedIndex;
     active = at >= 0 ? at : 0;
+    keyboardNavigation = byKeyboard;
     open = true;
     await tick();
     (searchable ? search : list)?.focus();
@@ -109,9 +114,11 @@
     hide();
   }
   function move(index: number) {
+    keyboardNavigation = true;
     active = Math.max(0, Math.min(shown.length - 1, index));
   }
   function searchKey(event: KeyboardEvent) {
+    if (event.isComposing) return;
     // Typing goes into the box; only list keys are taken over.
     if (event.key === "Home" || event.key === "End" || event.key === " ")
       return;
@@ -123,7 +130,7 @@
     if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
       event.preventDefault();
       const fallback = event.key === "ArrowUp" ? options.length - 1 : 0;
-      show(selectedIndex >= 0 ? selectedIndex : fallback);
+      show(selectedIndex >= 0 ? selectedIndex : fallback, true);
     } else if (searchable && event.key.length === 1 && event.key !== " ") {
       // Start typing on the closed control: open and search for it.
       event.preventDefault();
@@ -169,7 +176,7 @@
         const match = order.find((option) =>
           option.label.toLowerCase().startsWith(key),
         );
-        if (match) active = shown.indexOf(match);
+        if (match) move(shown.indexOf(match));
         break;
       }
     }
@@ -242,6 +249,7 @@
                 : undefined}
               oninput={() => {
                 active = 0;
+                keyboardNavigation = false;
                 onsearch?.(query);
               }}
               onkeydown={searchKey}
@@ -254,6 +262,8 @@
             bind:this={list}
             id={listId}
             role="listbox"
+            class:fixed-rows={visibleRows !== undefined}
+            style:--visible-rows={visibleRows}
             tabindex="-1"
             aria-labelledby={labelId}
             aria-activedescendant={searchable || !shown.length
@@ -271,8 +281,11 @@
                 id={optionId(index)}
                 role="option"
                 aria-selected={option.value === value}
-                class:active={index === active}
-                onpointermove={() => (active = index)}
+                class:keyboard-active={keyboardNavigation && index === active}
+                onpointermove={() => {
+                  active = index;
+                  keyboardNavigation = false;
+                }}
                 onpointerdown={(event) => event.preventDefault()}
                 onclick={() => choose(index)}
               >
@@ -412,6 +425,13 @@
     border: var(--border) solid var(--board); /* flat: no offset shadow under a menu */
     animation: drop var(--duration-base) var(--ease-out);
   }
+  .pop:global(:popover-open) {
+    display: flex;
+    flex-direction: column;
+  }
+  .pop:global(:popover-open) .search {
+    flex: none;
+  }
   .pop:global([data-side="up"]) {
     top: auto;
     bottom: calc(100% + 4px);
@@ -440,11 +460,17 @@
     box-shadow: inset 0 -3px 0 var(--gold-line);
   }
   ul {
+    min-height: 0;
     max-height: 280px;
     overflow-y: auto;
     margin: 0;
     padding: 4px 0;
     list-style: none;
+  }
+  ul.fixed-rows {
+    height: calc(var(--visible-rows) * var(--control-height));
+    max-height: none;
+    padding-block: 0;
   }
   li.none {
     padding: 10px 12px;
@@ -463,9 +489,15 @@
     padding: 0 12px 0 8px;
     cursor: pointer;
   }
-  li.active {
-    background: var(--gold-pale);
-    box-shadow: inset 4px 0 0 var(--gold-line);
+  @media (any-hover: hover) {
+    li[role="option"]:hover {
+      background: var(--gold-pale);
+      box-shadow: inset 4px 0 0 var(--gold-line);
+    }
+  }
+  li.keyboard-active {
+    outline: 2px solid var(--board);
+    outline-offset: -2px;
   }
   li[aria-selected="true"] {
     font-weight: 700;
