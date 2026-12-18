@@ -793,6 +793,23 @@ describe("notification catch-up polling", () => {
     expect(polls()).toBe(2);
   });
 
+  it("keeps the cached notices after a background failure and clears the error after recovery", async () => {
+    const cached = get(platform.notices);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ detail: "通知暫時無法載入" }, { status: 503 }),
+      )
+      .mockResolvedValueOnce(Response.json({ items: cached, total: 1 }));
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(get(platform.notices)).toEqual(cached);
+    expect(get(platform.notificationError)).toBe("通知暫時無法載入");
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(get(platform.notices)).toEqual(cached);
+    expect(get(platform.notificationError)).toBe("");
+  });
+
   it("gets a fresh list after marking a notice as read during a refresh", async () => {
     const old = get(platform.notices);
     const read = { ...old[0], read_at: "2026-12-18T14:00:00Z" };

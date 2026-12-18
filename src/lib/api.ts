@@ -22,6 +22,7 @@ export const profile = writable<Profile | null>(null);
 export const identity = writable<AuthIdentity | null>(null);
 export const session = writable<Session | null>(null);
 export const notices = writable<Notice[]>([]);
+export const notificationError = writable("");
 export const ready = writable(false);
 export const connectionError = writable("");
 export const config = writable<PublicConfig | null>(null);
@@ -70,6 +71,7 @@ function clearPrivateState() {
   identity.set(null);
   profile.set(null);
   notices.set([]);
+  notificationError.set("");
   if (notificationTimer) clearInterval(notificationTimer);
   notificationTimer = undefined;
   realtimeLive = false;
@@ -194,11 +196,20 @@ export async function refreshNotifications({ afterWrite = false } = {}) {
   const promise = api<Collection<Notice>>("/notifications?limit=100&offset=0")
     .then((result) => {
       if (
-        notificationRequest?.promise === promise &&
-        get(session)?.user.id === owner &&
-        !same(get(notices), result.items)
+        notificationRequest?.promise !== promise ||
+        get(session)?.user.id !== owner
       )
-        notices.set(result.items);
+        return;
+      notificationError.set("");
+      if (!same(get(notices), result.items)) notices.set(result.items);
+    })
+    .catch((cause) => {
+      if (
+        notificationRequest?.promise === promise &&
+        get(session)?.user.id === owner
+      )
+        notificationError.set(message(cause));
+      throw cause;
     })
     .finally(() => {
       if (notificationRequest?.promise === promise)

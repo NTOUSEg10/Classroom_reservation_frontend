@@ -2,6 +2,7 @@
   import {
     initialize,
     notices,
+    notificationError,
     profile,
     ready,
     api,
@@ -36,7 +37,6 @@
 
   let loading = $state(true);
   let busy = $state("");
-  let error = $state("");
   let filter = $state<"all" | "unread">("all");
 
   const unread = $derived($notices.filter((notice) => !notice.read_at));
@@ -81,12 +81,9 @@
 
   async function load() {
     loading = true;
-    error = "";
     try {
       await initialize();
-      if ($profile) await refreshNotifications();
-    } catch (cause) {
-      error = message(cause);
+      if ($profile) await refreshNotifications().catch(() => {});
     } finally {
       loading = false;
     }
@@ -192,6 +189,12 @@
       />
     </div>
 
+    {#if $notificationError && $notices.length}
+      <p class="refresh-error" role="status">
+        通知更新失敗。{$notificationError}　稍後會自動重試。
+      </p>
+    {/if}
+
     <!-- Notices on hand (kept by the app) show at once; bones only before
          the first ones ever came. -->
     {#if loading && !$notices.length}
@@ -204,12 +207,12 @@
         />
         <PagerBone sizes={false} />
       </div>
-    {:else if error && !$notices.length}
+    {:else if $notificationError && !$notices.length}
       <EmptyState
         icon="bell"
         tone="error"
         title="目前無法載入通知"
-        body={error}
+        body={$notificationError}
       >
         {#snippet actions()}<Button variant="primary" onclick={load}
             >重新載入</Button
@@ -343,6 +346,14 @@
   }
   .bar {
     display: flex;
+  }
+  .refresh-error {
+    margin: 0;
+    padding: 10px 12px;
+    border-inline-start: 3px solid var(--danger);
+    background: var(--sand);
+    color: var(--danger);
+    overflow-wrap: anywhere;
   }
   /* Pager, list, pager again: one block. */
   .paged {
