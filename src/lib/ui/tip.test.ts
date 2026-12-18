@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { problemText, worsensWithTyping } from "./tip";
+import { get } from "svelte/store";
+import { problemText, tips, tooltipIfClipped, worsensWithTyping } from "./tip";
 
 const field = (validity: object, extra: object = {}) =>
   problemText({ validity, label: "借用人數", ...extra });
@@ -43,5 +44,26 @@ describe("worsensWithTyping", () => {
     expect(worsensWithTyping({ rangeOverflow: true })).toBe(true);
     expect(worsensWithTyping({ tooShort: true })).toBe(false);
     expect(worsensWithTyping({ valueMissing: true })).toBe(false);
+  });
+});
+
+describe("tooltipIfClipped", () => {
+  it("shows the full value only when the cell has hidden text", () => {
+    const cell = Object.assign(new EventTarget(), {
+      clientWidth: 100,
+      scrollWidth: 100,
+      matches: () => true,
+    });
+    const action = tooltipIfClipped(cell as unknown as HTMLElement, "圖書館");
+    try {
+      cell.dispatchEvent(new Event("focus"));
+      expect(get(tips.info)).toBeNull();
+
+      cell.scrollWidth = 120;
+      cell.dispatchEvent(new Event("focus"));
+      expect(get(tips.info)?.text).toBe("圖書館");
+    } finally {
+      action.destroy();
+    }
   });
 });

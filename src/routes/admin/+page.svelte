@@ -40,7 +40,13 @@
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
   import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
   import Stepper from "#lib/ui/Stepper.svelte";
-  import { checks, pointToButton, tooltip, type Problem } from "#lib/ui/tip.ts";
+  import {
+    checks,
+    pointToButton,
+    tooltip,
+    tooltipIfClipped,
+    type Problem,
+  } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
   import Tabs from "#lib/ui/Tabs.svelte";
   import UpdatePill from "#lib/ui/UpdatePill.svelte";
@@ -1377,20 +1383,21 @@
                 <tr data-motion="item" out:leaveRow animate:flip={closeRows()}>
                   <th scope="row">
                     <span class="line box"
-                      ><b class="clip" use:tooltip={user.name}>{user.name}</b
+                      ><b class="clip" use:tooltipIfClipped={user.name}
+                        >{user.name}</b
                       ><span class="role"
                         >{user.role === "admin" ? "管理員" : "借用人"}</span
                       ></span
                     >
                   </th>
                   <td>
-                    <span class="line" use:tooltip={user.department}
+                    <span class="line" use:tooltipIfClipped={user.department}
                       >{user.department}</span
                     >
                     <span class="sub figure">{user.institutional_id}</span>
                   </td>
                   <td>
-                    <span class="line" use:tooltip={user.email}
+                    <span class="line" use:tooltipIfClipped={user.email}
                       >{user.email}</span
                     >
                     <span class="sub">{user.phone}</span>
@@ -1566,7 +1573,9 @@
                     animate:flip={closeRows()}
                   >
                     <th scope="row">
-                      <span class="line" use:tooltip={who}><b>{who}</b></span>
+                      <span class="line" use:tooltipIfClipped={who}
+                        ><b>{who}</b></span
+                      >
                       {#if violation.institutional_id}<span class="sub figure"
                           >{violation.institutional_id}</span
                         >{/if}
@@ -1575,7 +1584,7 @@
                       <span class="line figure t">+{violation.points}</span>
                     </td>
                     <td>
-                      <span class="line" use:tooltip={violation.reason}
+                      <span class="line" use:tooltipIfClipped={violation.reason}
                         >{violation.reason}</span
                       >
                     </td>
@@ -2164,6 +2173,7 @@
   }
   .actions {
     gap: 6px;
+    overflow: visible;
   }
   .card {
     display: flex;
