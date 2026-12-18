@@ -68,6 +68,7 @@
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
+  import { matches } from "#lib/ui/buildings.ts";
   import {
     addPendingReview,
     addReservationRoomFilters,
@@ -264,6 +265,21 @@
   let users = $state<Profile[]>([]);
   let violations = $state<Violation[]>([]);
   let rooms = $state<ManagedRoom[]>([]);
+  let managedRoomFilters = $state<ReservationRoomFilters>({
+    building: "",
+    roomQuery: "",
+  });
+  const managedRoomBuildings = $derived([
+    ...new Set(rooms.map((room) => room.building)),
+  ]);
+  const filteredManagedRooms = $derived(
+    rooms.filter(
+      (room) =>
+        (!managedRoomFilters.building ||
+          room.building === managedRoomFilters.building) &&
+        matches(managedRoomFilters.roomQuery, room.name, room.code),
+    ),
+  );
   let recordTotal = $state(0);
   let userTotal = $state(0);
   let violationTotal = $state(0);
@@ -1632,6 +1648,12 @@
       {/if}
     {:else if tab === "maps"}
       <CourseScheduleSync />
+      <ReservationRoomFilterForm
+        filters={managedRoomFilters}
+        buildings={managedRoomBuildings}
+        disabled={!rooms.length}
+        onapply={(filters) => (managedRoomFilters = filters)}
+      />
       {#if error}
         {@render loadError()}
       {:else if loading && !rooms.length}
@@ -1644,12 +1666,14 @@
         />
       {:else if !rooms.length}
         <EmptyState icon="list" title="目前沒有教室資料" />
+      {:else if !filteredManagedRooms.length}
+        <EmptyState icon="search" title="找不到符合篩選條件的教室" />
       {:else}
         <div class="table-wrap">
           <table class="room-table" aria-label="教室管理列表">
             {@render tableHead(roomColumns)}
             <tbody use:motion={{ kind: "results", key: tab }}>
-              {#each rooms as room (room.id)}
+              {#each filteredManagedRooms as room (room.id)}
                 <tr data-motion="item">
                   <th scope="row">
                     <b class="line">{room.name}</b>
