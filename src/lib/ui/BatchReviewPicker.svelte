@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { slide } from "svelte/transition";
+  import { onMount, tick, untrack } from "svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { api, json, message } from "#lib/api.ts";
   import { formatDateTime, formatTime } from "#lib/time.ts";
@@ -32,16 +31,25 @@
     oncomplete: () => void;
   } = $props();
 
-  const pageSize = 10;
-  const maxSelection = 100;
+  const appliedFilters = untrack(() => ({ ...filters }));
+  const appliedReviewCheck = untrack(() => reviewCheck);
+  const pageSize = 5;
+  const dateLabel = new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+  });
   let open = $state(true);
   let records = $state<Reservation[]>([]);
   let selected = $state<Reservation[]>([]);
-  let expanded = $state<string | null>(null);
+  let purposeRecord = $state<Reservation | null>(null);
+  let showConflicts = $state(false);
   let reason = $state("");
   let pageOffset = $state(0);
   let total = $state(0);
   let loading = $state(true);
+  let selectingAll = $state(false);
   let hasLoaded = $state(false);
   let submitting = $state(false);
   let loadError = $state("");
@@ -49,28 +57,32 @@
   let result = $state<{ decision: Decision; outcomes: Outcome[] } | null>(null);
   let active = true;
   let loadGeneration = 0;
-  const selectedIds = $derived(new Set(selected.map((row) => row.id)));
+  const selectedById = $derived(new Map(selected.map((row) => [row.id, row])));
+  const selectionLocked = $derived(
+    submitting || loading || selectingAll || !!loadError,
+  );
   const conflicts = $derived.by(() => {
     const ids = new Set<string>();
-    for (const [index, row] of selected.entries()) {
-      for (const other of selected.slice(index + 1)) {
-        if (
-          row.room_id === other.room_id &&
-          Date.parse(row.starts_at) < Date.parse(other.ends_at) &&
-          Date.parse(other.starts_at) < Date.parse(row.ends_at)
-        ) {
-          ids.add(row.id);
-          ids.add(other.id);
-        }
+    const furthestByRoom = new Map<string, { id: string; end: number }>();
+    const intervals = selected.map((row) => ({
+      id: row.id,
+      room: row.room_id,
+      start: Date.parse(row.starts_at),
+      end: Date.parse(row.ends_at),
+    }));
+    intervals.sort((a, b) => a.start - b.start);
+    for (const { id, room, start, end } of intervals) {
+      const furthest = furthestByRoom.get(room);
+      if (furthest && start < furthest.end) {
+        ids.add(id);
+        ids.add(furthest.id);
       }
+      if (!furthest || end > furthest.end)
+        furthestByRoom.set(room, { id, end });
     }
     return ids;
   });
-  const headers = ["選取", "申請人", "教室", "時段", "人數", "衝突狀態", ""];
-
-  function togglePurpose(id: string) {
-    expanded = expanded === id ? null : id;
-  }
+  const headers = ["選取", "申請人", "教室", "時段", "人數", "衝突", ""];
 
   onMount(() => {
     void load(0);
@@ -79,19 +91,23 @@
     };
   });
 
+  function pendingParams(params: Record<string, string>) {
+    const query = addReservationRoomFilters(
+      new URLSearchParams(params),
+      appliedFilters,
+    );
+    return addPendingReview(query, appliedReviewCheck);
+  }
+
   async function load(offset: number) {
     const generation = ++loadGeneration;
     loading = true;
     loadError = "";
     try {
-      const params = addReservationRoomFilters(
-        new URLSearchParams({
-          limit: String(pageSize),
-          offset: String(offset),
-        }),
-        filters,
-      );
-      addPendingReview(params, reviewCheck);
+      const params = pendingParams({
+        limit: String(pageSize),
+        offset: String(offset),
+      });
       const response = await api<Collection<Reservation>>(
         `/reservations?${params}`,
       );
@@ -99,7 +115,6 @@
       records = response.items;
       total = response.total ?? response.items.length;
       pageOffset = offset;
-      expanded = null;
       hasLoaded = true;
     } catch (cause) {
       if (active && generation === loadGeneration) loadError = message(cause);
@@ -113,15 +128,48 @@
     submitError = "";
   }
 
-  function canSubmit(decision: Decision) {
-    if (loading || !!loadError || submitting) return false;
-    return decision === "approved"
-      ? selected.length > 0 && !conflicts.size
-      : selected.length >= 2 && reason.trim().length >= 2;
+  async function removeConflict(id: string, button: HTMLElement) {
+    const dialog = button.closest("dialog");
+    unselect(id);
+    await tick();
+    if (!dialog?.open) return;
+    const next = dialog.querySelector<HTMLElement>(".conflict-list button");
+    (next ?? dialog.querySelector("button"))?.focus();
+  }
+
+  async function selectAll() {
+    if (selectionLocked || !total) return;
+    selectingAll = true;
+    submitError = "";
+    try {
+      const params = pendingParams({ all_pending: "true" });
+      const response = await api<Collection<Reservation>>(
+        `/reservations?${params}`,
+      );
+      if (!active) return;
+      if (response.items.length !== response.total)
+        throw new Error("未能載入全部待審申請，請重試");
+      selected = response.items;
+    } catch (cause) {
+      if (active) submitError = message(cause);
+    } finally {
+      if (active) selectingAll = false;
+    }
+  }
+
+  function blockedReason(decision: Decision) {
+    if (submitting) return "正在處理已選申請";
+    if (selectingAll) return "正在全選待審申請";
+    if (loading) return "待審申請載入中";
+    if (loadError) return "申請載入失敗，請先重試";
+    if (!selected.length) return "請至少選取 1 筆申請";
+    if (decision === "approved" && conflicts.size)
+      return `點「已選 ${selected.length} 筆申請（有衝突）」查看時段重疊`;
+    if (decision === "rejected" && !reason.trim()) return "請填寫共同回覆理由";
   }
 
   async function review(decision: Decision) {
-    if (!canSubmit(decision)) return;
+    if (blockedReason(decision)) return;
     submitting = true;
     submitError = "";
     const reservation_ids = selected.map((row) => row.id);
@@ -168,7 +216,7 @@
     }
   }
 
-  const summary = (row: Reservation) =>
+  const describeReservation = (row: Reservation) =>
     `${row.user_name || row.user_id}・${row.room_name || "教室借用"}・${formatDateTime(row.starts_at)}`;
 </script>
 
@@ -176,7 +224,7 @@
   bind:open
   batchReview
   title={result ? "批次審核結果" : "批次審核借用申請"}
-  busy={submitting}
+  busy={submitting || !!purposeRecord || showConflicts}
   cancelLabel={result ? "關閉" : "取消"}
   {onclose}
 >
@@ -188,217 +236,207 @@
     </p>
     <ul class="results">
       {#each result.outcomes as outcome (outcome.id)}
-        {@const record = selected.find((row) => row.id === outcome.id)}
+        {@const record = selectedById.get(outcome.id)}
         <li>
-          <b>{record ? summary(record) : outcome.id}</b>
+          <b>{record ? describeReservation(record) : outcome.id}</b>
           <span>{outcome.reason ?? `已${verb}`}</span>
         </li>
       {/each}
     </ul>
   {:else}
-    <div class="selection">
-      <span aria-live="polite">已選 {selected.length} 筆申請</span>
-      {#if selected.length}
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={submitting}
-          onclick={() => (selected = [])}>清除選取</Button
-        >
-      {/if}
-    </div>
-
-    {#if conflicts.size}
-      <div class="conflicts">
-        <p role="status">
-          勾選的申請有時段重疊。請取消勾選其中一筆，再送出核准。
-        </p>
-        <ul>
-          {#each selected.filter( (row) => conflicts.has(row.id) ) as row (row.id)}
-            <li>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={submitting}
-                onclick={() => unselect(row.id)}>取消勾選 {summary(row)}</Button
-              >
-            </li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
     {#if loadError}
       <p role="alert">{loadError}</p>
       <Button variant="secondary" size="sm" onclick={() => load(pageOffset)}
         >重試</Button
       >
     {/if}
-    {#if hasLoaded && !total}
-      <p>目前沒有符合篩選條件的待審申請。</p>
-    {:else if hasLoaded || loading}
-      <div class="request-list" aria-busy={loading}>
-        <table aria-label="待審申請">
-          <colgroup>
-            <col class="check-col" />
-            <col />
-            <col />
-            <col class="time-col" />
-            <col class="count-col" />
-            <col class="conflict-col" />
-            <col class="toggle-col" />
-          </colgroup>
-          <thead
-            ><tr
-              >{#each headers as heading (heading)}<th scope="col"
-                  >{#if heading}{heading}{:else}<span class="sr-only"
-                      >展開事由</span
-                    >{/if}</th
-                >{/each}</tr
-            ></thead
-          >
-          <tbody>
-            {#if !hasLoaded}
-              {#each Array(6) as _, i (i)}
-                <tr aria-hidden="true"
-                  >{#each headers as heading (heading)}<td
-                      ><Bone w="80%" h={18} /></td
-                    >{/each}</tr
-                >
-              {/each}
-            {:else}
-              {#each records as record (record.id)}
-                {@const overlappingSelection = conflicts.has(record.id)}
-                {@const occupied = record.conflicts?.some(
-                  (item) =>
-                    item.status === "approved" || item.status === "checked_out",
-                )}
-                {@const waiting = record.conflicts?.some(
-                  (item) => item.status === "pending",
-                )}
-                {@const tone = occupied
-                  ? "busy"
-                  : overlappingSelection || waiting
-                    ? "wait"
-                    : "ok"}
-                {@const conflictLabel = occupied
-                  ? "已有核准或使用中的借用"
-                  : overlappingSelection
-                    ? "與目前勾選的申請重疊"
-                    : waiting
-                      ? "與待審申請重疊"
-                      : "無衝突"}
-                <!-- Keyboard users can expand the same row with its arrow button. -->
-                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-                <tr
-                  class="review-row"
-                  class:expanded-row={expanded === record.id}
-                  onclick={() => togglePurpose(record.id)}
-                >
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label="選取 {summary(record)}"
-                      checked={selectedIds.has(record.id)}
-                      onclick={(event) => event.stopPropagation()}
-                      onchange={(event) => {
-                        if (event.currentTarget.checked)
-                          selected = [...selected, record];
-                        else unselect(record.id);
-                      }}
-                      disabled={submitting ||
-                        loading ||
-                        !!loadError ||
-                        (selected.length >= maxSelection &&
-                          !selectedIds.has(record.id))}
-                    />
-                  </td>
-                  <th scope="row">{record.user_name || record.user_id}</th>
-                  <td>{record.room_name || "教室借用"}</td>
-                  <td
-                    >{formatDateTime(record.starts_at)}–{formatTime(
-                      record.ends_at,
-                    )}</td
+    <div class="request-list" aria-busy={loading}>
+      <table aria-label="待審申請">
+        <colgroup>
+          <col class="check-col" />
+          <col />
+          <col />
+          <col class="time-col" />
+          <col class="count-col" />
+          <col class="conflict-col" />
+          <col class="toggle-col" />
+        </colgroup>
+        <thead>
+          <tr>
+            {#each headers as heading (heading)}
+              <th scope="col"
+                >{#if heading}{heading}{:else}<span class="sr-only"
+                    >借用事由</span
+                  >{/if}</th
+              >
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#if !hasLoaded && loading}
+            {#each { length: pageSize } as _, i (i)}
+              <tr aria-hidden="true"
+                >{#each headers as heading (heading)}<td
+                    >{#if heading}<Bone w="80%" h={18} />{/if}</td
+                  >{/each}</tr
+              >
+            {/each}
+          {:else}
+            {#each records as record (record.id)}
+              {@const overlappingSelection = conflicts.has(record.id)}
+              {@const occupied = record.conflicts?.some(
+                (item) =>
+                  item.status === "approved" || item.status === "checked_out",
+              )}
+              {@const waiting = record.conflicts?.some(
+                (item) => item.status === "pending",
+              )}
+              {@const tone = occupied
+                ? "busy"
+                : overlappingSelection || waiting
+                  ? "wait"
+                  : "ok"}
+              {@const conflictLabel = occupied
+                ? "已有核准或使用中的借用"
+                : overlappingSelection
+                  ? "與目前勾選的申請重疊"
+                  : waiting
+                    ? "與待審申請重疊"
+                    : "無衝突"}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (The row's purpose button also opens the dialog from the keyboard.) -->
+              <tr
+                class="review-row"
+                onclick={(event) => {
+                  if (
+                    (event.target as Element).closest(
+                      "input, button, .conflict-lamp",
+                    )
+                  )
+                    return;
+                  event.currentTarget.querySelector("button")?.focus();
+                  purposeRecord = record;
+                }}
+              >
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label="選取 {describeReservation(record)}"
+                    checked={selectedById.has(record.id)}
+                    onchange={(event) => {
+                      if (event.currentTarget.checked)
+                        selected = [...selected, record];
+                      else unselect(record.id);
+                    }}
+                    disabled={selectionLocked}
+                  />
+                </td>
+                <th scope="row">
+                  <span class="cell-name"
+                    >{record.user_name || record.user_id}</span
                   >
-                  <td>{record.attendees}</td>
-                  <td class="conflict-cell">
-                    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-                    <span
-                      class="conflict-lamp"
-                      role="img"
-                      tabindex="0"
-                      aria-label={conflictLabel}
-                      use:tooltip={conflictLabel}
-                      ><Light {tone} size="sm" /></span
-                    >
-                  </td>
-                  <td class="toggle-cell">
-                    <button
-                      type="button"
-                      class="purpose-toggle"
-                      aria-label="{record.user_name ||
-                        record.user_id}的借用事由"
-                      aria-expanded={expanded === record.id}
-                      aria-controls="batch-purpose-{record.id}"
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        togglePurpose(record.id);
-                      }}
-                    >
-                      <span class="chevron"
-                        ><Icon name="chevron-right" size={18} /></span
-                      >
-                    </button>
-                  </td>
-                </tr>
-                <tr
-                  id="batch-purpose-{record.id}"
-                  class="purpose-row"
-                  aria-hidden={expanded !== record.id}
-                >
-                  <td colspan={headers.length}>
-                    {#if expanded === record.id}
-                      <div
-                        class="purpose-detail"
-                        transition:slide={{
-                          duration: matchMedia(
-                            "(prefers-reduced-motion: reduce)",
-                          ).matches
-                            ? 0
-                            : 180,
-                        }}
-                      >
-                        <p class="field-label">借用事由</p>
-                        <p class="purpose">{record.purpose}</p>
-                      </div>
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            {/if}
-          </tbody>
-        </table>
+                </th>
+                <td>
+                  <span class="cell-name">{record.room_name || "教室借用"}</span
+                  >
+                </td>
+                <td class="time-cell">
+                  <span>{dateLabel.format(new Date(record.starts_at))}</span>
+                  <span
+                    >{formatTime(record.starts_at)}–{formatTime(
+                      record.ends_at,
+                    )}</span
+                  >
+                </td>
+                <td>{record.attendees}</td>
+                <td class="conflict-cell">
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                  <span
+                    class="conflict-lamp"
+                    role="img"
+                    tabindex="0"
+                    aria-label={conflictLabel}
+                    use:tooltip={conflictLabel}><Light {tone} size="sm" /></span
+                  >
+                </td>
+                <td class="toggle-cell">
+                  <button
+                    type="button"
+                    class="purpose-toggle"
+                    aria-label="{record.user_name || record.user_id}的借用事由"
+                    aria-haspopup="dialog"
+                    onclick={() => (purposeRecord = record)}
+                  >
+                    <Icon name="chevron-right" size={18} />
+                  </button>
+                </td>
+              </tr>
+            {/each}
+            {#each { length: pageSize - records.length } as _, i (i)}
+              {@const emptyMessage =
+                i === 0 && hasLoaded && !total && !loadError}
+              <tr class="empty-row" aria-hidden={!emptyMessage}>
+                <td colspan={headers.length}>
+                  {#if emptyMessage}目前沒有符合篩選條件的待審申請。{/if}
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        </tbody>
+      </table>
+    </div>
+    <div class="review-toolbar">
+      <div class="selection">
+        <Button
+          size="sm"
+          disabled={selectionLocked || !total}
+          onclick={selectAll}>全選</Button
+        >
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={selectingAll || submitting || !selected.length}
+          onclick={() => {
+            selected = [];
+            submitError = "";
+          }}>清除選取</Button
+        >
+        <span aria-live="polite">
+          <button
+            type="button"
+            class="selection-count"
+            aria-disabled={!conflicts.size || submitting}
+            aria-haspopup={conflicts.size ? "dialog" : undefined}
+            tabindex={conflicts.size && !submitting ? 0 : -1}
+            onclick={() => {
+              if (conflicts.size && !submitting) showConflicts = true;
+            }}
+          >
+            已選 {selected.length} 筆申請
+            <span
+              class:conflict-hidden={!conflicts.size}
+              aria-hidden={!conflicts.size}>（有衝突）</span
+            >
+          </button>
+          {#if selectingAll}<span class="sr-only">正在全選待審申請</span>{/if}
+        </span>
       </div>
-      {#if !hasLoaded}
-        <Bone w={140} h={20} />
-      {:else}
-        <Pager
-          label="批次審核申請分頁"
-          offset={pageOffset}
-          limit={pageSize}
-          {total}
-          disabled={submitting || loading || !!loadError}
-          onpage={(delta) => load(pageOffset + delta * pageSize)}
-        />
-      {/if}
-    {/if}
+      <Pager
+        label="批次審核申請分頁"
+        offset={pageOffset}
+        limit={pageSize}
+        {total}
+        disabled={selectionLocked}
+        onpage={(delta) => load(pageOffset + delta * pageSize)}
+      />
+    </div>
 
     <Field
-      label="共同駁回理由（駁回時必填）"
+      label="共同回覆理由（駁回時必填）"
       count={{ length: reason.length, max: 500 }}
+      autosize={false}
     >
       <textarea
-        rows="2"
+        rows="3"
         bind:value={reason}
         maxlength="500"
         disabled={submitting}></textarea>
@@ -409,76 +447,189 @@
 
   {#snippet actions()}
     {#if !result}
-      <Button
-        variant="board"
-        disabled={!canSubmit("approved")}
-        onclick={() => review("approved")}>核准所選</Button
-      >
-      <Button
-        variant="danger"
-        disabled={!canSubmit("rejected")}
-        onclick={() => review("rejected")}>駁回所選</Button
-      >
+      {@render reviewAction("approved", "核准所選", "board")}
+      {@render reviewAction("rejected", "駁回所選", "danger")}
     {/if}
   {/snippet}
 </ConfirmModal>
 
+{#snippet reviewAction(
+  decision: Decision,
+  label: string,
+  variant: "board" | "danger",
+)}
+  {@const blocked = blockedReason(decision)}
+  {#if blocked}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The disabled button cannot receive keyboard focus to show the tooltip.) -->
+    <span
+      class="disabled-action"
+      role="group"
+      aria-label={label}
+      tabindex="0"
+      use:tooltip={blocked}
+    >
+      <Button {variant} disabled>{label}</Button>
+    </span>
+  {:else}
+    <Button {variant} onclick={() => review(decision)}>{label}</Button>
+  {/if}
+{/snippet}
+
+{#if purposeRecord}
+  {@const record = purposeRecord}
+  <ConfirmModal
+    open
+    title="借用事由"
+    cancelLabel="關閉"
+    onclose={() => (purposeRecord = null)}
+  >
+    {#snippet summary()}
+      <b>{describeReservation(record)}</b>
+    {/snippet}
+    <p class="purpose">{record.purpose}</p>
+  </ConfirmModal>
+{/if}
+
+{#if showConflicts}
+  <ConfirmModal
+    open
+    title="已選申請時段重疊"
+    cancelLabel="關閉"
+    onclose={() => (showConflicts = false)}
+  >
+    <p role="status">
+      {#if conflicts.size}
+        有 {conflicts.size} 筆已選申請的時段重疊。請調整選取後再核准。
+      {:else}
+        已選申請的時段已無重疊。
+      {/if}
+    </p>
+    {#if conflicts.size}
+      <ul class="conflict-list">
+        {#each selected.filter((row) => conflicts.has(row.id)) as row (row.id)}
+          {@const description = `${describeReservation(row)}–${formatTime(row.ends_at)}`}
+          <li>
+            <span>{description}</span>
+            <Button
+              size="sm"
+              label="取消勾選 {description}"
+              onclick={(event) =>
+                removeConflict(row.id, event.currentTarget as HTMLElement)}
+              >取消勾選</Button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </ConfirmModal>
+{/if}
+
 <style>
+  .review-toolbar,
   .selection {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 8px 12px;
+  }
+  .review-toolbar {
+    justify-content: space-between;
+  }
+  .selection span {
+    font-weight: 700;
+  }
+  .selection-count {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+  }
+  .selection-count[aria-haspopup="dialog"] {
+    color: var(--gold-text);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .conflict-hidden {
+    visibility: hidden;
   }
   .request-list {
-    --select-column-width: 64px;
-    max-height: min(30dvh, 245px);
-    overflow: auto;
+    flex: none;
   }
   table {
     width: 100%;
-    min-width: 490px;
     border-collapse: collapse;
     table-layout: fixed;
   }
   .check-col {
-    width: var(--select-column-width);
+    width: 54px;
   }
   .count-col {
-    width: 60px;
+    width: 48px;
   }
   .time-col {
     width: 29%;
   }
   .conflict-col {
-    width: 78px;
+    width: 52px;
   }
   .toggle-col {
-    width: 40px;
+    width: 48px;
   }
   th,
   td {
-    height: 42px;
-    padding: 6px;
+    height: 44px;
+    padding: 0 6px;
     text-align: left;
     vertical-align: middle;
-    overflow-wrap: anywhere;
     border-bottom: 1px solid var(--line);
   }
   thead th {
     background: var(--sand);
-    position: sticky;
-    top: 0;
-    z-index: 1;
     white-space: nowrap;
   }
   th:first-child,
   td:first-child,
-  th:nth-child(5),
-  td:nth-child(5),
-  thead th:nth-child(6),
-  .conflict-cell,
-  .toggle-cell {
+  :is(th, td):nth-child(n + 5) {
     text-align: center;
+  }
+  .cell-name {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .time-cell span {
+    white-space: nowrap;
+  }
+  input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    vertical-align: middle;
+    border: var(--border) solid var(--board);
+    border-radius: var(--radius);
+    background: var(--paper);
+    cursor: pointer;
+  }
+  input[type="checkbox"]:checked {
+    background: var(--gold);
+  }
+  input[type="checkbox"]:checked::after {
+    content: "";
+    width: 7px;
+    height: 12px;
+    border: solid var(--board);
+    border-width: 0 3px 3px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  input[type="checkbox"]:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .conflict-lamp {
     display: inline-flex;
@@ -493,66 +644,99 @@
     justify-content: center;
     width: 28px;
     height: 28px;
+    vertical-align: middle;
+    border: 0;
+    background: none;
+    color: var(--board);
     cursor: pointer;
   }
+  .purpose-toggle:hover {
+    color: var(--gold-text);
+  }
+  input[type="checkbox"]:focus-visible,
+  .disabled-action:focus-visible,
+  .selection-count:focus-visible,
   .purpose-toggle:focus-visible {
     outline: 2px solid var(--gold-line);
+    outline-offset: 2px;
   }
-  .chevron {
-    display: flex;
-    transition: transform 180ms var(--ease-out);
-  }
-  .purpose-toggle[aria-expanded="true"] .chevron {
-    transform: rotate(90deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chevron {
-      transition: none;
-    }
+  .review-row:hover {
+    background: var(--sand);
   }
   .review-row {
     cursor: pointer;
   }
-  .review-row:hover,
-  .expanded-row,
-  .purpose-row {
-    background: var(--sand);
-  }
-  .review-row:has(+ .purpose-row .purpose-detail) > * {
-    border-bottom-color: transparent;
-  }
-  .purpose-row:not(:has(.purpose-detail)) {
-    display: none;
-  }
-  .purpose-row td {
-    height: auto;
-    padding: 0;
+  .empty-row td {
     text-align: left;
+    color: var(--text-muted);
   }
-  .purpose-detail {
-    padding: 0 10px 12px calc(var(--select-column-width) + 6px);
+  .disabled-action {
+    display: inline-flex;
+    cursor: not-allowed;
   }
-  .purpose-detail .field-label {
-    margin: 0 0 4px;
+  .disabled-action :global(button) {
+    width: 100%;
+    pointer-events: none;
   }
   .purpose {
     margin: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .conflicts {
-    color: var(--lamp-busy-text);
+  .conflict-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .conflicts ul,
+  .conflict-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .conflict-list li span {
+    overflow-wrap: anywhere;
+  }
+  .conflict-list :global(button) {
+    flex: none;
+  }
   .results {
     margin: 0;
     padding-inline-start: 20px;
   }
-  .conflicts li,
   .results li {
     margin: 6px 0;
   }
   .results span {
     display: block;
+  }
+  @media (max-width: 720px) {
+    .request-list {
+      font-size: 13px;
+    }
+    th,
+    td {
+      padding-inline: 3px;
+    }
+    .check-col,
+    .count-col,
+    .conflict-col,
+    .toggle-col {
+      width: 32px;
+    }
+    .time-col {
+      width: 39%;
+    }
+    .time-cell {
+      line-height: 1.2;
+    }
+    .time-cell span {
+      display: block;
+    }
+    .review-toolbar > :global(nav) {
+      margin-inline-start: auto;
+    }
   }
 </style>

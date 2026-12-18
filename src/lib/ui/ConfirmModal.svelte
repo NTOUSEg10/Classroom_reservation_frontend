@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
   import Button from "./Button.svelte";
   import Eyebrow from "./Eyebrow.svelte";
   // Native <dialog> confirmation: summary of the target, optional extra fields
@@ -46,14 +47,28 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
-      const root = document.documentElement;
-      root.style.setProperty(
-        "--scroll-gap",
-        `${window.innerWidth - root.clientWidth}px`,
-      );
-      dialog.showModal();
-    } else if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  });
+
+  $effect(() => {
+    if (!open) return;
+    // A wheel over the native backdrop can target the document directly.
+    return on(
+      window,
+      "wheel",
+      (event) => {
+        if (
+          !event.ctrlKey &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("dialog:modal .content")
+          )
+        )
+          event.preventDefault();
+      },
+      { capture: true, passive: false },
+    );
   });
 
   function handleClose() {
@@ -126,6 +141,7 @@
     color: var(--text);
     box-shadow: var(--shadow-modal);
     overflow: hidden;
+    overscroll-behavior: contain;
   }
   /* Title and buttons stay in view; only the content between scrolls. */
   .sheet {
@@ -142,7 +158,7 @@
     width: min(720px, calc(100vw - 32px));
   }
   dialog.batch-review {
-    --batch-height: min(72dvh, 640px);
+    --batch-height: min(calc(100dvh - 32px), 680px);
     width: min(860px, calc(100vw - 32px));
     max-height: var(--batch-height);
   }
@@ -155,6 +171,7 @@
   }
   dialog::backdrop {
     background: rgba(15, 24, 48, 0.55);
+    touch-action: none;
   }
   dialog[open] {
     animation: drop var(--duration-slow) var(--ease-out);
@@ -203,6 +220,7 @@
     min-height: 0;
     padding: 20px;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .summary {
     padding: 14px 16px;

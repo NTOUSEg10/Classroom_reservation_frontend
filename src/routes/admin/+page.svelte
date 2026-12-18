@@ -1139,8 +1139,10 @@
         </ReservationRoomFilterForm>
         {#if tab === "pending"}
           <div class="batch-action">
-            <Button variant="board" onclick={() => (batchPickerOpen = true)}
-              >批次審核</Button
+            <Button
+              variant="board"
+              disabled={loading || filtering || !!filterError || !!error}
+              onclick={() => (batchPickerOpen = true)}>批次審核</Button
             >
           </div>
         {/if}

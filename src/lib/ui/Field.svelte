@@ -7,6 +7,7 @@
     label,
     hint,
     figure = false,
+    autosize = true,
     count,
     children,
   }: {
@@ -14,6 +15,7 @@
     hint?: string;
     /** Use the condensed figure face for numeric inputs. */
     figure?: boolean;
+    autosize?: boolean;
     /** Characters typed so far against the limit, shown as x/max. */
     count?: { length: number; max: number };
     children: Snippet;
@@ -29,11 +31,18 @@
     };
     fit();
     area.addEventListener("input", fit);
-    return { destroy: () => area.removeEventListener("input", fit) };
+    return () => {
+      area.removeEventListener("input", fit);
+      area.style.removeProperty("height");
+    };
   }
 </script>
 
-<label class="field" class:figure-input={figure} use:grow>
+<label
+  class="field"
+  class:figure-input={figure}
+  {@attach autosize ? grow : undefined}
+>
   <span class="field-label">{label}</span>
   {@render children()}
   {#if hint || count}
