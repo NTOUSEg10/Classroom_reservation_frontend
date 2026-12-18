@@ -81,6 +81,7 @@
   };
   type Confirm =
     | { kind: "status"; record: Reservation; action: Action }
+    | { kind: "batch-reject"; records: Reservation[] }
     | { kind: "suspend"; user: Profile }
     | { kind: "resolve"; violation: Violation }
     | { kind: "violation" }
@@ -99,14 +100,15 @@
   const recordColumns: Column[] = $derived(
     tab === "pending"
       ? [
+          { label: "選取", width: "6%" },
           { label: "申請人", width: "10%" },
           { label: "教室", width: "11%" },
-          { label: "時段", width: "13%" },
+          { label: "時段", width: "12%" },
           { label: "登記時間", width: "10%" },
           { label: "人數", width: "6%", num: true },
-          { label: "借用事由", width: "14%" },
+          { label: "借用事由", width: "13%" },
           { label: "檢查", width: "14%" },
-          { label: "操作", width: "22%" },
+          { label: "操作", width: "18%" },
         ]
       : tab === "keys"
         ? [
@@ -134,8 +136,22 @@
     { label: "操作", width: "32%" },
   ];
 
-  // A row shows the purpose and the newest reply; the detail sheet
-  // (opened from the purpose) shows all of it.
+  let expandedPurpose = $state<string | null>(null);
+  let selectedReviews = $state<Reservation[]>([]);
+  const selectedReviewIds = $derived(
+    new Set(selectedReviews.map((record) => record.id)),
+  );
+  const MAX_BATCH_REJECT = 100;
+
+  function togglePurpose(id: string) {
+    expandedPurpose = expandedPurpose === id ? null : id;
+  }
+  function selectReview(record: Reservation, checked: boolean) {
+    selectedReviews = checked
+      ? [...selectedReviews, record]
+      : selectedReviews.filter((item) => item.id !== record.id);
+  }
+
   let detail = $state<Reservation | null>(null);
   let detailOpen = $state(false);
   function showDetail(record: Reservation) {
@@ -616,6 +632,8 @@
 
   function changeTab() {
     replaceState(tabHref(page.url, tab, "pending"), page.state);
+    expandedPurpose = null;
+    selectedReviews = [];
     // 借用審核, 鑰匙 and 借用紀錄 share the record list: its size is unknown.
     recordTotal = 0;
     recordOffset = 0;
@@ -650,6 +668,38 @@
     showToast(text);
   }
 
+  async function batchReject(items: Reservation[]) {
+    busy = "batch-reject";
+    modalError = "";
+    try {
+      const result = await api<{
+        rejected_ids: string[];
+        skipped_ids: string[];
+      }>("/admin/reservations/batch-reject", {
+        method: "POST",
+        body: json({
+          reservation_ids: items.map((item) => item.id),
+          reason: reason.trim(),
+        }),
+      });
+      selectedReviews = [];
+      expandedPurpose = null;
+      recordOffset = 0;
+      await load(true);
+      done(
+        `已拒絕 ${result.rejected_ids.length} 筆申請。` +
+          (result.skipped_ids.length
+            ? `另有 ${result.skipped_ids.length} 筆已處理或找不到。`
+            : ""),
+      );
+      void refreshNotifications().catch(() => {});
+    } catch (cause) {
+      modalError = message(cause);
+    } finally {
+      busy = "";
+    }
+  }
+
   async function updateStatus(record: Reservation, action: Action) {
     if (action.next === "rejected" && !reason.trim()) {
       modalError = "拒絕申請時，請填寫原因。";
@@ -675,6 +725,10 @@
               : {}),
           }),
         },
+      );
+      selectedReviews = selectedReviews.filter(
+        (item) =>
+          item.id !== record.id && !updated.rejected_ids?.includes(item.id),
       );
       await load(true);
       await refreshNotifications();
@@ -829,6 +883,7 @@
     if (!confirm) return;
     if (confirm.kind === "status")
       void updateStatus(confirm.record, confirm.action);
+    else if (confirm.kind === "batch-reject") void batchReject(confirm.records);
     else if (confirm.kind === "suspend") void suspend(confirm.user);
     else if (confirm.kind === "resolve") void resolve(confirm.violation.id);
     else if (confirm.kind === "violation") void addViolation();
@@ -847,6 +902,12 @@
   const modal = $derived.by(() => {
     if (!confirm)
       return { title: "", label: "確認", variant: "board" as const };
+    if (confirm.kind === "batch-reject")
+      return {
+        title: `拒絕這 ${confirm.records.length} 筆申請？`,
+        label: "確認批次駁回",
+        variant: "danger" as const,
+      };
     if (confirm.kind === "status") {
       const { action } = confirm;
       return {
@@ -1013,6 +1074,28 @@
       {/snippet}
     </Tabs>
 
+    {#if tab === "pending" && (records.length || selectedReviews.length)}
+      <div class="batch-toolbar" role="group" aria-label="批次駁回">
+        <span aria-live="polite">已選 {selectedReviews.length} 筆申請</span>
+        <Button
+          variant="danger"
+          size="sm"
+          disabled={selectedReviews.length < 2 || !!busy || loading}
+          onclick={() =>
+            ask({ kind: "batch-reject", records: selectedReviews })}
+          >批次駁回</Button
+        >
+        {#if selectedReviews.length}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!!busy}
+            onclick={() => (selectedReviews = [])}>清除選取</Button
+          >
+        {/if}
+      </div>
+    {/if}
+
     {#if listsRecords(tab)}
       {#if loading}
         <div class="paged" class:turning>
@@ -1043,8 +1126,7 @@
                   {@const lamp = lampForReservation(record, now)}
                   {@const note = latestReply(record)}
                   {@const actions = actionsFor(record, tab)}
-                  <!-- A row opens its detail sheet on click; keyboard users
-                       get the same from the name button in its first cell. -->
+                  <!-- The name button provides the same action by keyboard. -->
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
                   <tr
                     data-motion="item"
@@ -1052,16 +1134,42 @@
                     class:urgent={tab === "pending" && record.urgent}
                     out:leaveRow
                     animate:flip={closeRows()}
-                    onclick={() => showDetail(record)}
+                    onclick={() =>
+                      tab === "pending"
+                        ? togglePurpose(record.id)
+                        : showDetail(record)}
                   >
+                    {#if tab === "pending"}
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label="選取 {record.user_name ||
+                            record.user_id} 的借用申請 {record.id.slice(0, 8)}"
+                          checked={selectedReviewIds.has(record.id)}
+                          disabled={!!busy ||
+                            (selectedReviews.length >= MAX_BATCH_REJECT &&
+                              !selectedReviewIds.has(record.id))}
+                          onclick={(event) => event.stopPropagation()}
+                          onchange={(event) =>
+                            selectReview(record, event.currentTarget.checked)}
+                        />
+                      </td>
+                    {/if}
                     <th scope="row">
                       <button
                         type="button"
                         class="line open"
-                        aria-haspopup="dialog"
+                        aria-haspopup={tab === "pending" ? undefined : "dialog"}
+                        aria-expanded={tab === "pending"
+                          ? expandedPurpose === record.id
+                          : undefined}
+                        aria-controls={tab === "pending"
+                          ? `review-purpose-${record.id}`
+                          : undefined}
                         onclick={(event) => {
                           event.stopPropagation();
-                          showDetail(record);
+                          if (tab === "pending") togglePurpose(record.id);
+                          else showDetail(record);
                         }}><b>{record.user_name || record.user_id}</b></button
                       >
                       <span class="sub mono">{record.id.slice(0, 8)}</span>
@@ -1099,7 +1207,31 @@
                     <td class="num">
                       <span class="line figure t">{record.attendees}</span>
                     </td>
-                    {#if tab !== "keys"}
+                    {#if tab === "pending"}
+                      <td>
+                        <span class="line">
+                          {expandedPurpose === record.id
+                            ? "借用事由"
+                            : "展開事由"}
+                        </span>
+                        <div
+                          id="review-purpose-{record.id}"
+                          hidden={expandedPurpose !== record.id}
+                        >
+                          {#if expandedPurpose === record.id}
+                            <p class="row-purpose">{record.purpose}</p>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onclick={(event) => {
+                                event.stopPropagation();
+                                showDetail(record);
+                              }}>查看詳情</Button
+                            >
+                          {/if}
+                        </div>
+                      </td>
+                    {:else if tab === "records"}
                       <td>
                         <span class="line">{record.purpose}</span>
                         {#if note}<span class="sub">{note}</span>{/if}
@@ -1180,7 +1312,7 @@
           </div>
           {@render pagerFoot(
             tab === "pending"
-              ? "標「急」的（下一個上班日結束前開始）排在前面；急件與一般各自依登記時間，先到先審。點一列可比較重疊的申請。"
+              ? "急件優先，同類依登記時間排序。點列展開事由，勾選多筆可一起駁回。"
               : tab === "keys"
                 ? keyScope === "today"
                   ? "依借用開始時間排序。「今天」列出今天開始的借用與所有尚未歸還的鑰匙。"
@@ -1540,7 +1672,18 @@
 </div>
 
 {#snippet confirmSummary()}
-  {#if confirm?.kind === "status"}
+  {#if confirm?.kind === "batch-reject"}
+    <ul class="batch-summary">
+      {#each confirm.records as record (record.id)}
+        <li>
+          <b>{record.user_name || record.user_id}</b>・{record.room_name ||
+            "教室借用"}・{formatDateTime(record.starts_at)}–{formatTime(
+            record.ends_at,
+          )}
+        </li>
+      {/each}
+    </ul>
+  {:else if confirm?.kind === "status"}
     {@const record = confirm.record}
     <p class="sum">
       <b>{record.room_name || "教室借用"}</b>・<b class="figure"
@@ -1660,74 +1803,73 @@
   summary={confirmSummary}
   confirmLabel={modal.label}
   confirmVariant={modal.variant}
-  confirmDisabled={confirm?.kind === "status" &&
-    ((confirm.action.next === "rejected" && !reason.trim()) ||
-      (confirm.action.next === "approved" &&
-        heldConflicts(confirm.record).length > 0))}
+  confirmDisabled={confirm?.kind === "batch-reject"
+    ? reason.trim().length < 2
+    : confirm?.kind === "status" &&
+      ((confirm.action.next === "rejected" && !reason.trim()) ||
+        (confirm.action.next === "approved" &&
+          heldConflicts(confirm.record).length > 0))}
   busy={busy !== ""}
   cancelLabel="返回"
   onconfirm={runConfirm}
 >
-  {#if confirm?.kind === "status"}
-    {#if confirm.action.next === "rejected"}
-      <div class="presets" role="group" aria-label="常用拒絕原因">
-        {#each rejectReasons as preset (preset)}
-          <button
-            type="button"
-            class="preset"
-            class:on={reason === preset}
-            onclick={() => (reason = preset)}>{preset}</button
-          >
-        {/each}
-      </div>
-      <Field
-        label="拒絕原因（必填，會通知申請人）"
-        count={{ length: reason.length, max: 500 }}
-      >
-        <textarea
-          rows="3"
-          bind:value={reason}
-          maxlength="500"
-          placeholder="請說明無法核准的原因"></textarea>
-      </Field>
-    {:else}
-      <Field
-        label="操作說明（選填）"
-        count={{ length: reason.length, max: 500 }}
-      >
-        <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
-      </Field>
-      {#if confirm.action.next === "approved"}
-        {@const held = heldConflicts(confirm.record)}
-        {@const waiting = waitingConflicts(confirm.record)}
-        {#if held.length}
-          <p class="sum warn">
-            此時段已有核准借用（{held
-              .map((c) => conflictText(c))
-              .join("、")}），無法核准，請改為拒絕。
-          </p>
-        {:else if waiting.length}
-          <div class="also-reject">
-            {#if rejectIds.length}
-              <p class="sum">
-                將一併拒絕 <b>{rejectIds.length}</b> 筆：{waiting
-                  .filter((c) => rejectIds.includes(c.id))
-                  .map((c) => conflictText(c))
-                  .join("、")}
-              </p>
-              <Field
-                label="拒絕原因（會通知申請人）"
-                count={{ length: rejectReason.length, max: 500 }}
-              >
-                <input bind:value={rejectReason} maxlength="500" />
-              </Field>
-            {:else}
-              <p class="sum">
-                重疊的 {waiting.length} 筆審核中申請保留，之後再處理。
-              </p>
-            {/if}
-          </div>
-        {/if}
+  {#if confirm?.kind === "batch-reject" || (confirm?.kind === "status" && confirm.action.next === "rejected")}
+    <div class="presets" role="group" aria-label="常用拒絕原因">
+      {#each rejectReasons as preset (preset)}
+        <button
+          type="button"
+          class="preset"
+          class:on={reason === preset}
+          onclick={() => (reason = preset)}>{preset}</button
+        >
+      {/each}
+    </div>
+    <Field
+      label={confirm.kind === "batch-reject"
+        ? "共同拒絕原因（必填，會通知每位申請人）"
+        : "拒絕原因（必填，會通知申請人）"}
+      count={{ length: reason.length, max: 500 }}
+    >
+      <textarea
+        rows="3"
+        bind:value={reason}
+        maxlength="500"
+        placeholder="請說明無法核准的原因"></textarea>
+    </Field>
+  {:else if confirm?.kind === "status"}
+    <Field label="操作說明（選填）" count={{ length: reason.length, max: 500 }}>
+      <input bind:value={reason} maxlength="500" placeholder="備註操作原因" />
+    </Field>
+    {#if confirm.action.next === "approved"}
+      {@const held = heldConflicts(confirm.record)}
+      {@const waiting = waitingConflicts(confirm.record)}
+      {#if held.length}
+        <p class="sum warn">
+          此時段已有核准借用（{held
+            .map((c) => conflictText(c))
+            .join("、")}），無法核准，請改為拒絕。
+        </p>
+      {:else if waiting.length}
+        <div class="also-reject">
+          {#if rejectIds.length}
+            <p class="sum">
+              將一併拒絕 <b>{rejectIds.length}</b> 筆：{waiting
+                .filter((c) => rejectIds.includes(c.id))
+                .map((c) => conflictText(c))
+                .join("、")}
+            </p>
+            <Field
+              label="拒絕原因（會通知申請人）"
+              count={{ length: rejectReason.length, max: 500 }}
+            >
+              <input bind:value={rejectReason} maxlength="500" />
+            </Field>
+          {:else}
+            <p class="sum">
+              重疊的 {waiting.length} 筆審核中申請保留，之後再處理。
+            </p>
+          {/if}
+        </div>
       {/if}
     {/if}
   {:else if confirm?.kind === "suspend" && !confirm.user.suspended}
@@ -1880,9 +2022,9 @@
   .room-table {
     min-width: 620px;
   }
-  /* 借用審核 has eight columns and three buttons: wider before scrolling. */
+  /* Keep room for the selection column and the review buttons. */
   table.wide {
-    min-width: 1100px;
+    min-width: 1200px;
   }
   thead th {
     padding: 10px 14px;
@@ -1912,7 +2054,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The purpose opens the detail sheet. */
+  /* The name opens the row's purpose or detail sheet. */
   .line.open {
     width: fit-content;
     max-width: 100%;
@@ -1998,6 +2140,23 @@
   }
   .actions {
     gap: 6px;
+  }
+  .batch-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .batch-summary {
+    max-height: 180px;
+    overflow-y: auto;
+    margin: 0;
+    padding-inline-start: 22px;
+  }
+  .row-purpose {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .card {
     display: flex;
