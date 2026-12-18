@@ -58,6 +58,7 @@
   import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
+  import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import {
     addPendingReview,
@@ -1619,10 +1620,11 @@
           body="新增的違規及結案情況會保存在這裡。"
         />
       {/if}
-    {:else if tab === "maps" && error}
-      {@render loadError()}
     {:else if tab === "maps"}
-      {#if loading && !rooms.length}
+      <CourseScheduleSync />
+      {#if error}
+        {@render loadError()}
+      {:else if loading && !rooms.length}
         <LoadingShape
           kind="table"
           count={4}
@@ -1640,7 +1642,7 @@
               {#each rooms as room (room.id)}
                 <tr data-motion="item">
                   <th scope="row">
-                    <b class="line" use:tooltip={room.name}>{room.name}</b>
+                    <b class="line">{room.name}</b>
                     <span class="sub">{room.building}・{room.code}</span>
                   </th>
                   <td>

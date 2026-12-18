@@ -12,7 +12,7 @@
     validateSlot,
   } from "#lib/time.ts";
   import { showToast } from "#lib/ui/toast.ts";
-  import type { Room, Collection, Reservation } from "#lib/types.ts";
+  import type { Room, Collection, RoomSchedule } from "#lib/types.ts";
   import { motion } from "#lib/motion.ts";
   import Button from "#lib/ui/Button.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
@@ -378,7 +378,7 @@
     });
     const results = await Promise.allSettled(
       list.map((room) =>
-        api<Collection<Reservation>>(`/rooms/${room.id}/schedule?${params}`),
+        api<RoomSchedule>(`/rooms/${room.id}/schedule?${params}`),
       ),
     );
     const next: Schedules = {};
@@ -387,11 +387,19 @@
         next[list[index].id] = null;
         return;
       }
-      next[list[index].id] = result.value.items.map((item) => ({
+      const ranges: Range[] = result.value.items.map((item) => ({
         from: minutesInDay(item.starts_at, day),
         to: minutesInDay(item.ends_at, day),
         kind: item.status === "pending" ? "wait" : "busy",
       }));
+      for (const course of result.value.courses ?? []) {
+        ranges.push({
+          from: minutesInDay(course.starts_at, day),
+          to: minutesInDay(course.ends_at, day),
+          kind: "busy",
+        });
+      }
+      next[list[index].id] = ranges;
     });
     return next;
   }
@@ -729,7 +737,7 @@
       </div>
     {/if}
     <p class="note">
-      借用申請需完成校園身分驗證，並由管理員審核。占用條的紅色斜線為已核准、已交付鑰匙的借用，橘色斜線為審核中的申請（仍可申請，但可能撞期）。
+      借用申請需完成校園身分驗證，並由管理員審核。紅色斜線表示課程或已占用的借用，橘色斜線表示審核中的申請。
     </p>
   </section>
 

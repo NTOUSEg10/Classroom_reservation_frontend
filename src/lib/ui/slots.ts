@@ -7,11 +7,15 @@ export const STEP = 5;
 export const MIN_LENGTH = 30;
 export const MAX_LENGTH = 8 * 60;
 
-/** Someone else's booking: approved (busy) or still awaiting review. */
-export type Span = { from: number; to: number; kind: "busy" | "pending" };
+/** Public timetable occupancy for one day. */
+export type Span = {
+  from: number;
+  to: number;
+  kind: "busy" | "pending" | "course";
+};
 /** The user's chosen window, half-open [start, end). */
 export type Window = { start: number; end: number };
-export type SegmentKind = "past" | "busy" | "pending" | "free";
+export type SegmentKind = "past" | Span["kind"] | "free";
 export type Segment = { from: number; to: number; kind: SegmentKind };
 
 /** "HH:MM" → minutes after midnight. */
@@ -48,6 +52,7 @@ export type WindowCheck = {
   tooShort: boolean;
   tooLong: boolean;
   conflict: boolean;
+  courseOverlap: boolean;
   pendingOverlap: boolean;
   valid: boolean;
 };
@@ -65,6 +70,7 @@ export function checkWindow(
       tooShort: false,
       tooLong: false,
       conflict: false,
+      courseOverlap: false,
       pendingOverlap: false,
       valid: false,
     };
@@ -75,6 +81,9 @@ export function checkWindow(
   const conflict = spans.some(
     (span) => span.kind === "busy" && overlaps(span, window),
   );
+  const courseOverlap = spans.some(
+    (span) => span.kind === "course" && overlaps(span, window),
+  );
   const pendingOverlap =
     !conflict &&
     spans.some((span) => span.kind === "pending" && overlaps(span, window));
@@ -84,14 +93,15 @@ export function checkWindow(
     tooShort,
     tooLong,
     conflict,
+    courseOverlap,
     pendingOverlap,
-    valid: !past && !tooShort && !tooLong,
+    valid: !past && !tooShort && !tooLong && !courseOverlap,
   };
 }
 
 /**
  * Splits the day into consecutive segments at true minutes, for drawing and
- * for telling what lies under the pointer. Past beats busy beats pending.
+ * for telling what lies under the pointer. Past and courses take precedence.
  */
 export function segments(spans: Span[], pastUntil = 0): Segment[] {
   const clamp = (value: number) =>
@@ -111,11 +121,13 @@ export function segments(spans: Span[], pastUntil = 0): Segment[] {
     const kind: SegmentKind =
       to <= pastUntil
         ? "past"
-        : covering.some((span) => span.kind === "busy")
-          ? "busy"
-          : covering.length
-            ? "pending"
-            : "free";
+        : covering.some((span) => span.kind === "course")
+          ? "course"
+          : covering.some((span) => span.kind === "busy")
+            ? "busy"
+            : covering.length
+              ? "pending"
+              : "free";
     const last = parts.at(-1);
     if (last && last.kind === kind && last.to === from) last.to = to;
     else parts.push({ from, to, kind });
@@ -130,7 +142,12 @@ export function occupiedWithin(
 ): Segment[] {
   if (!window) return [];
   return parts
-    .filter((part) => part.kind === "busy" || part.kind === "pending")
+    .filter(
+      (part) =>
+        part.kind === "course" ||
+        part.kind === "busy" ||
+        part.kind === "pending",
+    )
     .map((part) => ({
       kind: part.kind,
       from: Math.max(part.from, window.start),

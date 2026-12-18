@@ -16,6 +16,7 @@
     Collection,
     Eligibility,
     Reservation,
+    RoomSchedule,
   } from "#lib/types.ts";
   import RoomMap from "#lib/components/RoomMap.svelte";
   import WeekSchedule from "#lib/components/WeekSchedule.svelte";
@@ -39,6 +40,7 @@
     DAY_END,
     DAY_START,
     STEP,
+    checkWindow,
     clockOf,
     minutesOf,
     type Span,
@@ -205,7 +207,7 @@
     const current = quiet ? scheduleRequest : ++scheduleRequest;
     if (!quiet) scheduleError = "";
     try {
-      const result = await api<Collection<Reservation>>(
+      const result = await api<RoomSchedule>(
         `/rooms/${room.id}/schedule?${new URLSearchParams({ start: taipeiISO(day, "08:00"), end: taipeiISO(day, "22:00"), pending: "true" })}`,
       );
       if (current !== scheduleRequest) return;
@@ -214,6 +216,13 @@
         to: minutesInDay(item.ends_at, day),
         kind: item.status === "pending" ? "pending" : "busy",
       }));
+      for (const item of result.courses ?? []) {
+        next.push({
+          from: minutesInDay(item.starts_at, day),
+          to: minutesInDay(item.ends_at, day),
+          kind: "course",
+        });
+      }
       if (!same(next, spans)) spans = next;
       spansDay = day;
       scheduleError = "";
@@ -263,7 +272,17 @@
         : document.querySelector<HTMLElement>(".now");
     if (!where || !slot) return [];
     const text = validateSlot(date, slot.start, slot.end, new Date(), true);
-    return text ? [{ field: where, text }] : [];
+    if (text) return [{ field: where, text }];
+    if (
+      spansDay === date &&
+      checkWindow(
+        { start: minutesOf(slot.start), end: minutesOf(slot.end) },
+        spans,
+      ).courseOverlap
+    ) {
+      return [{ field: where, text: "此時段有課程，請調整借用時間。" }];
+    }
+    return [];
   }
   function review() {
     if (!room) return;
@@ -380,7 +399,7 @@
           <div class="block-head">
             <h2>選擇時段</h2>
             <div class="head-actions">
-              <Button variant="secondary" href="#week">查看本週課表 ↓</Button>
+              <Button variant="secondary" href="#week">查看本週占用 ↓</Button>
               <Segmented
                 label="借用方式"
                 options={[
