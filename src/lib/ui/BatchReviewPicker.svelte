@@ -40,11 +40,13 @@
   let pageOffset = $state(0);
   let total = $state(0);
   let loading = $state(true);
+  let hasLoaded = $state(false);
   let submitting = $state(false);
   let loadError = $state("");
   let submitError = $state("");
   let result = $state<{ decision: Decision; outcomes: Outcome[] } | null>(null);
   let active = true;
+  let loadGeneration = 0;
   const selectedIds = $derived(new Set(selected.map((row) => row.id)));
   const conflicts = $derived.by(() => {
     const ids = new Set<string>();
@@ -80,9 +82,9 @@
   });
 
   async function load(offset: number) {
+    const generation = ++loadGeneration;
     loading = true;
     loadError = "";
-    expanded = null;
     try {
       const params = addReservationRoomFilters(
         new URLSearchParams({
@@ -95,14 +97,16 @@
       const response = await api<Collection<Reservation>>(
         `/reservations?${params}`,
       );
-      if (!active) return;
+      if (!active || generation !== loadGeneration) return;
       records = response.items;
       total = response.total ?? response.items.length;
       pageOffset = offset;
+      expanded = null;
+      hasLoaded = true;
     } catch (cause) {
-      if (active) loadError = message(cause);
+      if (active && generation === loadGeneration) loadError = message(cause);
     } finally {
-      if (active) loading = false;
+      if (active && generation === loadGeneration) loading = false;
     }
   }
 
@@ -205,7 +209,7 @@
     <ReservationRoomFilterForm
       filters={modalFilters}
       {buildings}
-      disabled={loading || submitting}
+      disabled={submitting}
       onapply={applyFilters}
     />
     <div class="selection">
@@ -245,9 +249,10 @@
       <Button variant="secondary" size="sm" onclick={() => load(pageOffset)}
         >重試</Button
       >
-    {:else if !loading && !total}
+    {/if}
+    {#if hasLoaded && !total}
       <p>目前沒有符合篩選條件的待審申請。</p>
-    {:else}
+    {:else if hasLoaded || loading}
       <div class="request-list" aria-busy={loading}>
         <table aria-label="待審申請">
           <colgroup>
@@ -266,7 +271,7 @@
             ></thead
           >
           <tbody>
-            {#if loading}
+            {#if !hasLoaded}
               {#each Array(6) as _, i (i)}
                 <tr aria-hidden="true"
                   >{#each headers as heading (heading)}<td
@@ -293,6 +298,8 @@
                         else unselect(record.id);
                       }}
                       disabled={submitting ||
+                        loading ||
+                        !!loadError ||
                         (selected.length >= maxSelection &&
                           !selectedIds.has(record.id))}
                     />
@@ -338,7 +345,7 @@
           </tbody>
         </table>
       </div>
-      {#if loading}
+      {#if !hasLoaded}
         <Bone w={140} h={20} />
       {:else}
         <Pager
@@ -346,7 +353,7 @@
           offset={pageOffset}
           limit={pageSize}
           {total}
-          disabled={submitting}
+          disabled={submitting || loading || !!loadError}
           onpage={(delta) => load(pageOffset + delta * pageSize)}
         />
       {/if}

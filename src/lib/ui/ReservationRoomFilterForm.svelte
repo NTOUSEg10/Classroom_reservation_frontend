@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import Select from "./Select.svelte";
   import type { ReservationRoomFilters } from "./reservationRoomFilters";
@@ -8,17 +8,24 @@
     filters,
     buildings,
     disabled = false,
+    controls,
+    extraActive = false,
     onapply,
+    onclear,
   }: {
     filters: ReservationRoomFilters;
     buildings: string[];
     disabled?: boolean;
+    controls?: Snippet;
+    extraActive?: boolean;
     onapply: (filters: ReservationRoomFilters) => void;
+    onclear?: () => void;
   } = $props();
 
   const initial = untrack(() => filters);
   let building = $state(initial.building);
   let roomQuery = $state(initial.roomQuery);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   const options = $derived([
     { value: "", label: "所有系館" },
     ...[...new Set([...buildings, filters.building].filter(Boolean))].map(
@@ -26,44 +33,64 @@
     ),
   ]);
 
-  function apply() {
-    roomQuery = roomQuery.trim();
-    onapply({ building, roomQuery });
+  function apply(query: string) {
+    if (building !== filters.building || query !== filters.roomQuery)
+      onapply({ building, roomQuery: query });
+  }
+
+  function search(text: string) {
+    roomQuery = text;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(applySearch, 300);
+  }
+
+  function applySearch() {
+    clearTimeout(searchTimer);
+    apply(roomQuery.trim());
   }
 
   function clear() {
     building = "";
     roomQuery = "";
-    apply();
+    clearTimeout(searchTimer);
+    if (onclear) onclear();
+    else apply("");
   }
+
+  onDestroy(() => clearTimeout(searchTimer));
 </script>
 
 <form
   class="room-filters"
   onsubmit={(event) => {
     event.preventDefault();
-    apply();
+    applySearch();
   }}
 >
   <div class="building-filter">
-    <Select label="系館" {options} bind:value={building} {disabled} />
+    <Select
+      label="系館"
+      {options}
+      bind:value={building}
+      onchange={() => apply(filters.roomQuery)}
+      {disabled}
+    />
   </div>
   <label class="room-query">
-    <span>教室名稱或代碼</span>
+    <span class="field-label">教室名稱或代碼</span>
     <input
       type="search"
       placeholder="例如 INS201"
       maxlength="120"
-      bind:value={roomQuery}
+      value={roomQuery}
+      oninput={(event) => search(event.currentTarget.value)}
       {disabled}
     />
   </label>
-  <div class="filter-actions">
-    <Button type="submit" variant="primary" {disabled}>套用篩選</Button>
-    {#if building || roomQuery || filters.building || filters.roomQuery}
-      <Button variant="secondary" {disabled} onclick={clear}>清除篩選</Button>
-    {/if}
-  </div>
+  {@render controls?.()}
+  {#if extraActive || building || roomQuery || filters.building || filters.roomQuery}
+    <Button variant="secondary" {disabled} onclick={clear}>清除篩選</Button>
+  {/if}
 </form>
 
 <style>
@@ -83,8 +110,6 @@
   .room-query {
     display: grid;
     gap: 6px;
-    color: var(--text-soft);
-    font-weight: 700;
   }
   .room-query input {
     width: 100%;
@@ -93,10 +118,5 @@
     border: var(--border) solid var(--board);
     background: var(--paper);
     color: var(--text);
-  }
-  .filter-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
   }
 </style>

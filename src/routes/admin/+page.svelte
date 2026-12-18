@@ -60,8 +60,11 @@
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import {
     addReservationRoomFilters,
+    keyStateOptions,
     savedReservationRoomFilters,
+    savedReservationStatusFilters,
     saveReservationRoomFilters,
+    saveReservationStatusFilters,
     type ReservationRoomFilters,
   } from "#lib/ui/reservationRoomFilters.ts";
   import {
@@ -71,7 +74,6 @@
     latestReply,
   } from "#lib/ui/reservationInfo.ts";
   import { shortDate } from "#lib/ui/dates.ts";
-  import Segmented from "#lib/ui/Segmented.svelte";
 
   type Tab = "pending" | "keys" | "records" | "users" | "violations" | "maps";
   type ManagedRoom = Room & {
@@ -109,8 +111,34 @@
   function applyRoomFilters(filters: ReservationRoomFilters) {
     roomFilters = filters;
     saveReservationRoomFilters(roomFilters);
-    recordOffset = 0;
-    void load();
+    reloadReservationFilters();
+  }
+
+  function reloadReservationFilters() {
+    void load(true, false, true);
+  }
+
+  function applyStatusFilters() {
+    rememberStatusFilters();
+    reloadReservationFilters();
+  }
+
+  function rememberStatusFilters() {
+    saveReservationStatusFilters({
+      recordStatus: filterStatus,
+      keyState,
+      keyScope,
+    });
+  }
+
+  function clearActiveFilters() {
+    if (tab === "records") filterStatus = "";
+    if (tab === "keys") {
+      keyState = "";
+      keyScope = "today";
+    }
+    rememberStatusFilters();
+    applyRoomFilters({ building: "", roomQuery: "" });
   }
 
   async function loadBuildings() {
@@ -214,6 +242,8 @@
     { label: "操作", width: "18%" },
   ];
   let loading = $state(true);
+  let filtering = $state(false);
+  let filterError = $state("");
   let busy = $state("");
   let error = $state(""); // loading failed: shown where the tab content goes
   let records = $state<Reservation[]>([]);
@@ -226,9 +256,11 @@
   let recordOffset = $state(0);
   let userOffset = $state(0);
   let violationOffset = $state(0);
-  let filterStatus = $state("");
+  const initialStatusFilters = savedReservationStatusFilters();
+  let filterStatus = $state(initialStatusFilters.recordStatus);
+  let keyState = $state(initialStatusFilters.keyState);
   // 鑰匙: today's bookings and every key still out, or everything open.
-  let keyScope = $state<"today" | "all">("today");
+  let keyScope = $state(initialStatusFilters.keyScope);
   const keyScopes = [
     { value: "today" as const, label: "今天" },
     { value: "all" as const, label: "全部" },
@@ -421,17 +453,19 @@
   // quiet: refresh after an action without swapping the table for bones.
   // A view seen before (tab, filter, page) shows its last answer at once
   // while the fresh one comes; not after an action, whose rows it predates.
-  async function load(quiet = false, reuse = !quiet) {
+  async function load(quiet = false, reuse = !quiet, filterChange = false) {
     if (!active) return;
     const current = ++generation;
     // Untracked: load runs inside an effect that must not rerun on these.
     const { key, kept } = untrack(() => {
-      const key = viewKey();
+      const key = viewKey(filterChange ? 0 : recordOffset);
       const kept = reuse ? recall<Snapshot>($session?.user.id, key) : undefined;
       if (kept) void swapRows(kept);
       return { key, kept };
     });
     if (!quiet) loading = !kept;
+    filtering = filterChange;
+    filterError = "";
     error = "";
     pending = null;
     try {
@@ -449,41 +483,49 @@
         current === generation &&
         $session?.user.id === owner &&
         $profile?.role === "admin";
-      const snapshot = await fetchTab();
+      const snapshot = await fetchTab(filterChange ? 0 : recordOffset);
       if (!valid()) return;
       remember(owner, key, snapshot);
+      if (filterChange) recordOffset = 0;
       // After an action (no reuse) its row slides out; otherwise a swap.
-      if (reuse) await swapRows(snapshot);
+      if (reuse || filterChange) await swapRows(snapshot);
       else applySnapshot(snapshot);
     } catch (cause) {
-      if (active && current === generation) error = message(cause);
+      if (active && current === generation) {
+        if (filterChange) filterError = message(cause);
+        else error = message(cause);
+      }
     } finally {
-      if (active && current === generation) loading = false;
+      if (active && current === generation) {
+        loading = false;
+        filtering = false;
+      }
     }
   }
 
   // What a fetch of the open tab depends on: one remembered answer each.
-  const viewKey = () =>
+  const viewKey = (offset = recordOffset) =>
     tab === "users"
       ? `admin:users:${limit}:${userOffset}`
       : tab === "violations"
         ? `admin:violations:${limit}:${violationOffset}`
         : tab === "maps"
           ? "admin:rooms"
-          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? keyScope : ""}:${limit}:${recordOffset}:${JSON.stringify(roomFilters)}`;
+          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? `${keyScope}:${keyState}` : ""}:${limit}:${offset}:${JSON.stringify(roomFilters)}`;
   // The open tab's rows, from the server, at the current page.
-  async function fetchTab(): Promise<Snapshot> {
+  async function fetchTab(offset = recordOffset): Promise<Snapshot> {
     if (listsRecords(tab)) {
       const params = addReservationRoomFilters(
         new URLSearchParams({
           limit: String(limit),
-          offset: String(recordOffset),
+          offset: String(offset),
         }),
         roomFilters,
       );
       if (tab === "pending") params.set("status", "pending");
       else if (tab === "keys") {
         params.set("keys", "true");
+        if (keyState) params.set("key_state", keyState);
         if (keyScope === "today") params.set("day", dateInput(new Date()));
       } else if (filterStatus) params.set("status", filterStatus);
       const result = await api<Collection<Reservation>>(
@@ -552,7 +594,16 @@
   // Background round every 30s (new requests, keys, accounts). Never bones
   // or errors; rows coming, going or reordering wait behind the pill.
   async function refresh() {
-    if (!active || loading || error || busy || tab === "maps") return;
+    if (
+      !active ||
+      loading ||
+      filtering ||
+      filterError ||
+      error ||
+      busy ||
+      tab === "maps"
+    )
+      return;
     if ($profile?.role !== "admin") return;
     const current = generation;
     const owner = $session?.user.id;
@@ -600,7 +651,7 @@
             offset: recordOffset,
             total: recordTotal,
             unit: "筆",
-            disabled: false,
+            disabled: filtering || !!filterError,
           },
   );
   // Page turns keep the table on screen (dimmed if slow) instead of bones;
@@ -1026,42 +1077,49 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab}>
-      {#snippet end()}
-        {#if tab === "records"}
-          <span class="inline-filter"
-            >狀態<Select
-              label="借用狀態"
-              options={statusOptions}
-              bind:value={filterStatus}
-              plain
-              onchange={() => {
-                recordOffset = 0;
-                void load();
-              }}
-            /></span
-          >
-        {:else if tab === "keys"}
-          <Segmented
-            label="鑰匙範圍"
-            options={keyScopes}
-            bind:value={keyScope}
-            onchange={() => {
-              recordOffset = 0;
-              void load();
-            }}
-          />
-        {/if}
-      {/snippet}
-    </Tabs>
+    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab} />
 
     {#if listsRecords(tab)}
       <div class="reservation-toolbar" class:with-batch={tab === "pending"}>
         <ReservationRoomFilterForm
           filters={roomFilters}
           {buildings}
+          extraActive={tab === "records"
+            ? !!filterStatus
+            : tab === "keys" && (!!keyState || keyScope !== "today")}
           onapply={applyRoomFilters}
-        />
+          onclear={clearActiveFilters}
+        >
+          {#snippet controls()}
+            {#if tab === "records"}
+              <div class="status-filter">
+                <Select
+                  label="借用狀態"
+                  options={statusOptions}
+                  bind:value={filterStatus}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+            {:else if tab === "keys"}
+              <div class="status-filter">
+                <Select
+                  label="鑰匙範圍"
+                  options={keyScopes}
+                  bind:value={keyScope}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+              <div class="status-filter">
+                <Select
+                  label="鑰匙狀態"
+                  options={keyStateOptions}
+                  bind:value={keyState}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+            {/if}
+          {/snippet}
+        </ReservationRoomFilterForm>
         {#if tab === "pending"}
           <div class="batch-action">
             <Button variant="board" onclick={() => (batchPickerOpen = true)}
@@ -1069,12 +1127,20 @@
             >
           </div>
         {/if}
+        {#if filtering}<span class="filter-progress" role="status">更新中…</span
+          >{/if}
       </div>
+      {#if filterError}
+        <div class="filter-error" role="alert">
+          <span>篩選未更新。{filterError}</span>
+          <Button size="sm" onclick={reloadReservationFilters}>重試篩選</Button>
+        </div>
+      {/if}
     {/if}
 
     {#if listsRecords(tab)}
       {#if loading}
-        <div class="paged" class:turning>
+        <div class="paged" class:turning aria-busy={filtering}>
           <PagerBone />
           <LoadingShape
             kind="table"
@@ -1092,7 +1158,7 @@
       {:else if error}
         {@render loadError()}
       {:else if records.length}
-        <div class="paged" class:turning>
+        <div class="paged" class:turning aria-busy={filtering}>
           {@render pagerTop()}
           <div class="table-wrap">
             <table class:wide={tab === "pending"}>
@@ -1857,12 +1923,27 @@
 
 <style>
   .reservation-toolbar {
+    position: relative;
     display: grid;
     align-items: end;
     gap: 12px;
   }
   .batch-action {
     white-space: nowrap;
+  }
+  .filter-progress {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-start: 100%;
+    font-size: 12px;
+    color: var(--text-muted);
+    opacity: 0;
+    animation: show-filter-progress 0s 220ms forwards;
+  }
+  @keyframes show-filter-progress {
+    to {
+      opacity: 1;
+    }
   }
   @media (min-width: 761px) {
     .reservation-toolbar.with-batch {
@@ -1875,21 +1956,14 @@
     gap: 20px;
     margin-top: 24px;
   }
-  .inline-filter {
+  .status-filter {
+    flex: 0 1 120px;
+    min-width: 114px;
+  }
+  .filter-error {
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 14px;
-    font-weight: 700;
-  }
-  /* The word beside it names the control; its own label is for readers. */
-  .inline-filter :global(.field-label) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .note {
     margin: 0;

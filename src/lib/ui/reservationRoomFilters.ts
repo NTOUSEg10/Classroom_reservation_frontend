@@ -1,6 +1,62 @@
 export type ReservationRoomFilters = { building: string; roomQuery: string };
 
 const storageKey = "admin-reservation-room-filters";
+const statusKey = "admin-reservation-status-filters";
+
+export const keyStateOptions = [
+  { value: "", label: "所有狀態" },
+  { value: "awaiting_pickup", label: "待交付" },
+  { value: "unreturned", label: "未歸還" },
+  { value: "overdue", label: "逾時未還" },
+];
+
+type ReservationStatusFilters = {
+  recordStatus: string;
+  keyState: string;
+  keyScope: "today" | "all";
+};
+
+export function savedReservationStatusFilters(): ReservationStatusFilters {
+  const defaults: ReservationStatusFilters = {
+    recordStatus: "",
+    keyState: "",
+    keyScope: "today",
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(statusKey) ?? "{}");
+    const status = [
+      "pending",
+      "approved",
+      "checked_out",
+      "completed",
+      "rejected",
+      "cancelled",
+    ];
+    return {
+      recordStatus: status.includes(saved.recordStatus)
+        ? saved.recordStatus
+        : "",
+      keyState: keyStateOptions.some(
+        (option) => option.value === saved.keyState,
+      )
+        ? saved.keyState
+        : "",
+      keyScope: saved.keyScope === "all" ? "all" : "today",
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveReservationStatusFilters(
+  filters: ReservationStatusFilters,
+) {
+  try {
+    localStorage.setItem(statusKey, JSON.stringify(filters));
+  } catch {
+    // The active view still works when browser storage is unavailable.
+  }
+}
 
 export function savedReservationRoomFilters(): ReservationRoomFilters {
   try {
