@@ -1497,7 +1497,7 @@
               {#each rooms as room (room.id)}
                 <tr data-motion="item">
                   <th scope="row">
-                    <b class="line" use:tooltip={room.name}>{room.name}</b>
+                    <b class="line">{room.name}</b>
                     <span class="sub">{room.building}・{room.code}</span>
                   </th>
                   <td>

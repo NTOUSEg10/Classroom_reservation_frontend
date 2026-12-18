@@ -399,7 +399,7 @@
           <div class="block-head">
             <h2>選擇時段</h2>
             <div class="head-actions">
-              <Button variant="secondary" href="#week">查看本週課表 ↓</Button>
+              <Button variant="secondary" href="#week">查看本週占用 ↓</Button>
               <Segmented
                 label="借用方式"
                 options={[
