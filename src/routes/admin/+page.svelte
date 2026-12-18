@@ -56,11 +56,13 @@
   import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
   import ReservationDetail from "#lib/ui/ReservationDetail.svelte";
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
-  import BatchRejectPicker from "#lib/ui/BatchRejectPicker.svelte";
+  import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
+  import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import {
     addReservationRoomFilters,
     savedReservationRoomFilters,
     saveReservationRoomFilters,
+    type ReservationRoomFilters,
   } from "#lib/ui/reservationRoomFilters.ts";
   import {
     handOverBlock,
@@ -101,31 +103,14 @@
     "maps",
   ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
-  const initialRoomFilters = savedReservationRoomFilters();
-  let roomFilters = $state(initialRoomFilters);
-  let buildingDraft = $state(initialRoomFilters.building);
-  let roomQueryDraft = $state(initialRoomFilters.roomQuery);
+  let roomFilters = $state(savedReservationRoomFilters());
   let buildings = $state<string[]>([]);
   let batchPickerOpen = $state(false);
-  const buildingOptions = $derived([
-    { value: "", label: "所有系館" },
-    ...[...new Set([...buildings, roomFilters.building].filter(Boolean))].map(
-      (value) => ({ value, label: value }),
-    ),
-  ]);
-
-  function applyRoomFilters() {
-    roomFilters = { building: buildingDraft, roomQuery: roomQueryDraft.trim() };
-    roomQueryDraft = roomFilters.roomQuery;
+  function applyRoomFilters(filters: ReservationRoomFilters) {
+    roomFilters = filters;
     saveReservationRoomFilters(roomFilters);
     recordOffset = 0;
     void load();
-  }
-
-  function clearRoomFilters() {
-    buildingDraft = "";
-    roomQueryDraft = "";
-    applyRoomFilters();
   }
 
   async function loadBuildings() {
@@ -141,20 +126,10 @@
     }
   }
 
-  function finishBatchReject(result: {
-    rejected_ids: string[];
-    skipped_ids: string[];
-  }) {
-    batchPickerOpen = false;
+  function refreshAfterBatchReview() {
     recordOffset = 0;
     void load(true);
     void refreshNotifications().catch(() => {});
-    showToast(
-      `已拒絕 ${result.rejected_ids.length} 筆申請。` +
-        (result.skipped_ids.length
-          ? `另有 ${result.skipped_ids.length} 筆已處理或找不到。`
-          : ""),
-    );
   }
   // Fixed column widths shared by each table and its loading skeleton.
   const recordColumns: Column[] = $derived(
@@ -1081,41 +1056,18 @@
     </Tabs>
 
     {#if listsRecords(tab)}
-      <div class="reservation-toolbar">
-        <form
-          class="room-filters"
-          onsubmit={(event) => {
-            event.preventDefault();
-            applyRoomFilters();
-          }}
-        >
-          <div class="building-filter">
-            <Select
-              label="系館"
-              options={buildingOptions}
-              bind:value={buildingDraft}
-            />
-          </div>
-          <label class="room-query">
-            <span>教室名稱或代碼</span>
-            <input
-              type="search"
-              placeholder="例如 INS201"
-              maxlength="120"
-              bind:value={roomQueryDraft}
-            />
-          </label>
-          <Button type="submit" variant="primary">套用篩選</Button>
-          {#if buildingDraft || roomQueryDraft || roomFilters.building || roomFilters.roomQuery}
-            <Button variant="secondary" onclick={clearRoomFilters}
-              >清除篩選</Button
-            >
-          {/if}
-        </form>
+      <div class="reservation-toolbar" class:with-batch={tab === "pending"}>
+        <ReservationRoomFilterForm
+          filters={roomFilters}
+          {buildings}
+          onapply={applyRoomFilters}
+        />
         {#if tab === "pending"}
-          <Button variant="danger" onclick={() => (batchPickerOpen = true)}
-            >批次駁回</Button
-          >
+          <div class="batch-action">
+            <Button variant="board" onclick={() => (batchPickerOpen = true)}
+              >批次審核</Button
+            >
+          </div>
         {/if}
       </div>
     {/if}
@@ -1895,39 +1847,27 @@
 </ConfirmModal>
 
 {#if batchPickerOpen}
-  <BatchRejectPicker
+  <BatchReviewPicker
     filters={roomFilters}
+    {buildings}
     onclose={() => (batchPickerOpen = false)}
-    oncomplete={finishBatchReject}
+    oncomplete={refreshAfterBatchReview}
   />
 {/if}
 
 <style>
-  .reservation-toolbar,
-  .room-filters {
-    display: flex;
-    flex-wrap: wrap;
+  .reservation-toolbar {
+    display: grid;
     align-items: end;
     gap: 12px;
   }
-  .reservation-toolbar {
-    justify-content: space-between;
+  .batch-action {
+    white-space: nowrap;
   }
-  .building-filter,
-  .room-query {
-    display: grid;
-    gap: 4px;
-    width: min(100%, 220px);
-    color: var(--text-soft);
-    font-weight: 700;
-  }
-  .room-query input {
-    height: var(--control-height);
-    width: 100%;
-    padding: 0 10px;
-    border: var(--border) solid var(--board);
-    background: var(--paper);
-    color: var(--text);
+  @media (min-width: 761px) {
+    .reservation-toolbar.with-batch {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
   }
   .page {
     display: flex;
