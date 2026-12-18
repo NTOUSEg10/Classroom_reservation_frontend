@@ -37,13 +37,7 @@
   import Select from "#lib/ui/Select.svelte";
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
   import Stepper from "#lib/ui/Stepper.svelte";
-  import {
-    checks,
-    pointTo,
-    pointToButton,
-    tooltip,
-    type Problem,
-  } from "#lib/ui/tip.ts";
+  import { checks, pointToButton, tooltip, type Problem } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
   import Tabs from "#lib/ui/Tabs.svelte";
   import UpdatePill from "#lib/ui/UpdatePill.svelte";
@@ -68,6 +62,10 @@
   import { overlappingIds } from "#lib/ui/overlaps.ts";
 
   type Tab = "pending" | "records" | "users" | "violations" | "maps";
+  type ManagedRoom = Room & {
+    has_map: boolean;
+    outstanding_reservations: number;
+  };
   type Action = {
     label: string;
     next: Status;
@@ -78,7 +76,7 @@
     | { kind: "suspend"; user: Profile }
     | { kind: "resolve"; violation: Violation }
     | { kind: "violation" }
-    | { kind: "map" };
+    | { kind: "room-availability"; room: ManagedRoom };
 
   const TAB_IDS: Tab[] = ["pending", "records", "users", "violations", "maps"];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
@@ -92,6 +90,12 @@
     { label: tab === "pending" ? "檢查" : "狀態", width: "13%" },
     { label: "操作", width: "24%" },
   ]);
+  const roomColumns: Column[] = [
+    { label: "教室", width: "32%" },
+    { label: "借用狀態", width: "21%" },
+    { label: "圖資", width: "15%" },
+    { label: "操作", width: "32%" },
+  ];
   // A row shows the purpose and the newest reply; the detail sheet
   // (opened from the purpose) shows all of it.
   let detail = $state<Reservation | null>(null);
@@ -139,7 +143,7 @@
   let records = $state<Reservation[]>([]);
   let users = $state<Profile[]>([]);
   let violations = $state<Violation[]>([]);
-  let rooms = $state<Room[]>([]);
+  let rooms = $state<ManagedRoom[]>([]);
   let recordTotal = $state(0);
   let userTotal = $state(0);
   let violationTotal = $state(0);
@@ -192,8 +196,9 @@
     }, 250);
   }
   let mapRoom = $state("");
+  let mapOpen = $state(false);
   let file = $state<File | null>(null);
-  let inputFile = $state<HTMLInputElement>();
+  let mapError = $state("");
   let confirm = $state<Confirm | null>(null);
   let confirmOpen = $state(false);
   // The open dialog's problem: floated on its confirm button.
@@ -226,7 +231,7 @@
     | { kind: "records"; items: Reservation[]; total: number }
     | { kind: "users"; items: Profile[]; total: number }
     | { kind: "violations"; items: Violation[]; total: number }
-    | { kind: "rooms"; items: Room[] };
+    | { kind: "rooms"; items: ManagedRoom[] };
   // Fresh rows that would move the table wait here for the user.
   let pending = $state<{ snapshot: Snapshot; count: number } | null>(null);
 
@@ -245,7 +250,7 @@
     { id: "records", label: "借用紀錄・鑰匙" },
     { id: "users", label: "使用者" },
     { id: "violations", label: "違規紀錄" },
-    { id: "maps", label: "教室圖資" },
+    { id: "maps", label: "教室管理" },
   ];
   const statusOptions = [
     { value: "", label: "所有狀態" },
@@ -279,7 +284,10 @@
   });
   $effect(() => {
     if ($profile?.role === "admin") void load();
-    else loading = !$ready;
+    else {
+      loading = !$ready;
+      mapOpen = false;
+    }
   });
 
   // A handled row slides out and the rest close up. Rows swapped as a whole
@@ -390,7 +398,7 @@
         total: result.total ?? result.items.length,
       };
     }
-    const result = await api<Collection<Room>>("/rooms");
+    const result = await api<Collection<ManagedRoom>>("/admin/rooms");
     return { kind: "rooms", items: result.items };
   }
   function applySnapshot(snapshot: Snapshot) {
@@ -405,7 +413,6 @@
       violationTotal = snapshot.total;
     } else {
       rooms = snapshot.items;
-      mapRoom ||= rooms[0]?.id || "";
     }
   }
   const shownRows = (kind: Snapshot["kind"]): { id: string }[] =>
@@ -636,34 +643,53 @@
       busy = "";
     }
   }
-  function reviewMap() {
-    if (!file) return;
+  async function updateRoomAvailability(room: ManagedRoom) {
+    busy = room.id;
+    modalError = "";
+    try {
+      const updated = await api<Pick<Room, "id" | "active">>(
+        `/admin/rooms/${room.id}/availability`,
+        { method: "PATCH", body: json({ active: !room.active }) },
+      );
+      rooms = rooms.map((item) =>
+        item.id === updated.id ? { ...item, active: updated.active } : item,
+      );
+      await load(true);
+      done(updated.active ? "教室已恢復借用。" : "教室已暫停借用。");
+    } catch (cause) {
+      modalError = message(cause);
+    } finally {
+      busy = "";
+    }
+  }
+
+  function editRoomMap(room: ManagedRoom) {
+    mapRoom = room.id;
+    file = null;
+    mapError = "";
+    mapOpen = true;
+  }
+
+  async function uploadMap() {
+    if (!file || !mapRoomInfo || busy) return;
     if (
       !["image/png", "image/webp"].includes(file.type) ||
       file.size > 2 * 1024 * 1024
     ) {
-      const drop = document.querySelector<HTMLElement>(".drop");
-      if (drop) void pointTo(drop, "請上傳 2 MB 以內的 PNG 或 WebP 圖檔");
+      mapError = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
       return;
     }
-    if (mapRoomInfo?.map_url) ask({ kind: "map" });
-    else void uploadMap();
-  }
-  async function uploadMap() {
-    if (!file) return;
     busy = "map";
-    modalError = "";
+    mapError = "";
     try {
       const form = new FormData();
       form.append("file", file);
       await api(`/admin/rooms/${mapRoom}/map`, { method: "POST", body: form });
-      file = null;
-      if (inputFile) inputFile.value = "";
       await load(true);
-      done("教室圖資已上傳至受保護的儲存空間。");
+      mapOpen = false;
+      showToast("教室圖資已更新。");
     } catch (cause) {
-      if (confirmOpen) modalError = message(cause);
-      else showToast(message(cause), "error");
+      mapError = message(cause);
     } finally {
       busy = "";
     }
@@ -675,7 +701,7 @@
     else if (confirm.kind === "suspend") void suspend(confirm.user);
     else if (confirm.kind === "resolve") void resolve(confirm.violation.id);
     else if (confirm.kind === "violation") void addViolation();
-    else void uploadMap();
+    else void updateRoomAvailability(confirm.room);
   }
 
   const day = (iso: string) => dateInput(new Date(iso));
@@ -723,11 +749,17 @@
         label: "確認新增",
         variant: "danger" as const,
       };
-    return {
-      title: "取代目前的教室圖資？",
-      label: "確認上傳",
-      variant: "board" as const,
-    };
+    return confirm.room.active
+      ? {
+          title: "暫停這間教室的借用？",
+          label: "確認暫停",
+          variant: "danger" as const,
+        }
+      : {
+          title: "恢復這間教室的借用？",
+          label: "確認恢復",
+          variant: "board" as const,
+        };
   });
 </script>
 
@@ -1245,60 +1277,64 @@
     {:else if tab === "maps" && error}
       {@render loadError()}
     {:else if tab === "maps"}
-      <section class="card narrow" aria-labelledby="map-title">
-        <span class="eyebrow">MAP・教室圖資</span>
-        <h2 id="map-title">上傳教室位置圖</h2>
-        <p class="note">
-          使用經校方確認的平面圖。限 PNG 或 WebP、2 MB 以內，儲存在 Supabase
-          的受保護空間。
-        </p>
-        <form
-          class="form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            reviewMap();
-          }}
-        >
-          <Select
-            loading={loading && !rooms.length}
-            label="教室"
-            options={rooms.map((room) => ({
-              value: room.id,
-              label: `${room.code}・${room.name}`,
-              hint: room.map_url ? "已設定圖資" : undefined,
-            }))}
-            bind:value={mapRoom}
-          />
-          <div class="file">
-            <span class="field-label">教室圖資</span>
-            <label class="drop">
-              <input
-                bind:this={inputFile}
-                type="file"
-                accept="image/png,image/webp"
-                required
-                onchange={(event) =>
-                  (file = event.currentTarget.files?.[0] ?? null)}
-              />
-              <span class="drop-text"
-                >{file ? file.name : "選擇 PNG 或 WebP 檔案"}</span
-              >
-              <span class="drop-btn">瀏覽…</span>
-            </label>
-          </div>
-          {#if mapRoomInfo?.map_url}<p class="note warn">
-              此教室已設定圖資；上傳後會取代目前圖檔。
-            </p>{/if}
-          <div>
-            <Button
-              variant="board"
-              type="submit"
-              disabled={!file || busy === "map" || loading}
-              >{busy === "map" ? "正在上傳…" : "上傳圖資"}</Button
-            >
-          </div>
-        </form>
-      </section>
+      {#if loading && !rooms.length}
+        <LoadingShape
+          kind="table"
+          count={4}
+          headers={roomColumns}
+          actions={2}
+          label="正在載入教室"
+        />
+      {:else if !rooms.length}
+        <EmptyState icon="list" title="目前沒有教室資料" />
+      {:else}
+        <div class="table-wrap">
+          <table class="room-table" aria-label="教室管理列表">
+            {@render tableHead(roomColumns)}
+            <tbody use:motion={{ kind: "results", key: tab }}>
+              {#each rooms as room (room.id)}
+                <tr data-motion="item">
+                  <th scope="row">
+                    <b class="line" use:tooltip={room.name}>{room.name}</b>
+                    <span class="sub">{room.building}・{room.code}</span>
+                  </th>
+                  <td>
+                    <span class="line box">
+                      <Light
+                        tone={room.active ? "ok" : "off"}
+                        label={room.active ? "開放借用" : "暫停借用"}
+                        size="sm"
+                      />
+                    </span>
+                  </td>
+                  <td>
+                    <span class="line"
+                      >{room.has_map ? "已設定" : "未設定"}</span
+                    >
+                  </td>
+                  <td>
+                    <div class="line box actions">
+                      <Button
+                        size="sm"
+                        variant={room.active ? "danger" : "board"}
+                        disabled={busy !== ""}
+                        onclick={() => ask({ kind: "room-availability", room })}
+                        >{room.active ? "暫停借用" : "恢復借用"}</Button
+                      >
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy !== ""}
+                        onclick={() => editRoomMap(room)}>編輯圖資</Button
+                      >
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     {/if}
   {/if}
 </div>
@@ -1352,9 +1388,13 @@
     {#if violationReservation.trim()}<p class="sum">
         關聯借用：<span class="mono">{violationReservation.trim()}</span>
       </p>{/if}
-  {:else if confirm?.kind === "map"}
-    <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
-    <p class="sum">新檔案：{file?.name}</p>
+  {:else if confirm?.kind === "room-availability"}
+    <p class="sum"><b>{confirm.room.code}・{confirm.room.name}</b></p>
+    {#if confirm.room.active && confirm.room.outstanding_reservations > 0}
+      <p class="sum warn">
+        目前有 {confirm.room.outstanding_reservations} 筆已核准或借用中的紀錄，仍可照原流程處理。
+      </p>
+    {/if}
   {/if}
 {/snippet}
 
@@ -1448,6 +1488,58 @@
     {/if}
   {:else if confirm?.kind === "suspend" && !confirm.user.suspended}
     <p class="modal-note">停權後，這個帳號的新借用申請會立即被阻擋。</p>
+  {:else if confirm?.kind === "room-availability"}
+    <p class="modal-note">
+      {confirm.room.active
+        ? "暫停後，教室會從公開查詢隱藏，停止受理新申請與核准。"
+        : "恢復後，教室會重新出現在公開查詢，並可受理申請與核准。"}
+    </p>
+  {/if}
+</ConfirmModal>
+
+<ConfirmModal
+  bind:open={mapOpen}
+  eyebrow="MAP・教室圖資"
+  title="編輯教室圖資"
+  confirmLabel={mapRoomInfo?.has_map ? "確認替換" : "上傳圖資"}
+  confirmVariant="board"
+  confirmDisabled={!file || !mapRoomInfo}
+  busy={busy === "map"}
+  cancelLabel="返回"
+  onconfirm={uploadMap}
+>
+  {#snippet summary()}
+    <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
+  {/snippet}
+  {#if mapOpen && mapRoomInfo}
+    {#if mapRoomInfo.map_url}
+      <img
+        class="map-preview"
+        src={mapRoomInfo.map_url}
+        alt={`${mapRoomInfo.name}目前的教室圖資`}
+      />
+    {/if}
+    <Field
+      label="教室圖資"
+      hint="使用經校方確認的平面圖。限 PNG 或 WebP、2 MB 以內。"
+    >
+      <input
+        class="map-file"
+        type="file"
+        accept="image/png,image/webp"
+        disabled={busy === "map"}
+        onchange={(event) => {
+          file = event.currentTarget.files?.[0] ?? null;
+          mapError = "";
+        }}
+      />
+    </Field>
+    {#if mapRoomInfo.has_map}
+      <p class="modal-note">確認後會替換目前的教室圖資。</p>
+    {/if}
+    {#if mapError}
+      <p class="note alarm" role="alert">{mapError}</p>
+    {/if}
   {/if}
 </ConfirmModal>
 
@@ -1478,10 +1570,6 @@
     margin: 0;
     font-size: 13px;
     color: var(--text-muted);
-  }
-  .note.warn {
-    color: var(--lamp-wait-text);
-    font-weight: 700;
   }
   /* Pager, table, notes and the pager again, as one block: the pill's
      sticky range ends with the table. */
@@ -1544,6 +1632,9 @@
     table-layout: fixed;
     border-collapse: collapse;
     font-size: 14px;
+  }
+  .room-table {
+    min-width: 620px;
   }
   thead th {
     padding: 10px 14px;
@@ -1662,8 +1753,19 @@
     background: var(--paper);
     border: var(--border) solid var(--board);
   }
-  .card.narrow {
-    max-width: 640px;
+  .map-preview {
+    align-self: flex-start;
+    max-width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+    border: 1px solid var(--line);
+  }
+  .map-file::file-selector-button {
+    margin-inline-end: 10px;
+    padding: 4px 10px;
+    background: var(--board);
+    color: var(--paper);
+    font-weight: 700;
   }
   .card-head {
     display: flex;
@@ -1699,46 +1801,6 @@
     grid-template-columns: minmax(0, 2fr) max-content minmax(0, 2fr);
     gap: 18px;
     align-items: start;
-  }
-  .file {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .drop {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: var(--control-height);
-    padding: 4px 4px 4px 12px;
-    border: var(--border) dashed var(--board);
-    background: var(--sand);
-    font-size: 14px;
-    font-weight: 400;
-    cursor: pointer;
-  }
-  .drop input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-  }
-  .drop:focus-within {
-    outline: 3px solid var(--gold-line);
-    outline-offset: 2px;
-  }
-  .drop-text {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .drop-btn {
-    padding: 6px 14px;
-    background: var(--board);
-    color: var(--paper);
-    font-weight: 700;
   }
   .sum {
     margin: 0;
