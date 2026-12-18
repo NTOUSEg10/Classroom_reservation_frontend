@@ -6,6 +6,7 @@
     size = "md",
     href,
     type = "button",
+    form,
     disabled = false,
     onclick,
     label,
@@ -15,6 +16,7 @@
     size?: "md" | "sm" | "lg";
     href?: string;
     type?: "button" | "submit";
+    form?: string;
     disabled?: boolean;
     onclick?: (event: MouseEvent) => void;
     /** Accessible name for icon-only buttons. */
@@ -31,6 +33,7 @@
   <button
     class="btn {variant} {size}"
     {type}
+    {form}
     {disabled}
     {onclick}
     aria-label={label}>{@render children()}</button

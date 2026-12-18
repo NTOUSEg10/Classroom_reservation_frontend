@@ -29,12 +29,21 @@ export interface Profile {
   email: string;
   phone: string;
   department: string;
+  study_program?: string | null;
+  study_year?: number | null;
+  class_name?: string | null;
   institutional_id: string;
   role: "borrower" | "admin";
   verified: boolean;
   suspended: boolean;
   /** Admin user list only: open violation points. */
   violation_points?: number;
+}
+export interface AcademicAffiliation {
+  department: string;
+  program: string;
+  year: number | null;
+  class_name: string | null;
 }
 export interface AuthIdentity {
   email: string;

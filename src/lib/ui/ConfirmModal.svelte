@@ -12,6 +12,7 @@
     summary,
     children,
     confirmLabel,
+    form,
     confirmVariant = "primary",
     confirmDisabled = false,
     busy = false,
@@ -30,6 +31,8 @@
     children?: Snippet;
     /** Leave out (with onconfirm) for a read-only sheet: only cancelLabel. */
     confirmLabel?: string;
+    /** ID of a form submitted by the confirmation button. */
+    form?: string;
     confirmVariant?: "primary" | "board" | "danger";
     confirmDisabled?: boolean;
     busy?: boolean;
@@ -124,8 +127,10 @@
       <Button variant="ghost" disabled={busy} onclick={cancel}
         >{cancelLabel}</Button
       >
-      {#if confirmLabel && onconfirm}<Button
+      {#if confirmLabel && (onconfirm || form)}<Button
           variant={confirmVariant}
+          type={form ? "submit" : "button"}
+          {form}
           disabled={confirmDisabled || busy}
           onclick={onconfirm}>{busy ? "處理中…" : confirmLabel}</Button
         >{/if}
