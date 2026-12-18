@@ -40,7 +40,13 @@
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
   import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
   import Stepper from "#lib/ui/Stepper.svelte";
-  import { checks, pointToButton, tooltip, type Problem } from "#lib/ui/tip.ts";
+  import {
+    checks,
+    pointToButton,
+    tooltip,
+    tooltipIfClipped,
+    type Problem,
+  } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
   import Tabs from "#lib/ui/Tabs.svelte";
   import UpdatePill from "#lib/ui/UpdatePill.svelte";
@@ -51,7 +57,9 @@
     diffById,
     diffCount,
     pageChanges,
+    same,
     staysInPlace,
+    userBusy,
   } from "#lib/refresh.ts";
   import { showToast } from "#lib/ui/toast.ts";
   import { lampForStatus, lampText } from "#lib/ui/lamps.ts";
@@ -598,17 +606,16 @@
           ? violationTotal
           : rooms.length;
 
-  // Background round every 30s (new requests, keys, accounts). Never bones
-  // or errors; rows coming, going or reordering wait behind the pill.
+  // Background rounds refresh rooms directly. On paged tabs, changes
+  // that would move rows wait behind the update pill.
   async function refresh() {
     if (
       !active ||
       loading ||
       filtering ||
       filterError ||
-      error ||
-      busy ||
-      tab === "maps"
+      (error && tab !== "maps") ||
+      busy
     )
       return;
     if ($profile?.role !== "admin") return;
@@ -617,7 +624,14 @@
     const key = viewKey();
     const snapshot = await fetchTab();
     if (!active || current !== generation || loading) return;
-    if ($session?.user.id !== owner || snapshot.kind === "rooms") return;
+    if ($session?.user.id !== owner) return;
+    if (snapshot.kind === "rooms") {
+      if (busy || userBusy()) return;
+      remember(owner, key, snapshot);
+      if (!same(rooms, snapshot.items)) applySnapshot(snapshot);
+      error = "";
+      return;
+    }
     remember(owner, key, snapshot);
     const shown = shownRows(snapshot.kind);
     const diff = diffById(shown, snapshot.items);
@@ -777,7 +791,7 @@
         },
       );
       await load(true);
-      await refreshNotifications();
+      await refreshNotifications({ afterWrite: true });
       const rejected = updated.rejected_ids?.length ?? 0;
       done(
         `借用紀錄已更新為「${lampText(lampForStatus(updated.status))}」` +
@@ -1053,14 +1067,7 @@
 
 <svelte:head><title>管理後台 | 海大教室借用平台</title></svelte:head>
 
-<PageTitle eyebrow="ADMIN・管理後台" title="借用管理">
-  {#snippet actions()}
-    {#if $profile?.role === "admin"}<Button
-        variant="secondary"
-        onclick={() => load()}>重新整理</Button
-      >{/if}
-  {/snippet}
-</PageTitle>
+<PageTitle eyebrow="ADMIN・管理後台" title="借用管理" />
 
 <div class="page">
   {#if !$profile && !loading}
@@ -1377,20 +1384,21 @@
                 <tr data-motion="item" out:leaveRow animate:flip={closeRows()}>
                   <th scope="row">
                     <span class="line box"
-                      ><b class="clip" use:tooltip={user.name}>{user.name}</b
+                      ><b class="clip" use:tooltipIfClipped={user.name}
+                        >{user.name}</b
                       ><span class="role"
                         >{user.role === "admin" ? "管理員" : "借用人"}</span
                       ></span
                     >
                   </th>
                   <td>
-                    <span class="line" use:tooltip={user.department}
+                    <span class="line" use:tooltipIfClipped={user.department}
                       >{user.department}</span
                     >
                     <span class="sub figure">{user.institutional_id}</span>
                   </td>
                   <td>
-                    <span class="line" use:tooltip={user.email}
+                    <span class="line" use:tooltipIfClipped={user.email}
                       >{user.email}</span
                     >
                     <span class="sub">{user.phone}</span>
@@ -1566,7 +1574,9 @@
                     animate:flip={closeRows()}
                   >
                     <th scope="row">
-                      <span class="line" use:tooltip={who}><b>{who}</b></span>
+                      <span class="line" use:tooltipIfClipped={who}
+                        ><b>{who}</b></span
+                      >
                       {#if violation.institutional_id}<span class="sub figure"
                           >{violation.institutional_id}</span
                         >{/if}
@@ -1575,7 +1585,7 @@
                       <span class="line figure t">+{violation.points}</span>
                     </td>
                     <td>
-                      <span class="line" use:tooltip={violation.reason}
+                      <span class="line" use:tooltipIfClipped={violation.reason}
                         >{violation.reason}</span
                       >
                     </td>
@@ -2164,6 +2174,7 @@
   }
   .actions {
     gap: 6px;
+    overflow: visible;
   }
   .card {
     display: flex;

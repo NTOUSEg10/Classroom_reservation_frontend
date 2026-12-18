@@ -270,10 +270,17 @@ export function checks(
  * Our hover/focus tip in place of a title attribute. Mouse hover waits a
  * moment like a title does; keyboard focus shows it at once.
  */
-export function tooltip(node: HTMLElement, text: string | undefined) {
+export function tooltip(
+  node: HTMLElement,
+  text: string | undefined,
+  shouldShow = () => true,
+) {
   let current = text;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const show = () => current && showTip(node, current, "info");
+  const show = () => {
+    if (current && shouldShow()) showTip(node, current, "info");
+    else hideTip(node, "info");
+  };
   const enter = (event: PointerEvent) => {
     if (event.pointerType !== "mouse") return;
     clearTimeout(timer);
@@ -298,10 +305,7 @@ export function tooltip(node: HTMLElement, text: string | undefined) {
   return {
     update(next: string | undefined) {
       current = next;
-      if (tipOn(node, "info")) {
-        if (next) showTip(node, next, "info");
-        else hideTip(node, "info");
-      }
+      if (tipOn(node, "info")) show();
     },
     destroy() {
       clearTimeout(timer);
@@ -314,4 +318,8 @@ export function tooltip(node: HTMLElement, text: string | undefined) {
       node.removeEventListener("keydown", key);
     },
   };
+}
+
+export function tooltipIfClipped(node: HTMLElement, text: string | undefined) {
+  return tooltip(node, text, () => node.scrollWidth > node.clientWidth);
 }

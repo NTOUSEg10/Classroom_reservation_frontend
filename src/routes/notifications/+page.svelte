@@ -2,7 +2,9 @@
   import {
     initialize,
     notices,
+    notificationError,
     profile,
+    ready,
     api,
     json,
     message,
@@ -35,7 +37,6 @@
 
   let loading = $state(true);
   let busy = $state("");
-  let error = $state("");
   let filter = $state<"all" | "unread">("all");
 
   const unread = $derived($notices.filter((notice) => !notice.read_at));
@@ -75,17 +76,14 @@
 
   $effect(() => {
     if ($profile?.id) void load();
-    else loading = false;
+    else loading = !$ready;
   });
 
   async function load() {
     loading = true;
-    error = "";
     try {
       await initialize();
-      if ($profile) await refreshNotifications();
-    } catch (cause) {
-      error = message(cause);
+      if ($profile) await refreshNotifications().catch(() => {});
     } finally {
       loading = false;
     }
@@ -97,7 +95,7 @@
         method: "PATCH",
         body: json({}),
       });
-      await refreshNotifications();
+      await refreshNotifications({ afterWrite: true });
     } catch (cause) {
       showToast(message(cause), "error");
     } finally {
@@ -113,11 +111,11 @@
           method: "PATCH",
           body: json({}),
         });
-      await refreshNotifications();
+      await refreshNotifications({ afterWrite: true });
       showToast("已全部標為已讀。");
     } catch (cause) {
       showToast(message(cause), "error");
-      await refreshNotifications().catch(() => {});
+      await refreshNotifications({ afterWrite: true }).catch(() => {});
     } finally {
       busy = "";
     }
@@ -189,12 +187,13 @@
         bind:value={filter}
         onchange={() => (offset = 0)}
       />
-      <div class="bar-end">
-        <Button variant="secondary" disabled={loading} onclick={load}
-          >重新整理</Button
-        >
-      </div>
     </div>
+
+    {#if $notificationError && $notices.length}
+      <p class="refresh-error" role="status">
+        通知更新失敗。{$notificationError}　稍後會自動重試。
+      </p>
+    {/if}
 
     <!-- Notices on hand (kept by the app) show at once; bones only before
          the first ones ever came. -->
@@ -208,12 +207,12 @@
         />
         <PagerBone sizes={false} />
       </div>
-    {:else if error}
+    {:else if $notificationError && !$notices.length}
       <EmptyState
         icon="bell"
         tone="error"
         title="目前無法載入通知"
-        body={error}
+        body={$notificationError}
       >
         {#snippet actions()}<Button variant="primary" onclick={load}
             >重新載入</Button
@@ -345,16 +344,16 @@
     text-underline-offset: 3px;
     cursor: pointer;
   }
-  .bar-end {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-  }
   .bar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+  }
+  .refresh-error {
+    margin: 0;
+    padding: 10px 12px;
+    border-inline-start: 3px solid var(--danger);
+    background: var(--sand);
+    color: var(--danger);
+    overflow-wrap: anywhere;
   }
   /* Pager, list, pager again: one block. */
   .paged {
