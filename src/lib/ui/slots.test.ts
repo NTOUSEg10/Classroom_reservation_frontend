@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  pendingWithin,
+  occupiedWithin,
   DAY_END,
   DAY_START,
   checkWindow,
@@ -54,10 +54,10 @@ describe("checking a window against the day", () => {
       checkWindow({ start: m("10:00"), end: m("10:40") }, spans).valid,
     ).toBe(true);
   });
-  it("rejects overlap with an approved booking by even ten minutes", () => {
+  it("allows submission but flags overlap with an approved booking", () => {
     const check = checkWindow({ start: m("11:00"), end: m("12:00") }, spans);
     expect(check.conflict).toBe(true);
-    expect(check.valid).toBe(false);
+    expect(check.valid).toBe(true);
   });
   it("allows but flags overlap with someone's pending request", () => {
     const check = checkWindow({ start: m("14:00"), end: m("15:00") }, spans);
@@ -126,26 +126,28 @@ describe("segments of the day for drawing and hover", () => {
   });
 });
 
-describe("pending stretches inside a pick", () => {
-  it("joins applications that cover the same minutes", () => {
-    const spans = [
-      { from: 660, to: 840, kind: "pending" as const },
-      { from: 600, to: 720, kind: "pending" as const },
-      { from: 540, to: 600, kind: "busy" as const },
-    ];
-    expect(pendingWithin(spans, { start: 675, end: 900 })).toEqual([
-      { from: 675, to: 840 },
+describe("visible bookings inside a pick", () => {
+  it("clips both statuses to the pick and shows approved over pending", () => {
+    const parts = segments([
+      { from: 540, to: 660, kind: "busy" },
+      { from: 600, to: 720, kind: "pending" },
+      { from: 690, to: 750, kind: "pending" },
+    ]);
+    expect(occupiedWithin(parts, { start: 570, end: 735 })).toEqual([
+      { kind: "busy", from: 570, to: 660 },
+      { kind: "pending", from: 660, to: 735 },
     ]);
   });
-  it("keeps apart stretches that do not touch, and nothing without a pick", () => {
-    const spans = [
-      { from: 600, to: 630, kind: "pending" as const },
-      { from: 660, to: 690, kind: "pending" as const },
-    ];
-    expect(pendingWithin(spans, { start: 540, end: 720 })).toEqual([
-      { from: 600, to: 630 },
-      { from: 660, to: 690 },
+  it("leaves gaps and touching edges clear, and draws nothing without a pick", () => {
+    const parts = segments([
+      { from: 540, to: 600, kind: "busy" },
+      { from: 600, to: 630, kind: "pending" },
+      { from: 660, to: 690, kind: "busy" },
     ]);
-    expect(pendingWithin(spans, null)).toEqual([]);
+    expect(occupiedWithin(parts, { start: 600, end: 720 })).toEqual([
+      { kind: "pending", from: 600, to: 630 },
+      { kind: "busy", from: 660, to: 690 },
+    ]);
+    expect(occupiedWithin(parts, null)).toEqual([]);
   });
 });

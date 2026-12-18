@@ -8,12 +8,15 @@ import {
   type RealtimeChannel,
 } from "@supabase/supabase-js";
 import { forget } from "./recall";
+import { setReturnGrace } from "./ui/reservationInfo";
 
 export interface PublicConfig {
   supabase_url: string;
   supabase_publishable_key: string;
   vapid_public_key: string;
   demo_data: boolean;
+  /** Minutes after a booking ends before its key is 逾時未還. */
+  return_grace_minutes?: number;
 }
 export const profile = writable<Profile | null>(null);
 export const identity = writable<AuthIdentity | null>(null);
@@ -247,6 +250,7 @@ export async function initialize() {
     try {
       const settings = await api<PublicConfig>("/config");
       config.set(settings);
+      setReturnGrace(settings.return_grace_minutes);
       if (!settings.supabase_url || !settings.supabase_publishable_key)
         throw new Error("身分驗證服務尚未設定，請聯絡平台管理員。");
       authStorageKey = `sb-${new URL(settings.supabase_url).hostname.split(".")[0]}-auth-token`;

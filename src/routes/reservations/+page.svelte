@@ -3,6 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { page as route } from "$app/state";
   import { tabFrom, tabHref } from "#lib/ui/tabParam.ts";
+  import { linkedReservation } from "#lib/ui/linked.ts";
   import {
     api,
     initialize,
@@ -94,6 +95,7 @@
   let error = $state("");
   let target = $state<Reservation | null>(null);
   let confirmOpen = $state(false);
+  let now = $state(Date.now());
   let generation = 0;
   let active = true;
   // Bumped by loads the user starts: the list hangs in again. Background
@@ -130,15 +132,24 @@
     if ($profile?.id) void load();
     else loading = !$ready;
   });
+  $effect(() => {
+    if (!$profile) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
 
   // The whole tab, 100 a request (the server's cap), at most 1000 records.
   // null: superseded by a newer load on the way.
   async function fetchTab(current: number) {
     const items: Reservation[] = [];
     for (let from = 0; from < 1000; from += 100) {
+      // mine: only the caller's own, admins included (they see everyone's
+      // in 借用管理).
       const params = new URLSearchParams({
         limit: "100",
         offset: String(from),
+        mine: "true",
       });
       if (status !== "all") params.set("status", status);
       const result = await api<Collection<Reservation>>(
@@ -261,6 +272,11 @@
   }
   async function cancel() {
     if (!target) return;
+    if (!cancellable(target, Date.now())) {
+      confirmOpen = false;
+      showToast("借用已開始，無法自行取消。", "error");
+      return;
+    }
     const id = target.id;
     busy = id;
     try {
@@ -279,8 +295,9 @@
     }
   }
   const day = (iso: string) => dateInput(new Date(iso));
-  const cancellable = (record: Reservation) =>
-    record.status === "pending" || record.status === "approved";
+  const cancellable = (record: Reservation, at = now) =>
+    (record.status === "pending" || record.status === "approved") &&
+    Date.parse(record.starts_at) > at;
   // Admin note and key times folded into one line (full text on hover).
   // The card shows one line of each; the detail sheet shows everything.
   let detail = $state<Reservation | null>(null);
@@ -289,6 +306,18 @@
     detail = record;
     detailOpen = true;
   }
+  // From a notification: open that booking's detail once.
+  $effect(() => {
+    if (!$profile?.id) return;
+    const { id, rest } = linkedReservation(route.url);
+    if (!id) return;
+    untrack(() => {
+      replaceState(rest, route.state);
+      api<Reservation>(`/reservations/${encodeURIComponent(id)}`)
+        .then(showDetail)
+        .catch((cause) => showToast(message(cause), "error"));
+    });
+  });
 </script>
 
 <svelte:head><title>我的借用 | 海大教室借用平台</title></svelte:head>
@@ -450,9 +479,7 @@
           {/each}
         </ol>
         <div class="foot">
-          <p class="hint">
-            審核中與已核准的借用可在這裡取消；交付鑰匙後需由管理員處理。
-          </p>
+          <p class="hint">審核中與已核准的借用可在開始前取消。</p>
           <Pager
             label="借用紀錄分頁（列表下方）"
             {offset}
