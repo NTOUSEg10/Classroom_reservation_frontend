@@ -17,6 +17,7 @@
     cancelLabel = "取消",
     actions,
     wide = false,
+    batchReview = false,
     onconfirm,
     onclose,
   }: {
@@ -35,6 +36,7 @@
     actions?: Snippet;
     /** Room for a detail sheet rather than a question. */
     wide?: boolean;
+    batchReview?: boolean;
     onconfirm?: () => void;
     onclose?: () => void;
   } = $props();
@@ -72,6 +74,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   class:wide
+  class:batch-review={batchReview}
   bind:this={dialog}
   aria-labelledby={titleId}
   onclose={handleClose}
@@ -137,6 +140,18 @@
   }
   dialog.wide {
     width: min(720px, calc(100vw - 32px));
+  }
+  dialog.batch-review {
+    --batch-height: min(72dvh, 640px);
+    width: min(860px, calc(100vw - 32px));
+    max-height: var(--batch-height);
+  }
+  .batch-review .sheet {
+    max-height: calc(var(--batch-height) - 2 * var(--border));
+  }
+  .batch-review .content {
+    gap: 12px;
+    padding-block: 12px;
   }
   dialog::backdrop {
     background: rgba(15, 24, 48, 0.55);

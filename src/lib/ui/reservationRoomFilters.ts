@@ -10,7 +10,14 @@ export const keyStateOptions = [
   { value: "overdue", label: "逾時未還" },
 ];
 
+export const reviewCheckOptions = [
+  { value: "", label: "全部" },
+  { value: "clear", label: "無衝突" },
+  { value: "overlap", label: "有重疊" },
+];
+
 type ReservationStatusFilters = {
+  reviewCheck: string;
   recordStatus: string;
   keyState: string;
   keyScope: "today" | "all";
@@ -18,6 +25,7 @@ type ReservationStatusFilters = {
 
 export function savedReservationStatusFilters(): ReservationStatusFilters {
   const defaults: ReservationStatusFilters = {
+    reviewCheck: "",
     recordStatus: "",
     keyState: "",
     keyScope: "today",
@@ -33,6 +41,11 @@ export function savedReservationStatusFilters(): ReservationStatusFilters {
       "cancelled",
     ];
     return {
+      reviewCheck: reviewCheckOptions.some(
+        (option) => option.value === saved.reviewCheck,
+      )
+        ? saved.reviewCheck
+        : "",
       recordStatus: status.includes(saved.recordStatus)
         ? saved.recordStatus
         : "",
@@ -84,5 +97,11 @@ export function addReservationRoomFilters(
 ) {
   if (filters.building) params.set("building", filters.building);
   if (filters.roomQuery) params.set("room_q", filters.roomQuery);
+  return params;
+}
+
+export function addPendingReview(params: URLSearchParams, reviewCheck: string) {
+  params.set("status", "pending");
+  if (reviewCheck) params.set("review_check", reviewCheck);
   return params;
 }

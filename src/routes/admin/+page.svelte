@@ -38,6 +38,7 @@
   import PointsMeter from "#lib/ui/PointsMeter.svelte";
   import Select from "#lib/ui/Select.svelte";
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
   import Stepper from "#lib/ui/Stepper.svelte";
   import { checks, pointToButton, tooltip, type Problem } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
@@ -59,8 +60,10 @@
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import {
+    addPendingReview,
     addReservationRoomFilters,
     keyStateOptions,
+    reviewCheckOptions,
     savedReservationRoomFilters,
     savedReservationStatusFilters,
     saveReservationRoomFilters,
@@ -126,12 +129,14 @@
   function rememberStatusFilters() {
     saveReservationStatusFilters({
       recordStatus: filterStatus,
+      reviewCheck,
       keyState,
       keyScope,
     });
   }
 
   function clearActiveFilters() {
+    if (tab === "pending") reviewCheck = "";
     if (tab === "records") filterStatus = "";
     if (tab === "keys") {
       keyState = "";
@@ -257,6 +262,7 @@
   let userOffset = $state(0);
   let violationOffset = $state(0);
   const initialStatusFilters = savedReservationStatusFilters();
+  let reviewCheck = $state(initialStatusFilters.reviewCheck);
   let filterStatus = $state(initialStatusFilters.recordStatus);
   let keyState = $state(initialStatusFilters.keyState);
   // 鑰匙: today's bookings and every key still out, or everything open.
@@ -511,7 +517,7 @@
         ? `admin:violations:${limit}:${violationOffset}`
         : tab === "maps"
           ? "admin:rooms"
-          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? `${keyScope}:${keyState}` : ""}:${limit}:${offset}:${JSON.stringify(roomFilters)}`;
+          : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? `${keyScope}:${keyState}` : reviewCheck}:${limit}:${offset}:${JSON.stringify(roomFilters)}`;
   // The open tab's rows, from the server, at the current page.
   async function fetchTab(offset = recordOffset): Promise<Snapshot> {
     if (listsRecords(tab)) {
@@ -522,7 +528,7 @@
         }),
         roomFilters,
       );
-      if (tab === "pending") params.set("status", "pending");
+      if (tab === "pending") addPendingReview(params, reviewCheck);
       else if (tab === "keys") {
         params.set("keys", "true");
         if (keyState) params.set("key_state", keyState);
@@ -1086,12 +1092,23 @@
           {buildings}
           extraActive={tab === "records"
             ? !!filterStatus
-            : tab === "keys" && (!!keyState || keyScope !== "today")}
+            : tab === "keys"
+              ? !!keyState || keyScope !== "today"
+              : !!reviewCheck}
           onapply={applyRoomFilters}
           onclear={clearActiveFilters}
         >
           {#snippet controls()}
-            {#if tab === "records"}
+            {#if tab === "pending"}
+              <div class="status-filter">
+                <Select
+                  label="檢查"
+                  options={reviewCheckOptions}
+                  bind:value={reviewCheck}
+                  onchange={applyStatusFilters}
+                />
+              </div>
+            {:else if tab === "records"}
               <div class="status-filter">
                 <Select
                   label="借用狀態"
@@ -1127,8 +1144,6 @@
             >
           </div>
         {/if}
-        {#if filtering}<span class="filter-progress" role="status">更新中…</span
-          >{/if}
       </div>
       {#if filterError}
         <div class="filter-error" role="alert">
@@ -1160,148 +1175,151 @@
       {:else if records.length}
         <div class="paged" class:turning aria-busy={filtering}>
           {@render pagerTop()}
-          <div class="table-wrap">
-            <table class:wide={tab === "pending"}>
-              {@render tableHead(recordColumns)}
-              <tbody use:motion={{ kind: "results", key: tab }}>
-                {#each records as record (record.id)}
-                  {@const lamp = lampForReservation(record, now)}
-                  {@const note = latestReply(record)}
-                  {@const actions = actionsFor(record, tab)}
-                  <!-- A row opens its detail sheet on click; keyboard users
+          <div class="table-surface">
+            <div class="table-wrap">
+              <table class:wide={tab === "pending"}>
+                {@render tableHead(recordColumns)}
+                <tbody use:motion={{ kind: "results", key: tab }}>
+                  {#each records as record (record.id)}
+                    {@const lamp = lampForReservation(record, now)}
+                    {@const note = latestReply(record)}
+                    {@const actions = actionsFor(record, tab)}
+                    <!-- A row opens its detail sheet on click; keyboard users
                        get the same from the name button in its first cell. -->
-                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-                  <tr
-                    data-motion="item"
-                    class="clickable"
-                    class:urgent={tab === "pending" && record.urgent}
-                    out:leaveRow
-                    animate:flip={closeRows()}
-                    onclick={() => showDetail(record)}
-                  >
-                    <th scope="row">
-                      <button
-                        type="button"
-                        class="line open"
-                        aria-haspopup="dialog"
-                        onclick={(event) => {
-                          event.stopPropagation();
-                          showDetail(record);
-                        }}><b>{record.user_name || record.user_id}</b></button
-                      >
-                      <span class="sub mono">{record.id.slice(0, 8)}</span>
-                    </th>
-                    <td>
-                      <span class="line"
-                        ><b>{record.room_name || "教室借用"}</b></span
-                      >
-                    </td>
-                    <td>
-                      <span class="line figure t"
-                        >{formatTime(record.starts_at)}–{formatTime(
-                          record.ends_at,
-                        )}</span
-                      >
-                      <span class="sub"
-                        >{shortDate(
-                          day(record.starts_at),
-                        )}{#if tab === "pending" && record.urgent}<span
-                            class="urgent-chip"
-                            use:tooltip={"下一個上班日結束前開始"}>急</span
-                          >{/if}</span
-                      >
-                    </td>
-                    {#if tab !== "keys"}
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                    <tr
+                      data-motion="item"
+                      class="clickable"
+                      class:urgent={tab === "pending" && record.urgent}
+                      out:leaveRow
+                      animate:flip={closeRows()}
+                      onclick={() => showDetail(record)}
+                    >
+                      <th scope="row">
+                        <button
+                          type="button"
+                          class="line open"
+                          aria-haspopup="dialog"
+                          onclick={(event) => {
+                            event.stopPropagation();
+                            showDetail(record);
+                          }}><b>{record.user_name || record.user_id}</b></button
+                        >
+                        <span class="sub mono">{record.id.slice(0, 8)}</span>
+                      </th>
+                      <td>
+                        <span class="line"
+                          ><b>{record.room_name || "教室借用"}</b></span
+                        >
+                      </td>
                       <td>
                         <span class="line figure t"
-                          >{formatTime(record.created_at)}</span
+                          >{formatTime(record.starts_at)}–{formatTime(
+                            record.ends_at,
+                          )}</span
                         >
                         <span class="sub"
-                          >{shortDate(day(record.created_at))}</span
+                          >{shortDate(
+                            day(record.starts_at),
+                          )}{#if tab === "pending" && record.urgent}<span
+                              class="urgent-chip"
+                              use:tooltip={"下一個上班日結束前開始"}>急</span
+                            >{/if}</span
                         >
                       </td>
-                    {/if}
-                    <td class="num">
-                      <span class="line figure t">{record.attendees}</span>
-                    </td>
-                    {#if tab !== "keys"}
+                      {#if tab !== "keys"}
+                        <td>
+                          <span class="line figure t"
+                            >{formatTime(record.created_at)}</span
+                          >
+                          <span class="sub"
+                            >{shortDate(day(record.created_at))}</span
+                          >
+                        </td>
+                      {/if}
+                      <td class="num">
+                        <span class="line figure t">{record.attendees}</span>
+                      </td>
+                      {#if tab !== "keys"}
+                        <td>
+                          <span class="line">{record.purpose}</span>
+                          {#if note}<span class="sub">{note}</span>{/if}
+                        </td>
+                      {/if}
                       <td>
-                        <span class="line">{record.purpose}</span>
-                        {#if note}<span class="sub">{note}</span>{/if}
-                      </td>
-                    {/if}
-                    <td>
-                      <span class="line box">
-                        {#if tab === "pending"}
-                          {@const held = heldConflicts(record).length}
-                          {@const waiting = waitingConflicts(record).length}
-                          {#if isExpired(record, now)}
-                            <Light tone="off" label="已逾期" size="sm" />
-                          {:else if held}
-                            <Light
-                              tone="busy"
-                              label="與已核准借用衝突"
-                              size="sm"
-                            />
-                          {:else if waiting}
-                            <Light
-                              tone="wait"
-                              label="與 {waiting} 筆審核中重疊"
-                              size="sm"
-                            />
-                          {:else}
-                            <Light tone="ok" label="無衝突" size="sm" />
-                          {/if}
-                        {:else}
-                          <Light
-                            tone={lamp.tone}
-                            label={lamp.label}
-                            pulse={lamp.pulse}
-                            size="sm"
-                          />
-                        {/if}
-                      </span>
-                      {#if tab !== "pending" && lamp.detail}<span class="sub"
-                          >{lamp.detail}</span
-                        >{/if}
-                    </td>
-                    {#if tab !== "records"}
-                      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-                      <td onclick={(event) => event.stopPropagation()}>
-                        <div class="line box actions">
-                          {#each actions as action (action.next)}
-                            {@const blocked = blockedReason(
-                              record,
-                              action,
-                              now,
-                            )}
-                            <span use:tooltip={blocked}>
-                              <Button
-                                variant={action.variant}
+                        <span class="line box">
+                          {#if tab === "pending"}
+                            {@const held = heldConflicts(record).length}
+                            {@const waiting = waitingConflicts(record).length}
+                            {#if isExpired(record, now)}
+                              <Light tone="off" label="已逾期" size="sm" />
+                            {:else if held}
+                              <Light
+                                tone="busy"
+                                label="與已核准借用衝突"
                                 size="sm"
-                                disabled={busy === record.id || !!blocked}
-                                onclick={() => openAction(record, action)}
-                                >{action.label}</Button
-                              >
-                            </span>
-                          {/each}
-                          {#if tab === "keys" && isOverdue(record, now)}
-                            <Button
-                              variant="danger"
+                              />
+                            {:else if waiting}
+                              <Light
+                                tone="wait"
+                                label="與 {waiting} 筆審核中重疊"
+                                size="sm"
+                              />
+                            {:else}
+                              <Light tone="ok" label="無衝突" size="sm" />
+                            {/if}
+                          {:else}
+                            <Light
+                              tone={lamp.tone}
+                              label={lamp.label}
+                              pulse={lamp.pulse}
                               size="sm"
-                              onclick={() => recordViolation(record)}
-                              >記錄違規</Button
-                            >
-                          {:else if !actions.length}
-                            <span class="dash">—</span>
+                            />
                           {/if}
-                        </div>
+                        </span>
+                        {#if tab !== "pending" && lamp.detail}<span class="sub"
+                            >{lamp.detail}</span
+                          >{/if}
                       </td>
-                    {/if}
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+                      {#if tab !== "records"}
+                        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                        <td onclick={(event) => event.stopPropagation()}>
+                          <div class="line box actions">
+                            {#each actions as action (action.next)}
+                              {@const blocked = blockedReason(
+                                record,
+                                action,
+                                now,
+                              )}
+                              <span use:tooltip={blocked}>
+                                <Button
+                                  variant={action.variant}
+                                  size="sm"
+                                  disabled={busy === record.id || !!blocked}
+                                  onclick={() => openAction(record, action)}
+                                  >{action.label}</Button
+                                >
+                              </span>
+                            {/each}
+                            {#if tab === "keys" && isOverdue(record, now)}
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onclick={() => recordViolation(record)}
+                                >記錄違規</Button
+                              >
+                            {:else if !actions.length}
+                              <span class="dash">—</span>
+                            {/if}
+                          </div>
+                        </td>
+                      {/if}
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+            {#if filtering}<RefreshVeil />{/if}
           </div>
           {@render pagerFoot(
             tab === "pending"
@@ -1915,6 +1933,7 @@
 {#if batchPickerOpen}
   <BatchReviewPicker
     filters={roomFilters}
+    {reviewCheck}
     onclose={() => (batchPickerOpen = false)}
     oncomplete={refreshAfterBatchReview}
   />
@@ -1922,7 +1941,6 @@
 
 <style>
   .reservation-toolbar {
-    position: relative;
     display: grid;
     align-items: end;
     gap: 12px;
@@ -1930,19 +1948,9 @@
   .batch-action {
     white-space: nowrap;
   }
-  .filter-progress {
-    position: absolute;
-    inset-inline-end: 0;
-    inset-block-start: 100%;
-    font-size: 12px;
-    color: var(--text-muted);
-    opacity: 0;
-    animation: show-filter-progress 0s 220ms forwards;
-  }
-  @keyframes show-filter-progress {
-    to {
-      opacity: 1;
-    }
+  .table-surface {
+    position: relative;
+    --refresh-veil-inset: 0;
   }
   @media (min-width: 761px) {
     .reservation-toolbar.with-batch {

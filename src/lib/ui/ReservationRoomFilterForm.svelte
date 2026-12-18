@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from "svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import Button from "./Button.svelte";
   import Select from "./Select.svelte";
   import type { ReservationRoomFilters } from "./reservationRoomFilters";
@@ -78,14 +79,17 @@
   </div>
   <label class="room-query">
     <span class="field-label">教室名稱或代碼</span>
-    <input
-      type="search"
-      placeholder="例如 INS201"
-      maxlength="120"
-      value={roomQuery}
-      oninput={(event) => search(event.currentTarget.value)}
-      {disabled}
-    />
+    <span class="search-control">
+      <span class="search-icon"><Icon name="search" size={16} /></span>
+      <input
+        type="search"
+        placeholder="例如 INS201"
+        maxlength="120"
+        value={roomQuery}
+        oninput={(event) => search(event.currentTarget.value)}
+        {disabled}
+      />
+    </span>
   </label>
   {@render controls?.()}
   {#if extraActive || building || roomQuery || filters.building || filters.roomQuery}
@@ -114,9 +118,36 @@
   .room-query input {
     width: 100%;
     height: var(--control-height);
-    padding: 0 10px;
-    border: var(--border) solid var(--board);
-    background: var(--paper);
+    padding: 8px 10px 8px 34px;
+    border: 0;
+    border-bottom: 3px solid var(--board);
+    border-radius: 0;
+    background: var(--sand);
     color: var(--text);
+    font: inherit;
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      background var(--duration-fast) var(--ease-out);
+  }
+  .search-control {
+    position: relative;
+  }
+  .search-icon {
+    position: absolute;
+    inset-inline-start: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .room-query input:hover:not(:disabled) {
+    background: var(--sand-deep);
+  }
+  .room-query input:focus {
+    outline: none;
+    border-bottom-color: var(--gold-line);
+    background: var(--paper);
+    box-shadow: 0 0 0 2px var(--gold-line);
   }
 </style>

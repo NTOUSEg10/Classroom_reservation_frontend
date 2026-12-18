@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { slide } from "svelte/transition";
+  import Icon from "#lib/components/Icon.svelte";
   import { api, json, message } from "#lib/api.ts";
   import { formatDateTime, formatTime } from "#lib/time.ts";
   import type { Collection, Reservation } from "#lib/types.ts";
@@ -7,8 +9,11 @@
   import Button from "./Button.svelte";
   import ConfirmModal from "./ConfirmModal.svelte";
   import Field from "./Field.svelte";
+  import Light from "./Light.svelte";
   import Pager from "./Pager.svelte";
+  import { tooltip } from "./tip";
   import {
+    addPendingReview,
     addReservationRoomFilters,
     type ReservationRoomFilters,
   } from "./reservationRoomFilters";
@@ -17,10 +22,12 @@
   type Outcome = { id: string; reason?: string };
   let {
     filters,
+    reviewCheck,
     onclose,
     oncomplete,
   }: {
     filters: ReservationRoomFilters;
+    reviewCheck: string;
     onclose: () => void;
     oncomplete: () => void;
   } = $props();
@@ -59,15 +66,11 @@
     }
     return ids;
   });
-  const headers = [
-    "選取",
-    "申請人",
-    "教室",
-    "時段",
-    "人數",
-    "衝突狀態",
-    "事由",
-  ];
+  const headers = ["選取", "申請人", "教室", "時段", "人數", "衝突狀態", ""];
+
+  function togglePurpose(id: string) {
+    expanded = expanded === id ? null : id;
+  }
 
   onMount(() => {
     void load(0);
@@ -83,12 +86,12 @@
     try {
       const params = addReservationRoomFilters(
         new URLSearchParams({
-          status: "pending",
           limit: String(pageSize),
           offset: String(offset),
         }),
         filters,
       );
+      addPendingReview(params, reviewCheck);
       const response = await api<Collection<Reservation>>(
         `/reservations?${params}`,
       );
@@ -171,7 +174,7 @@
 
 <ConfirmModal
   bind:open
-  wide
+  batchReview
   title={result ? "批次審核結果" : "批次審核借用申請"}
   busy={submitting}
   cancelLabel={result ? "關閉" : "取消"}
@@ -242,12 +245,15 @@
             <col />
             <col class="time-col" />
             <col class="count-col" />
-            <col />
-            <col class="purpose-col" />
+            <col class="conflict-col" />
+            <col class="toggle-col" />
           </colgroup>
           <thead
             ><tr
-              >{#each headers as heading (heading)}<th scope="col">{heading}</th
+              >{#each headers as heading (heading)}<th scope="col"
+                  >{#if heading}{heading}{:else}<span class="sr-only"
+                      >展開事由</span
+                    >{/if}</th
                 >{/each}</tr
             ></thead
           >
@@ -267,12 +273,34 @@
                   (item) =>
                     item.status === "approved" || item.status === "checked_out",
                 )}
-                <tr>
+                {@const waiting = record.conflicts?.some(
+                  (item) => item.status === "pending",
+                )}
+                {@const tone = occupied
+                  ? "busy"
+                  : overlappingSelection || waiting
+                    ? "wait"
+                    : "ok"}
+                {@const conflictLabel = occupied
+                  ? "已有核准或使用中的借用"
+                  : overlappingSelection
+                    ? "與目前勾選的申請重疊"
+                    : waiting
+                      ? "與待審申請重疊"
+                      : "無衝突"}
+                <!-- Keyboard users can expand the same row with its arrow button. -->
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+                <tr
+                  class="review-row"
+                  class:expanded-row={expanded === record.id}
+                  onclick={() => togglePurpose(record.id)}
+                >
                   <td>
                     <input
                       type="checkbox"
                       aria-label="選取 {summary(record)}"
                       checked={selectedIds.has(record.id)}
+                      onclick={(event) => event.stopPropagation()}
                       onchange={(event) => {
                         if (event.currentTarget.checked)
                           selected = [...selected, record];
@@ -293,33 +321,58 @@
                     )}</td
                   >
                   <td>{record.attendees}</td>
-                  <td class:warning={overlappingSelection || occupied}>
-                    {overlappingSelection
-                      ? "與勾選重疊"
-                      : occupied
-                        ? "時段已占用"
-                        : "—"}
+                  <td class="conflict-cell">
+                    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                    <span
+                      class="conflict-lamp"
+                      role="img"
+                      tabindex="0"
+                      aria-label={conflictLabel}
+                      use:tooltip={conflictLabel}
+                      ><Light {tone} size="sm" /></span
+                    >
                   </td>
-                  <td>
+                  <td class="toggle-cell">
                     <button
                       type="button"
                       class="purpose-toggle"
+                      aria-label="{record.user_name ||
+                        record.user_id}的借用事由"
                       aria-expanded={expanded === record.id}
                       aria-controls="batch-purpose-{record.id}"
-                      onclick={() =>
-                        (expanded = expanded === record.id ? null : record.id)}
+                      onclick={(event) => {
+                        event.stopPropagation();
+                        togglePurpose(record.id);
+                      }}
                     >
-                      {expanded === record.id ? "收合" : "展開"}
+                      <span class="chevron"
+                        ><Icon name="chevron-right" size={18} /></span
+                      >
                     </button>
                   </td>
                 </tr>
                 <tr
                   id="batch-purpose-{record.id}"
-                  hidden={expanded !== record.id}
+                  class="purpose-row"
+                  aria-hidden={expanded !== record.id}
                 >
-                  <td colspan={headers.length}
-                    ><p class="purpose">{record.purpose}</p></td
-                  >
+                  <td colspan={headers.length}>
+                    {#if expanded === record.id}
+                      <div
+                        class="purpose-detail"
+                        transition:slide={{
+                          duration: matchMedia(
+                            "(prefers-reduced-motion: reduce)",
+                          ).matches
+                            ? 0
+                            : 180,
+                        }}
+                      >
+                        <p class="field-label">借用事由</p>
+                        <p class="purpose">{record.purpose}</p>
+                      </div>
+                    {/if}
+                  </td>
                 </tr>
               {/each}
             {/if}
@@ -377,23 +430,30 @@
     gap: 12px;
   }
   .request-list {
-    overflow-x: auto;
+    --select-column-width: 64px;
+    max-height: min(30dvh, 245px);
+    overflow: auto;
   }
   table {
     width: 100%;
-    min-width: 570px;
+    min-width: 490px;
     border-collapse: collapse;
     table-layout: fixed;
   }
-  .check-col,
+  .check-col {
+    width: var(--select-column-width);
+  }
   .count-col {
-    width: 42px;
+    width: 60px;
   }
   .time-col {
     width: 29%;
   }
-  .purpose-col {
-    width: 56px;
+  .conflict-col {
+    width: 78px;
+  }
+  .toggle-col {
+    width: 40px;
   }
   th,
   td {
@@ -406,18 +466,80 @@
   }
   thead th {
     background: var(--sand);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    white-space: nowrap;
+  }
+  th:first-child,
+  td:first-child,
+  th:nth-child(5),
+  td:nth-child(5),
+  thead th:nth-child(6),
+  .conflict-cell,
+  .toggle-cell {
+    text-align: center;
+  }
+  .conflict-lamp {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
   }
   .purpose-toggle {
-    text-decoration: underline;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
     cursor: pointer;
+  }
+  .purpose-toggle:focus-visible {
+    outline: 2px solid var(--gold-line);
+  }
+  .chevron {
+    display: flex;
+    transition: transform 180ms var(--ease-out);
+  }
+  .purpose-toggle[aria-expanded="true"] .chevron {
+    transform: rotate(90deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chevron {
+      transition: none;
+    }
+  }
+  .review-row {
+    cursor: pointer;
+  }
+  .review-row:hover,
+  .expanded-row,
+  .purpose-row {
+    background: var(--sand);
+  }
+  .review-row:has(+ .purpose-row .purpose-detail) > * {
+    border-bottom-color: transparent;
+  }
+  .purpose-row:not(:has(.purpose-detail)) {
+    display: none;
+  }
+  .purpose-row td {
+    height: auto;
+    padding: 0;
+    text-align: left;
+  }
+  .purpose-detail {
+    padding: 0 10px 12px calc(var(--select-column-width) + 6px);
+  }
+  .purpose-detail .field-label {
+    margin: 0 0 4px;
   }
   .purpose {
     margin: 0;
-    padding: 4px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .warning,
   .conflicts {
     color: var(--lamp-busy-text);
   }
