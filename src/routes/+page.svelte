@@ -163,6 +163,19 @@
   ]);
   let equipmentOpen = $state(false);
   let moreBox = $state<HTMLElement>();
+  // Opens leftward from the button; on a narrow screen it slides back
+  // inside the window (8px clear of either edge).
+  let morePanel = $state<HTMLElement>();
+  let moreShift = $state(0);
+  $effect(() => {
+    const panel = morePanel;
+    moreShift = 0;
+    if (!panel) return;
+    const box = panel.getBoundingClientRect();
+    const room = document.documentElement.clientWidth - 8;
+    if (box.left < 8) moreShift = 8 - box.left;
+    else if (box.right > room) moreShift = room - box.right;
+  });
   const moreChosen = $derived(
     moreEquipment.filter((item) => equipment.includes(item)).length,
   );
@@ -172,7 +185,10 @@
       if (!moreBox?.contains(event.target as Node)) equipmentOpen = false;
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") equipmentOpen = false;
+      if (event.key !== "Escape") return;
+      equipmentOpen = false;
+      // Back to the button that opened it, for keyboard users.
+      moreBox?.querySelector<HTMLElement>(".more-chip")?.focus();
     };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", key);
@@ -531,9 +547,7 @@
   }
   const roomLink = (room: Room) => {
     const params = new URLSearchParams({ date: queried.date });
-    const stale =
-      queried.date === dateInput() && minutesOf(queried.start) < now - 5;
-    if (timeChosen && !stale) {
+    if (timeChosen && !queriedPast) {
       params.set("start", queried.start);
       params.set("end", queried.end);
       if (periodApplied && queried.start === start && queried.end === end)
@@ -755,13 +769,15 @@
             class="more-chip"
             class:on={moreChosen > 0}
             aria-expanded={equipmentOpen}
-            aria-controls="more-equipment"
+            aria-controls={equipmentOpen ? "more-equipment" : undefined}
             onclick={() => (equipmentOpen = !equipmentOpen)}
             >更多{#if moreChosen}<b>{moreChosen}</b>{/if}</button
           >
           {#if equipmentOpen}
             <div
               class="more-panel"
+              style:translate={moreShift ? `${moreShift}px 0` : undefined}
+              bind:this={morePanel}
               id="more-equipment"
               role="group"
               aria-label="其他設備"

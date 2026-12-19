@@ -195,7 +195,10 @@
       if (!floorPick?.contains(event.target as Node)) floorsOpen = false;
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") floorsOpen = false;
+      if (event.key !== "Escape") return;
+      floorsOpen = false;
+      // Back to the button that opened it, for keyboard users.
+      floorPick?.querySelector<HTMLElement>(".floor-toggle")?.focus();
     };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", key);
@@ -825,7 +828,7 @@
               class="floor-toggle"
               type="button"
               aria-expanded={floorsOpen}
-              aria-controls="plan-floors"
+              aria-controls={floorsOpen ? "plan-floors" : undefined}
               aria-label="選擇樓層，目前 {floorLabel(plan.floor)}"
               onclick={() => (floorsOpen = !floorsOpen)}
               ><span class="floor-tab" aria-hidden="true"
@@ -1178,14 +1181,13 @@
     width: 9px;
     height: 5px;
     fill: none;
-    stroke: var(--paper);
+    stroke: currentColor;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
     transition: transform var(--duration-fast) var(--ease-out);
   }
   .floor-toggle[aria-expanded="true"] .floor-tab svg {
-    stroke: var(--on-gold);
     transform: rotate(180deg);
   }
   /* opens upward from the button, like a menu */
