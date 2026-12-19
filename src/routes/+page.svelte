@@ -1,5 +1,6 @@
 <script lang="ts">
   import { floorLabel } from "#lib/floor.ts";
+  import { EQUIPMENT_CHOICES } from "#lib/equipment.ts";
   import Stepper from "#lib/ui/Stepper.svelte";
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
@@ -151,9 +152,8 @@
       .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
       .map((item) => ({ value: item, label: floorLabel(item) })),
   ]);
-  // The usual classroom equipment, always offered in this order; rooms
-  // tagged otherwise (classroom kinds such as 視聽教室) are not filters.
-  const equipmentChoices = ["投影機", "麥克風", "白板", "冷氣"];
+  // Rooms tagged otherwise (classroom kinds such as 視聽教室) are not filters.
+  const equipmentChoices = EQUIPMENT_CHOICES;
   // Rooms whose capacity the school has not given match any head count;
   // with a count set they stay out unless asked for, or they swamp the list.
   let unknownSeats = $state(false);
