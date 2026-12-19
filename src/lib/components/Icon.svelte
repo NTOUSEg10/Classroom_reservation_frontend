@@ -20,6 +20,8 @@
     check: "M5 12l4 4L19 6",
     shield: "M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3M8 12l3 3 5-6",
     clock: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2",
+    // Three stacked sheets: floors of a building.
+    layers: "M12 3l9 5-9 5-9-5 9-5M3 13l9 5 9-5M3 17.5l9 5 9-5",
     list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
     users:
       "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3a4 4 0 0 1 0 8",

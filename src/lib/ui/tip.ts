@@ -9,8 +9,10 @@ import { glide, scrolled } from "./paging";
 // separate layers, so pointing at a button never hides what is wrong.
 
 export type Tone = "error" | "info";
+/** What a tip points at: a field or button, or a shape on a map (SVG). */
+export type Anchor = HTMLElement | SVGElement;
 export type Tip = {
-  anchor: HTMLElement;
+  anchor: Anchor;
   text: string;
   tone: Tone;
   /** Shake once on arrival: "here it is", after a submit. */
@@ -26,7 +28,7 @@ tips.error.subscribe((value) => (shown.error = value));
 tips.info.subscribe((value) => (shown.info = value));
 
 export function showTip(
-  anchor: HTMLElement,
+  anchor: Anchor,
   text: string,
   tone: Tone,
   nudge = false,
@@ -34,13 +36,13 @@ export function showTip(
   tips[tone].set({ anchor, text, tone, nudge });
 }
 /** Hide the tips, or only those beside `anchor` (of one tone). */
-export function hideTip(anchor?: HTMLElement, only?: Tone) {
+export function hideTip(anchor?: Anchor, only?: Tone) {
   for (const tone of only ? [only] : (["error", "info"] as const)) {
     const current = shown[tone];
     if (current && (!anchor || current.anchor === anchor)) tips[tone].set(null);
   }
 }
-export const tipOn = (anchor: HTMLElement, tone?: Tone) =>
+export const tipOn = (anchor: Anchor, tone?: Tone) =>
   (tone !== "info" && shown.error?.anchor === anchor) ||
   (tone !== "error" && shown.info?.anchor === anchor);
 

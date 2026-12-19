@@ -11,7 +11,8 @@ export interface Room {
   name: string;
   building: string;
   floor: string | number;
-  capacity: number;
+  /** null: the school has not provided it yet. */
+  capacity: number | null;
   equipment: string[];
   latitude?: number;
   longitude?: number;

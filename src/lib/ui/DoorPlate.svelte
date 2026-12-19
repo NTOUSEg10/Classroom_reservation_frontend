@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { floorLabel } from "#lib/floor.ts";
   import type { Snippet } from "svelte";
   import Light from "./Light.svelte";
   import type { Lamp } from "./lamps";
@@ -18,7 +19,7 @@
     building: string;
     floor: string | number;
     name: string;
-    capacity: number;
+    capacity: number | null;
     equipment?: string[];
     lamp: Lamp;
     inactive?: boolean;
@@ -31,7 +32,7 @@
   <div class="code-plate">
     <span class="tag">ROOM</span>
     <span class="code figure">{code}</span>
-    <span class="where">{building} ・ {floor}F</span>
+    <span class="where">{building} ・ {floorLabel(floor)}</span>
   </div>
   <div class="body">
     <div class="row head">
@@ -39,11 +40,15 @@
       <Light tone={lamp.tone} label={lamp.label} pulse={lamp.pulse} size="sm" />
     </div>
     <div class="row meta">
-      <span class="cap-label"
-        >容納 <span class="figure-unit"
-          ><b class="figure cap">{capacity}</b><span>人</span></span
-        ></span
-      >
+      {#if capacity == null}
+        <span class="cap-label unknown">容量未提供</span>
+      {:else}
+        <span class="cap-label"
+          >容納 <span class="figure-unit"
+            ><b class="figure cap">{capacity}</b><span>人</span></span
+          ></span
+        >
+      {/if}
       {#each equipment as item (item)}<span class="equip">{item}</span>{/each}
     </div>
     {#if timeline}{@render timeline()}{/if}
@@ -128,6 +133,12 @@
   }
   .cap {
     color: var(--text);
+  }
+  .cap-label.unknown {
+    padding: 1px 8px;
+    border: 1px dashed var(--line-strong);
+    font-size: 13px;
+    color: var(--text-muted);
   }
   .equip {
     border: 1px solid var(--line-strong);

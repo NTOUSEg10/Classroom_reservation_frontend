@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { untrack } from "svelte";
-  import { hideTip, tips, type Tone } from "./tip";
+  import { hideTip, tips, type Anchor, type Tone } from "./tip";
   // The one floating tip (see tip.ts): gold with navy text, an arrow to its
   // field, below it or above when there is no room. Shown in the top layer
   // (popover), so dialogs, tables and the sticky header never clip it.
@@ -20,14 +20,14 @@
   let clipTop = $state(-20);
   let clipBottom = $state(-20);
   let frame = 0;
-  let described: HTMLElement | undefined;
+  let described: Anchor | undefined;
 
   // Controls a tip must not cover, so a bubble never hides the next button.
   const CONTROLS =
     'button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"]), .floating-tip:popover-open';
   type Box = { left: number; top: number; right: number; bottom: number };
   /** The other controls the box would sit over. */
-  function under(area: Box, anchor: HTMLElement) {
+  function under(area: Box, anchor: Anchor) {
     const hit: DOMRect[] = [];
     for (const node of document.querySelectorAll<HTMLElement>(CONTROLS)) {
       if (
@@ -137,10 +137,10 @@
   }
 
   // An error tip goes when the cursor leaves its field.
-  function left_(event: FocusEvent) {
+  function left_(event: Event) {
     const current = $tip;
     if (!current || current.tone !== "error") return;
-    const next = event.relatedTarget as Node | null;
+    const next = (event as FocusEvent).relatedTarget as Node | null;
     if (next && (current.anchor.contains(next) || box?.contains(next))) return;
     hideTip(current.anchor);
   }
@@ -234,6 +234,10 @@
     overflow: visible;
     pointer-events: none;
     animation: tip-in var(--duration-fast) var(--ease-out);
+  }
+  /* a tip may hold a second line ("\n") */
+  .text {
+    white-space: pre-line;
   }
   .tip:not(:popover-open) {
     display: none;

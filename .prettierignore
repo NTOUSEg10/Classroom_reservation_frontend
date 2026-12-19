@@ -10,3 +10,5 @@ reports/
 package-lock.json
 *.png
 *.webp
+static/map/campus.json
+scripts/campus-map/*.json

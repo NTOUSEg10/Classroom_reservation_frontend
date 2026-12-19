@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { floorLabel } from "#lib/floor.ts";
   import Stepper from "#lib/ui/Stepper.svelte";
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
@@ -15,6 +16,7 @@
   import type { Room, Collection, RoomSchedule } from "#lib/types.ts";
   import { motion } from "#lib/motion.ts";
   import Button from "#lib/ui/Button.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import DayBar from "#lib/ui/DayBar.svelte";
   import DoorPlate from "#lib/ui/DoorPlate.svelte";
@@ -35,6 +37,9 @@
   import TimeRange from "#lib/ui/TimeRange.svelte";
   import PeriodPicker from "#lib/ui/PeriodPicker.svelte";
   import { buildingCode } from "#lib/ui/buildings.ts";
+  import CampusMap from "#lib/map/CampusMap.svelte";
+  import { refOfRoom } from "#lib/map/campus.ts";
+  import { loadCampus } from "#lib/map/data.ts";
   import Pager from "#lib/ui/Pager.svelte";
   import RefreshButton from "#lib/ui/RefreshButton.svelte";
   import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
@@ -144,13 +149,22 @@
       ),
     ]
       .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
-      .map((item) => ({ value: item, label: `${item}F` })),
+      .map((item) => ({ value: item, label: floorLabel(item) })),
   ]);
-  const equipmentChoices = $derived([
-    ...new Set(allRooms.flatMap((room) => room.equipment)),
-  ]);
+  // The usual classroom equipment, always offered in this order; rooms
+  // tagged otherwise (classroom kinds such as 視聽教室) are not filters.
+  const equipmentChoices = ["投影機", "麥克風", "白板", "冷氣"];
+  // Rooms whose capacity the school has not given match any head count;
+  // with a count set they stay out unless asked for, or they swamp the list.
+  let unknownSeats = $state(false);
+  const seatsUnknown = (room: Room) => !!capacity && room.capacity == null;
+  const unknownCount = $derived(rooms.filter(seatsUnknown).length);
   const shown = $derived(
-    floor ? rooms.filter((room) => String(room.floor) === floor) : rooms,
+    rooms.filter(
+      (room) =>
+        (!floor || String(room.floor) === floor) &&
+        (unknownSeats || !seatsUnknown(room)),
+    ),
   );
   // Results paged here (the room list comes whole); a new answer or floor
   // starts again at the first page.
@@ -160,6 +174,7 @@
   $effect.pre(() => {
     void answer;
     void floor;
+    void unknownSeats;
     offset = 0;
   });
   const pageStart = $derived(clampOffset(offset, limit, shown.length));
@@ -190,6 +205,13 @@
       timeChosen = true;
     }
     void load();
+    loadCampus().then(
+      (data) =>
+        (mapRefs = new Set(
+          data.buildings.flatMap((item) => (item.ref ? [item.ref] : [])),
+        )),
+      () => {},
+    );
     const tick = setInterval(() => (now = nowMinutes()), 60_000);
     const stopRefresh = autoRefresh(refresh);
     return () => {
@@ -369,32 +391,39 @@
     pending = null;
   }
 
-  // Day bars are a hint: a failed request marks only that bar as failed.
+  // Day bars are a hint: one request for every room's day (a request per
+  // room flooded the API); if it fails, each bar shows as failed.
   async function loadSchedules(list: Room[], day: string) {
     const params = new URLSearchParams({
       start: taipeiISO(day, "08:00"),
       end: taipeiISO(day, "22:00"),
       pending: "true",
     });
-    const results = await Promise.allSettled(
-      list.map((room) =>
-        api<RoomSchedule>(`/rooms/${room.id}/schedule?${params}`),
-      ),
-    );
+    let found: Record<string, RoomSchedule> = {};
+    try {
+      found = (
+        await api<{ items: Record<string, RoomSchedule> }>(
+          `/rooms/schedules?${params}`,
+        )
+      ).items;
+    } catch {
+      found = {};
+    }
     const next: Schedules = {};
-    results.forEach((result, index) => {
-      if (result.status !== "fulfilled") {
-        next[list[index].id] = null;
-        return;
+    for (const room of list) {
+      const schedule = found[room.id];
+      if (!schedule) {
+        next[room.id] = null;
+        continue;
       }
-      const ranges: Range[] = result.value.items.map((item) => ({
+      const ranges: Range[] = schedule.items.map((item) => ({
         from: minutesInDay(item.starts_at, day),
         to: minutesInDay(item.ends_at, day),
         kind: item.status === "pending" ? "wait" : "busy",
       }));
       for (const block of [
-        ...(result.value.courses ?? []),
-        ...(result.value.closures ?? []),
+        ...(schedule.courses ?? []),
+        ...(schedule.closures ?? []),
       ]) {
         ranges.push({
           from: minutesInDay(block.starts_at, day),
@@ -402,8 +431,8 @@
           kind: "busy",
         });
       }
-      next[list[index].id] = ranges;
-    });
+      next[room.id] = ranges;
+    }
     return next;
   }
 
@@ -469,6 +498,7 @@
     building = "";
     floor = "";
     capacity = undefined;
+    unknownSeats = false;
     equipment = [];
     void load();
   }
@@ -485,6 +515,70 @@
     return `/rooms/${room.id}?${params}`;
   };
   const pastUntil = $derived(queried.date === dateInput() ? now : undefined);
+
+  // Map ⇄ 系館 filter: the filter holds building names, the map official
+  // codes; rooms tie the two together through their codes (INS203 → INS).
+  let mapRefs = $state<Set<string>>(new Set());
+  const refOf = (code: string) => refOfRoom(code, mapRefs);
+  function commonest(values: (string | undefined)[]) {
+    const counts = new Map<string, number>();
+    for (const value of values)
+      if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  }
+  const buildingRef = $derived(
+    building
+      ? (commonest(
+          allRooms
+            .filter((room) => room.building === building)
+            .map((room) => refOf(room.code)),
+        ) ?? "")
+      : "",
+  );
+  function pickFromMap(ref: string | null) {
+    if (!ref) {
+      if (!building) return;
+      building = "";
+      changeBuilding();
+      return;
+    }
+    const name = commonest(
+      allRooms
+        .filter((room) => refOf(room.code) === ref)
+        .map((room) => room.building),
+    );
+    if (!name) {
+      showToast("這棟大樓目前沒有開放借用的教室");
+      return;
+    }
+    if (name === building) return;
+    building = name;
+    changeBuilding();
+  }
+  function toggleMark(code: string) {
+    if (marked === code) {
+      marked = "";
+      return;
+    }
+    marked = code;
+    if (mapRefs.size && !refOf(code))
+      showToast(`${code} 還沒有地圖位置，請依門牌與位置描述前往`);
+  }
+  // Rooms with a request still waiting in the searched window (orange).
+  const pendingIds = $derived(
+    new Set(
+      Object.entries(schedules)
+        .filter(([, ranges]) =>
+          ranges?.some(
+            (range) =>
+              range.kind === "wait" &&
+              range.from < searched.to! &&
+              range.to > searched.from!,
+          ),
+        )
+        .map(([id]) => id),
+    ),
+  );
   const clock = (minutes: number) =>
     `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(Math.round(minutes % 60)).padStart(2, "0")}`;
   const busyLabel = (room: Room) => {
@@ -592,9 +686,21 @@
         <Select label="樓層" options={floorOptions} bind:value={floor} />
       </div>
     {/if}
-    <label class="filter seats">
-      <span class="eyebrow">SEATS・人數</span>
-      <span class="seats-input">
+    <div class="filter seats">
+      <div class="seats-head">
+        <span class="eyebrow">SEATS・人數</span>
+        <!-- Always there (greyed without a count), so the row never jumps. -->
+        <label class="seats-unknown" class:off={!capacity}>
+          <input
+            type="checkbox"
+            bind:checked={unknownSeats}
+            disabled={!capacity}
+          /><span
+            >含容量未提供{#if capacity && !firstLoad}（{unknownCount} 間）{/if}</span
+          >
+        </label>
+      </div>
+      <label class="seats-input">
         <Stepper
           bind:value={capacity}
           name="人數"
@@ -604,22 +710,20 @@
           placeholder="不限"
           onchange={() => load()}
         /><span>人以上</span>
-      </span>
-    </label>
-    {#if equipmentChoices.length}
-      <div class="filter equip">
-        <span class="eyebrow">EQUIPMENT・設備</span>
-        <div class="chips">
-          {#each equipmentChoices as item (item)}
-            <ToggleChip
-              label={item}
-              pressed={equipment.includes(item)}
-              onchange={(on) => toggleEquipment(item, on)}
-            />
-          {/each}
-        </div>
+      </label>
+    </div>
+    <div class="filter equip">
+      <span class="eyebrow">EQUIPMENT・設備</span>
+      <div class="chips">
+        {#each equipmentChoices as item (item)}
+          <ToggleChip
+            label={item}
+            pressed={equipment.includes(item)}
+            onchange={(on) => toggleEquipment(item, on)}
+          />
+        {/each}
       </div>
-    {/if}
+    </div>
     <button class="reset" type="button" onclick={reset}>清除條件</button>
   </div>
 </form>
@@ -726,7 +830,8 @@
                   <Button
                     variant="ghost"
                     size="sm"
-                    onclick={() => (marked = room.code)}>在地圖標示</Button
+                    onclick={() => toggleMark(room.code)}
+                    >{marked === room.code ? "取消標示" : "在地圖標示"}</Button
                   >
                   <Button variant="primary" size="sm" href={roomLink(room)}
                     >查看與預約 →</Button
@@ -745,14 +850,29 @@
   </section>
 
   <aside class="map" aria-label="教室位置">
-    <span class="eyebrow">MAP・位置</span>
-    <div class="map-slot">
-      <strong>室內地圖建置中</strong>
-      <p>之後在這裡顯示資工系館、電綜大樓的樓層平面圖。</p>
+    <div class="map-head">
+      <span class="eyebrow">MAP・位置</span>
+      {#if marked}
+        <span class="mark-chip">
+          <span class="mark-text">標示中 <b>{marked}</b></span>
+          <button
+            type="button"
+            aria-label="取消標示 {marked}"
+            onclick={() => (marked = "")}
+            ><Icon name="close" size={14} weight={2.6} /></button
+          >
+        </span>
+      {/if}
     </div>
-    <p class="marked">
-      目前標示 <b>{marked || "—"}</b>
-    </p>
+    <CampusMap
+      rooms={allRooms}
+      results={firstLoad || error ? [] : shown}
+      pending={pendingIds}
+      {marked}
+      building={buildingRef}
+      onbuilding={pickFromMap}
+      onmark={(code) => (marked = code ?? "")}
+    />
   </aside>
 </div>
 
@@ -823,6 +943,34 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* as tall as a bare eyebrow, so the input lines up with its neighbours */
+  .seats-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 18px;
+  }
+  .seats-unknown {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--text-soft);
+    cursor: pointer;
+  }
+  .seats-unknown.off {
+    color: var(--text-muted);
+    cursor: default;
+  }
+  .seats-unknown input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--board);
+    cursor: inherit;
+  }
   .seats-input {
     display: flex;
     align-items: center;
@@ -876,7 +1024,7 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) 420px;
     gap: 32px;
     margin-top: 32px;
     align-items: start;
@@ -1017,44 +1165,57 @@
     flex-direction: column;
     gap: 10px;
   }
-  .map-slot {
+  .map :global(.campus-map) {
+    border: var(--border) solid var(--board);
+    box-shadow: var(--shadow-raise);
+  }
+  .map-head {
     display: flex;
-    flex-direction: column;
-    justify-content: center;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 34px;
+  }
+  .mark-chip {
+    display: inline-flex;
+    align-items: center;
     gap: 6px;
-    min-height: 360px;
-    padding: 24px;
-    border: var(--border) dashed var(--board-line);
-    background:
-      repeating-linear-gradient(
-        0deg,
-        transparent 0 23px,
-        var(--sand-deep) 23px 24px
-      ),
-      repeating-linear-gradient(
-        90deg,
-        var(--paper) 0 23px,
-        var(--sand-deep) 23px 24px
-      );
-    text-align: center;
+    padding-left: 10px;
+    background: var(--gold);
+    color: var(--on-gold);
+    border: var(--border) solid var(--board);
+    font-size: 13px;
+    font-weight: 700;
   }
-  .map-slot strong {
-    font-size: 18px;
+  /* label and code share a baseline; the pair sits centred in the chip */
+  .mark-text {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1;
   }
-  .map-slot p {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-soft);
-  }
-  .marked {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-soft);
-  }
-  .marked b {
+  .mark-chip b {
     font-family: var(--font-figure);
-    font-size: 20px;
-    color: var(--text);
+    font-size: 17px;
+  }
+  .mark-chip button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-left: var(--border) solid var(--board);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .mark-chip button:hover {
+    background: var(--gold-hover);
+  }
+  .mark-chip button:focus-visible {
+    outline: 3px solid var(--board);
+    outline-offset: 2px;
   }
   /* Too narrow for one line (time + periods need ~1040px, the second row
      ~1100px): 節次, 設備 and 清除條件 all drop to their own lines at once,
@@ -1094,9 +1255,6 @@
     }
     .map {
       position: static;
-    }
-    .map-slot {
-      min-height: 180px;
     }
   }
   .slot-error {
