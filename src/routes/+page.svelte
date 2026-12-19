@@ -151,9 +151,36 @@
       .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
       .map((item) => ({ value: item, label: floorLabel(item) })),
   ]);
-  // The usual classroom equipment, always offered in this order; rooms
-  // tagged otherwise (classroom kinds such as 視聽教室) are not filters.
-  const equipmentChoices = ["投影機", "麥克風", "白板", "冷氣"];
+  // The usual equipment shows in the row; 冷氣 and any other tag the rooms
+  // carry (classroom kinds such as 視聽教室) sit in a floating panel behind
+  // 更多, so the row never changes. The button counts the ones chosen there.
+  const BASE_EQUIPMENT = ["投影機", "麥克風", "白板"];
+  const moreEquipment = $derived([
+    "冷氣",
+    ...[...new Set(allRooms.flatMap((room) => room.equipment))]
+      .filter((item) => item !== "冷氣" && !BASE_EQUIPMENT.includes(item))
+      .sort((a, b) => a.localeCompare(b, "zh-Hant")),
+  ]);
+  let equipmentOpen = $state(false);
+  let moreBox = $state<HTMLElement>();
+  const moreChosen = $derived(
+    moreEquipment.filter((item) => equipment.includes(item)).length,
+  );
+  $effect(() => {
+    if (!equipmentOpen) return;
+    const away = (event: PointerEvent) => {
+      if (!moreBox?.contains(event.target as Node)) equipmentOpen = false;
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") equipmentOpen = false;
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key);
+    };
+  });
   // Rooms whose capacity the school has not given match any head count;
   // with a count set they stay out unless asked for, or they swamp the list.
   let unknownSeats = $state(false);
@@ -715,13 +742,40 @@
     <div class="filter equip">
       <span class="eyebrow">EQUIPMENT・設備</span>
       <div class="chips">
-        {#each equipmentChoices as item (item)}
+        {#each BASE_EQUIPMENT as item (item)}
           <ToggleChip
             label={item}
             pressed={equipment.includes(item)}
             onchange={(on) => toggleEquipment(item, on)}
           />
         {/each}
+        <span class="more-box" bind:this={moreBox}>
+          <button
+            type="button"
+            class="more-chip"
+            class:on={moreChosen > 0}
+            aria-expanded={equipmentOpen}
+            aria-controls="more-equipment"
+            onclick={() => (equipmentOpen = !equipmentOpen)}
+            >更多{#if moreChosen}<b>{moreChosen}</b>{/if}</button
+          >
+          {#if equipmentOpen}
+            <div
+              class="more-panel"
+              id="more-equipment"
+              role="group"
+              aria-label="其他設備"
+            >
+              {#each moreEquipment as item (item)}
+                <ToggleChip
+                  label={item}
+                  pressed={equipment.includes(item)}
+                  onchange={(on) => toggleEquipment(item, on)}
+                />
+              {/each}
+            </div>
+          {/if}
+        </span>
       </div>
     </div>
     <button class="reset" type="button" onclick={reset}>清除條件</button>
@@ -872,6 +926,11 @@
       building={buildingRef}
       onbuilding={pickFromMap}
       onmark={(code) => (marked = code ?? "")}
+      stale={queriedPast && !error && !firstLoad}
+      onjump={() => {
+        jumpAhead();
+        void load();
+      }}
     />
   </aside>
 </div>
@@ -1007,6 +1066,64 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  /* same size as a chip; the dashed rule says "there is more here" */
+  .more-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--control-height);
+    padding: 4px 14px;
+    border: var(--border) dashed var(--board);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--board);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .more-chip:hover {
+    background: var(--gold-pale);
+  }
+  .more-chip:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: 2px;
+  }
+  .more-chip.on {
+    border-color: var(--gold-line);
+    background: var(--gold-pale);
+    color: var(--gold-deep);
+  }
+  .more-chip b {
+    min-width: 18px;
+    padding: 1px 5px;
+    border-radius: 9px;
+    background: var(--board);
+    color: var(--paper);
+    font-family: var(--font-figure);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+  }
+  /* floats over the page below the button; the row itself never moves */
+  .more-box {
+    position: relative;
+  }
+  .more-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    /* right edges line up with the button; it opens toward the row */
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: max-content;
+    max-width: min(360px, calc(100vw - 32px));
+    padding: 10px;
+    border: var(--border) solid var(--board);
+    background: var(--paper);
   }
   .reset {
     align-self: flex-end;
