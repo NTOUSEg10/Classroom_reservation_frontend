@@ -64,6 +64,15 @@ describe("checking a window against the day", () => {
     expect(check.pendingOverlap).toBe(true);
     expect(check.valid).toBe(true);
   });
+  it("blocks a closure overlap and allows windows touching either edge", () => {
+    const closures: Span[] = [{ from: 600, to: 660, kind: "closure" }];
+    expect(checkWindow({ start: 595, end: 630 }, closures)).toMatchObject({
+      closureOverlap: true,
+      valid: false,
+    });
+    expect(checkWindow({ start: 570, end: 600 }, closures).valid).toBe(true);
+    expect(checkWindow({ start: 660, end: 690 }, closures).valid).toBe(true);
+  });
   it("enforces 30 minutes to 8 hours", () => {
     expect(
       checkWindow({ start: m("15:00"), end: m("15:20") }, spans).tooShort,
@@ -127,6 +136,18 @@ describe("segments of the day for drawing and hover", () => {
 });
 
 describe("visible bookings inside a pick", () => {
+  it("draws a closure over courses and bookings, clipped to the selection", () => {
+    const parts = segments([
+      { from: 540, to: 675, kind: "busy" },
+      { from: 570, to: 675, kind: "course" },
+      { from: 600, to: 660, kind: "closure" },
+    ]);
+    expect(occupiedWithin(parts, { start: 615, end: 690 })).toEqual([
+      { kind: "closure", from: 615, to: 660 },
+      { kind: "course", from: 660, to: 675 },
+    ]);
+  });
+
   it("clips both statuses to the pick and shows approved over pending", () => {
     const parts = segments([
       { from: 540, to: 660, kind: "busy" },

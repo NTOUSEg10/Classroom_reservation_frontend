@@ -20,6 +20,7 @@
     footerStatus,
     actions,
     wide = false,
+    compact = false,
     batchReview = false,
     onconfirm,
     onclose,
@@ -42,6 +43,8 @@
     actions?: Snippet;
     /** Room for a detail sheet rather than a question. */
     wide?: boolean;
+    /** Tighter field spacing with a height based on the content. */
+    compact?: boolean;
     batchReview?: boolean;
     onconfirm?: () => void;
     onclose?: () => void;
@@ -94,6 +97,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   class:wide
+  class:compact
   class:batch-review={batchReview}
   bind:this={dialog}
   aria-labelledby={titleId}
@@ -166,6 +170,26 @@
   }
   dialog.wide {
     width: min(720px, calc(100vw - 32px));
+  }
+  .compact .content {
+    --control-height: 2.5rem;
+    gap: 0.5rem;
+    padding-block: 0.625rem;
+  }
+  .compact footer {
+    padding-block: 0.5rem;
+  }
+  @media (max-width: 640px) {
+    dialog.compact {
+      max-height: calc(100dvh - 16px);
+    }
+    .compact .sheet {
+      max-height: calc(100dvh - 16px - 2 * var(--border));
+    }
+    .compact .content {
+      gap: 0.375rem;
+      padding-block: 0.4375rem;
+    }
   }
   dialog.batch-review {
     --batch-height: min(calc(100dvh - 32px), 680px);

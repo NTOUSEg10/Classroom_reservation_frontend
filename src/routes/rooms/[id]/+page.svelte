@@ -223,6 +223,13 @@
           kind: "course",
         });
       }
+      for (const item of result.closures ?? []) {
+        next.push({
+          from: minutesInDay(item.starts_at, day),
+          to: minutesInDay(item.ends_at, day),
+          kind: "closure",
+        });
+      }
       if (!same(next, spans)) spans = next;
       spansDay = day;
       scheduleError = "";
@@ -273,14 +280,15 @@
     if (!where || !slot) return [];
     const text = validateSlot(date, slot.start, slot.end, new Date(), true);
     if (text) return [{ field: where, text }];
-    if (
-      spansDay === date &&
-      checkWindow(
+    if (spansDay === date) {
+      const window = checkWindow(
         { start: minutesOf(slot.start), end: minutesOf(slot.end) },
         spans,
-      ).courseOverlap
-    ) {
-      return [{ field: where, text: "此時段有課程，請調整借用時間。" }];
+      );
+      if (window.closureOverlap)
+        return [{ field: where, text: "此時段暫停借用，請改選時段。" }];
+      if (window.courseOverlap)
+        return [{ field: where, text: "此時段有課程，請調整借用時間。" }];
     }
     return [];
   }

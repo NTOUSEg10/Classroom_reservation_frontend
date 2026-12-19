@@ -71,6 +71,8 @@
   <div class="building-filter">
     <Select
       label="系館"
+      searchable
+      searchPlaceholder="搜尋系館"
       {options}
       bind:value={building}
       onchange={() => apply(filters.roomQuery)}
