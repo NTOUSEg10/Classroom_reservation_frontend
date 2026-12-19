@@ -68,6 +68,7 @@
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
   import RoomClosures from "#lib/components/RoomClosures.svelte";
+  import RoomCreate from "#lib/components/RoomCreate.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import { matches } from "#lib/ui/buildings.ts";
   import {
@@ -1650,6 +1651,11 @@
     {:else if tab === "maps"}
       <CourseScheduleSync />
       <RoomClosures {rooms} />
+      <RoomCreate
+        {rooms}
+        disabled={loading && !rooms.length}
+        oncreated={() => load(true)}
+      />
       <ReservationRoomFilterForm
         filters={managedRoomFilters}
         buildings={managedRoomBuildings}
