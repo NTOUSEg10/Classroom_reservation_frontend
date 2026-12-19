@@ -60,6 +60,17 @@
   let now = $state(nowMinutes());
   // Immediate borrowing starts at the next 5-minute mark and moves with time.
   const immediateMinutes = $derived(Math.ceil(now / 5) * 5);
+  // Immediate borrowing is offered 08:00–21:00 only; outside it the choice is
+  // off, and a page left open past 21:00 goes back to scheduled.
+  const immediateOpen = $derived(now >= 8 * 60 && now <= 21 * 60);
+  $effect(() => {
+    if (mode !== "immediate" || immediateOpen) return;
+    mode = "scheduled";
+    void pointToButton(
+      ".head-actions [aria-disabled='true']",
+      "已超過即時借用時段（08:00–21:00），已改為預約借用",
+    );
+  });
   let immediateLength = $state("60");
   let attendees = $state(1);
   let purpose = $state("");
@@ -254,8 +265,6 @@
       now = nowMinutes();
       date = dateInput();
       void loadDay(date);
-      if (immediateMinutes < 480 || immediateMinutes > 1290)
-        void pointToButton(".now", "目前不在可即時借用時段，請改用預約借用");
     }
   }
 
@@ -417,7 +426,12 @@
                 label="借用方式"
                 options={[
                   { value: "scheduled", label: "預約借用" },
-                  { value: "immediate", label: "即時借用" },
+                  {
+                    value: "immediate",
+                    label: "即時借用",
+                    disabled: !immediateOpen,
+                    reason: "即時借用開放 08:00–21:00，其他時間請改用預約借用",
+                  },
                 ]}
                 value={mode}
                 onchange={setMode}
@@ -457,6 +471,9 @@
             每筆 30 分鐘至 8 小時，開放 08:00–22:00，最多預約 90
             天內。時區：臺北（UTC+8）。
           </Hint>
+          {#if mode === "immediate"}<Hint>
+              即時借用須由管理員在開始後 15 分鐘內核准，逾時會自動取消。
+            </Hint>{/if}
         </div>
 
         <div class="block apply">
