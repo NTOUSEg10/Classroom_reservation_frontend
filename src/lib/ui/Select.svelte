@@ -482,6 +482,7 @@
     min-height: 0;
     max-height: 280px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     margin: 0;
     padding: 4px 0;
     list-style: none;

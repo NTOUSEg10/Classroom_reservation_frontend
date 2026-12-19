@@ -298,7 +298,12 @@
   {#if calendarOnly}
     <div class="date-field" role="group" aria-labelledby={id + "-label"}>
       <span id={id + "-label"}>{label}</span>
-      <div class="date-entry" class:invalid={invalidDate} bind:this={dateEntry}>
+      <div
+        class="date-entry"
+        class:open
+        class:invalid={invalidDate}
+        bind:this={dateEntry}
+      >
         <div class="date-parts" onpaste={pasteDate}>
           {#each dateSegments as segment, index (segment.label)}
             {#if index > 0}<span aria-hidden="true">/</span>{/if}
@@ -478,7 +483,10 @@
     border-bottom: 3px solid var(--board);
     background: var(--sand);
   }
-  .date-entry:focus-within {
+  /* Active while typing a date or while its calendar is open. Focus handed
+     back to the calendar button after a pick leaves it at rest. */
+  .date-entry:has(input:focus),
+  .date-entry.open {
     border-bottom-color: var(--gold-line);
     background: var(--paper);
   }
@@ -596,6 +604,7 @@
     inset: auto;
     margin: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .head {
     display: flex;
