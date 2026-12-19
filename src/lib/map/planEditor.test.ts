@@ -9,6 +9,7 @@ import {
   moveRect,
   panView,
   planId,
+  placePlan,
   resizeRect,
   spanRect,
   wholeRect,
@@ -110,6 +111,29 @@ describe("names", () => {
   it("makes a plan id from buildings and floor", () => {
     expect(planId(["INS", "EE2"], 2)).toBe("ins-ee2-2f");
     expect(planId(["ECG"], -1)).toBe("ecg-b1f");
+  });
+  it("replaces the plan of the same buildings and floor, whatever its id", () => {
+    // ins-2f was moved to 3F after it was made: a new 2F is a new plan.
+    const moved = { id: "ins-2f", building_codes: ["INS"], floor: 3 };
+    const twin = { id: "ins-ee2-1f", building_codes: ["EE2", "INS"], floor: 1 };
+    expect(placePlan(["INS"], 2, [moved, twin])).toEqual({
+      id: "ins-2f-2",
+      replaces: undefined,
+    });
+    expect(placePlan(["INS"], 3, [moved, twin])).toEqual({
+      id: "ins-2f",
+      replaces: moved,
+    });
+    expect(placePlan(["INS", "EE2"], 1, [moved, twin])).toEqual({
+      id: "ins-ee2-1f",
+      replaces: twin,
+    });
+    expect(placePlan(["ECG"], 1, [moved, twin])).toEqual({
+      id: "ecg-1f",
+      replaces: undefined,
+    });
+    const taken = [moved, { id: "ins-2f-2", building_codes: ["X"], floor: 9 }];
+    expect(placePlan(["INS"], 2, taken).id).toBe("ins-2f-3");
   });
   it("reads the door number off a code", () => {
     expect(doorNumber("INS203", ["INS", "EE2"])).toBe("203");

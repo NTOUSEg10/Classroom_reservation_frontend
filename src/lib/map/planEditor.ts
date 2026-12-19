@@ -132,6 +132,31 @@ export function planId(codes: string[], floor: number) {
   return `${codes.join("-").toLowerCase()}-${level}f`;
 }
 
+type Placed = Pick<FloorPlan, "id" | "building_codes" | "floor">;
+
+/**
+ * Where a new plan goes: over the saved plan of the same buildings and
+ * floor (ids stay put when a plan's floor is changed later, so the id alone
+ * says nothing), or else under a fresh id.
+ */
+export function placePlan<T extends Placed>(
+  codes: string[],
+  floor: number,
+  others: T[],
+): { id: string; replaces: T | undefined } {
+  const same = (a: string[], b: string[]) =>
+    a.length === b.length && a.every((code) => b.includes(code));
+  const replaces = others.find(
+    (other) => other.floor === floor && same(other.building_codes, codes),
+  );
+  if (replaces) return { id: replaces.id, replaces };
+  const base = planId(codes, floor);
+  const used = new Set(others.map((other) => other.id));
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  return { id, replaces: undefined };
+}
+
 /** The room number shown on the door: INS203 → 203. */
 export function doorNumber(code: string, buildingCodes: string[]) {
   const ref = buildingCodes.find((item) => code.startsWith(item));

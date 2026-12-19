@@ -122,6 +122,7 @@
     "plans",
   ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
+  let floorPlans = $state<ReturnType<typeof FloorPlans>>();
   let roomFilters = $state(savedReservationRoomFilters());
   let buildings = $state<string[]>([]);
   let batchPickerOpen = $state(false);
@@ -1072,7 +1073,23 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab} />
+    <Tabs
+      label="管理項目"
+      {tabs}
+      bind:value={
+        () => tab,
+        (next) => {
+          // An unsaved floor plan asks before its tab goes away.
+          const go = () => {
+            tab = next;
+            changeTab();
+          };
+          if (tab === "plans" && next !== tab && floorPlans)
+            floorPlans.leave(go);
+          else go();
+        }
+      }
+    />
 
     {#if listsRecords(tab)}
       <div class="reservation-toolbar" class:with-batch={tab === "pending"}>
@@ -1613,7 +1630,7 @@
         />
       {/if}
     {:else if tab === "plans"}
-      <FloorPlans {rooms} />
+      <FloorPlans bind:this={floorPlans} {rooms} />
     {:else if tab === "maps"}
       <CourseScheduleSync />
       <RoomClosures {rooms} />

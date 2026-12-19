@@ -23,6 +23,13 @@
   let removing = $state<FloorPlan | null>(null);
   let busy = $state(false);
   let picker = $state<HTMLInputElement>();
+  let editor = $state<ReturnType<typeof PlanEditor>>();
+
+  /** Run `next` once any unsaved plan is saved or given up. */
+  export function leave(next: () => void) {
+    if (editing && editor) editor.leave(next);
+    else next();
+  }
 
   async function load() {
     loading = true;
@@ -95,12 +102,11 @@
       </h2>
     </div>
     <PlanEditor
+      bind:this={editor}
       plan={editing.plan}
       upload={editing.upload}
       {rooms}
-      takenIds={plans
-        .map((plan) => plan.id)
-        .filter((id) => id !== editing?.plan?.id)}
+      others={plans.filter((plan) => plan.id !== editing?.plan?.id)}
       onsaved={saved}
       oncancel={() => (editing = null)}
     />

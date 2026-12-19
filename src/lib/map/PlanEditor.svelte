@@ -24,7 +24,7 @@
     moveRect,
     newKey,
     panView,
-    planId,
+    placePlan,
     resizeRect,
     spanRect,
     wholeRect,
@@ -52,7 +52,7 @@
     plan,
     upload,
     rooms,
-    takenIds,
+    others,
     onsaved,
     oncancel,
   }: {
@@ -60,8 +60,8 @@
     plan?: FloorPlan;
     upload?: Upload;
     rooms: RoomChoice[];
-    /** Ids of the other saved plans: a new plan with one of them replaces it. */
-    takenIds: string[];
+    /** The other saved plans: a new plan may replace one of them. */
+    others: FloorPlan[];
     onsaved: (plan: FloorPlan) => void;
     oncancel: () => void;
   } = $props();
@@ -180,8 +180,11 @@
   $effect(() => {
     if (!labelEdited) label = autoLabel;
   });
-  const planKey = $derived(id ?? (codes.length ? planId(codes, floor) : ""));
-  const replaces = $derived(!id && takenIds.includes(planKey));
+  const target = $derived(
+    id || !codes.length ? undefined : placePlan(codes, floor, others),
+  );
+  const planKey = $derived(id ?? target?.id ?? "");
+  const replaces = $derived(target?.replaces);
 
   function stepFloor(delta: 1 | -1) {
     let next = floor + delta;
@@ -560,10 +563,14 @@
       busy = false;
     }
   }
-  function cancel() {
-    if (dirty) leaving = true;
-    else oncancel();
+  // Every way out of the editor (取消, another admin tab) asks first.
+  let then: () => void = () => {};
+  export function leave(next: () => void) {
+    if (!dirty) return next();
+    then = next;
+    leaving = true;
   }
+  const cancel = () => leave(oncancel);
 
   const kindLabel = (kind: string) =>
     KINDS.find((item) => item.value === kind)?.label ?? kind;
@@ -580,10 +587,15 @@
     <Select
       label="系館"
       options={buildings}
-      bind:selectedValues={codes}
+      bind:selectedValues={
+        () => codes,
+        (next) => {
+          codes = next ?? [];
+          dirty = true;
+        }
+      }
       placeholder="選擇系館（可複選）"
       searchable
-      onchange={() => (dirty = true)}
     />
     <div class="floor" role="group" aria-labelledby="plan-floor-label">
       <span class="field-label" id="plan-floor-label">樓層</span>
@@ -625,7 +637,7 @@
   <p class="note narrow">畫面較小時框不好拖曳，建議用電腦編輯。</p>
   {#if replaces}
     <p class="note alarm">
-      這棟這層已經有平面圖（{planKey}），儲存後會取代它。
+      這棟這層已經有平面圖「{replaces.label}」，儲存後會取代它。
     </p>
   {/if}
   {#if upload && !upload.sign_found}
@@ -890,7 +902,8 @@
   cancelLabel="繼續編輯"
   onconfirm={() => {
     leaving = false;
-    oncancel();
+    dirty = false;
+    then();
   }}
 />
 
