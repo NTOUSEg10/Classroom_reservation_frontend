@@ -380,32 +380,39 @@
     pending = null;
   }
 
-  // Day bars are a hint: a failed request marks only that bar as failed.
+  // Day bars are a hint: one request for every room's day (a request per
+  // room flooded the API); if it fails, each bar shows as failed.
   async function loadSchedules(list: Room[], day: string) {
     const params = new URLSearchParams({
       start: taipeiISO(day, "08:00"),
       end: taipeiISO(day, "22:00"),
       pending: "true",
     });
-    const results = await Promise.allSettled(
-      list.map((room) =>
-        api<RoomSchedule>(`/rooms/${room.id}/schedule?${params}`),
-      ),
-    );
+    let found: Record<string, RoomSchedule> = {};
+    try {
+      found = (
+        await api<{ items: Record<string, RoomSchedule> }>(
+          `/rooms/schedules?${params}`,
+        )
+      ).items;
+    } catch {
+      found = {};
+    }
     const next: Schedules = {};
-    results.forEach((result, index) => {
-      if (result.status !== "fulfilled") {
-        next[list[index].id] = null;
-        return;
+    for (const room of list) {
+      const schedule = found[room.id];
+      if (!schedule) {
+        next[room.id] = null;
+        continue;
       }
-      const ranges: Range[] = result.value.items.map((item) => ({
+      const ranges: Range[] = schedule.items.map((item) => ({
         from: minutesInDay(item.starts_at, day),
         to: minutesInDay(item.ends_at, day),
         kind: item.status === "pending" ? "wait" : "busy",
       }));
       for (const block of [
-        ...(result.value.courses ?? []),
-        ...(result.value.closures ?? []),
+        ...(schedule.courses ?? []),
+        ...(schedule.closures ?? []),
       ]) {
         ranges.push({
           from: minutesInDay(block.starts_at, day),
@@ -413,8 +420,8 @@
           kind: "busy",
         });
       }
-      next[list[index].id] = ranges;
-    });
+      next[room.id] = ranges;
+    }
     return next;
   }
 
