@@ -255,10 +255,11 @@
       <Field
         label="位置說明"
         count={{ length: locationText.length, max: 1000 }}
+        autoGrow={false}
       >
         <textarea
           bind:value={locationText}
-          rows="2"
+          rows="3"
           required
           maxlength="1000"
           placeholder="例如：資工系館二樓，電梯出來右轉第二間。"
