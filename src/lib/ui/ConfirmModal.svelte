@@ -59,6 +59,26 @@
     else if (!open && dialog.open) dialog.close();
   });
 
+  // Whether some scroll box from `target` up to `layer` can still move this way.
+  function scrollsWithin(target: Element, layer: Element, event: WheelEvent) {
+    for (let node: Element | null = target; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const canY =
+        /auto|scroll/.test(style.overflowY) &&
+        (event.deltaY > 0
+          ? node.scrollTop + node.clientHeight < node.scrollHeight - 1
+          : event.deltaY < 0 && node.scrollTop > 0);
+      const canX =
+        /auto|scroll/.test(style.overflowX) &&
+        (event.deltaX > 0
+          ? node.scrollLeft + node.clientWidth < node.scrollWidth - 1
+          : event.deltaX < 0 && node.scrollLeft > 0);
+      if (canY || canX) return true;
+      if (node === layer) break;
+    }
+    return false;
+  }
+
   $effect(() => {
     if (!open) return;
     // A wheel over the native backdrop can target the document directly.
@@ -66,13 +86,14 @@
       window,
       "wheel",
       (event) => {
-        if (
-          !event.ctrlKey &&
-          !(
-            event.target instanceof Element &&
-            event.target.closest("dialog:modal .content")
-          )
-        )
+        if (event.ctrlKey) return;
+        const target = event.target instanceof Element ? event.target : null;
+        // Menus and calendars float in the top layer: past their own scroll
+        // they would chain to the page behind the dialog, not to its content.
+        const layer = target?.closest("[popover]");
+        if (target && layer) {
+          if (!scrollsWithin(target, layer, event)) event.preventDefault();
+        } else if (!target?.closest("dialog:modal .content"))
           event.preventDefault();
       },
       { capture: true, passive: false },
