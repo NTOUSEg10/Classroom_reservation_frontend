@@ -5,8 +5,9 @@
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
-  import Hint from "#lib/ui/Hint.svelte";
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import Pager from "#lib/ui/Pager.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import { showToast } from "#lib/ui/toast.ts";
   import type { FloorPlan } from "./campus";
   import { forgetPlans } from "./data";
@@ -24,6 +25,53 @@
   let busy = $state(false);
   let picker = $state<HTMLInputElement>();
   let editor = $state<ReturnType<typeof PlanEditor>>();
+
+  // The list: one building's plans or all, paged here (all are loaded).
+  const PAGE_SIZES = [10, 20, 50];
+  let building = $state("");
+  let limit = $state(10);
+  let offset = $state(0);
+  // A plan's buildings are codes (INS); name each after the building most
+  // of its rooms are listed under.
+  const buildingName = $derived.by(() => {
+    const counts = new Map<string, Map<string, number>>();
+    for (const room of rooms) {
+      const ref = room.code.slice(0, 3).toUpperCase();
+      const names = counts.get(ref) ?? new Map<string, number>();
+      names.set(room.building, (names.get(room.building) ?? 0) + 1);
+      counts.set(ref, names);
+    }
+    return new Map(
+      [...counts].map(([ref, names]) => [
+        ref,
+        [...names].sort((a, b) => b[1] - a[1])[0][0],
+      ]),
+    );
+  });
+  const buildingOptions = $derived([
+    { value: "", label: "所有系館" },
+    ...[...new Set(plans.flatMap((plan) => plan.building_codes))]
+      .sort()
+      .map((ref) => ({
+        value: ref,
+        label: buildingName.get(ref) ?? ref,
+        hint: ref,
+        keywords: ref,
+      })),
+  ]);
+  const shown = $derived(
+    building
+      ? plans.filter((plan) => plan.building_codes.includes(building))
+      : plans,
+  );
+  // Kept on a real page when the list shrinks under it.
+  const pageOffset = $derived(
+    Math.min(
+      offset,
+      Math.max(0, Math.floor((shown.length - 1) / limit) * limit),
+    ),
+  );
+  const page = $derived(shown.slice(pageOffset, pageOffset + limit));
 
   /** Run `next` once any unsaved plan is saved or given up. */
   export function leave(next: () => void) {
@@ -84,6 +132,8 @@
       await api(`/admin/floor-plans/${removing.id}`, { method: "DELETE" });
       showToast(`已刪除「${removing.label}」。`);
       plans = plans.filter((item) => item.id !== removing!.id);
+      if (!plans.some((item) => item.building_codes.includes(building)))
+        building = "";
       removing = null;
       forgetPlans();
     } catch (cause) {
@@ -94,7 +144,11 @@
   }
 </script>
 
-<section class="plans" aria-labelledby="plans-title">
+<section
+  class="plans"
+  aria-labelledby={editing ? "plans-title" : undefined}
+  aria-label={editing ? undefined : "樓層平面圖"}
+>
   {#if editing}
     <div class="head">
       <h2 id="plans-title">
@@ -112,7 +166,32 @@
     />
   {:else}
     <div class="head">
-      <h2 id="plans-title">樓層平面圖</h2>
+      <div class="filter">
+        <Select
+          label="系館"
+          searchable
+          searchPlaceholder="搜尋系館"
+          options={buildingOptions}
+          bind:value={building}
+          onchange={() => (offset = 0)}
+          disabled={!plans.length}
+        />
+      </div>
+      <Pager
+        label="平面圖分頁"
+        sizes={PAGE_SIZES}
+        onsize={(size) => {
+          limit = size;
+          offset = 0;
+        }}
+        pages
+        offset={pageOffset}
+        {limit}
+        total={shown.length}
+        unit="張"
+        disabled={!shown.length}
+        onpage={(delta) => (offset = pageOffset + delta * limit)}
+      />
       <input
         bind:this={picker}
         type="file"
@@ -127,9 +206,6 @@
         >{uploading ? "辨識照片中…" : "上傳平面圖"}</Button
       >
     </div>
-    <Hint>
-      拍下牆上的平面圖：正對告示牌、整面入鏡、避開反光。上傳後會自動拉正並框出房間草稿，再逐一修正、對應教室代碼。
-    </Hint>
     {#if error}
       <EmptyState icon="list" title="無法載入平面圖" body={error}>
         {#snippet actions()}<Button onclick={load}>重新載入</Button>{/snippet}
@@ -144,7 +220,7 @@
       />
     {:else}
       <ul class="list">
-        {#each plans as plan (plan.id)}
+        {#each page as plan (plan.id)}
           <li>
             <div class="what">
               <b>{plan.label}</b>
@@ -200,6 +276,17 @@
     gap: 8px 16px;
     align-items: center;
     justify-content: space-between;
+  }
+  .head:has(.filter) {
+    align-items: end;
+    justify-content: flex-start;
+  }
+  .head > :global(button) {
+    margin-left: auto;
+  }
+  .filter {
+    flex: 0 1 212px;
+    min-width: 140px;
   }
   h2 {
     margin: 0;
