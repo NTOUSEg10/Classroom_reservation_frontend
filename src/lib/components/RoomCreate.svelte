@@ -276,7 +276,7 @@
           bind:value={active}
         />
       </div>
-      <p class="note">教室圖資可在新增後，從列表的「編輯圖資」上傳。</p>
+      <p class="note">新增後，可到「平面圖」頁把教室標在平面圖上。</p>
       {#if error}<p class="note alarm" role="alert">{error}</p>{/if}
     </form>
   {/if}
