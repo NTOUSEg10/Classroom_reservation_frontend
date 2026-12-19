@@ -128,6 +128,16 @@ export interface RoomClosureBlock {
   reason: string;
 }
 
+export type RoomClosureRoom = Pick<
+  Room,
+  "id" | "building" | "name" | "code" | "active"
+> & { released_at: string | null };
+
+export type RoomClosure = RoomClosureBlock & {
+  rooms: RoomClosureRoom[];
+  cancelled_count: number;
+};
+
 export type RoomSchedule = Collection<Reservation> & {
   courses?: CourseBlock[];
   closures?: RoomClosureBlock[];

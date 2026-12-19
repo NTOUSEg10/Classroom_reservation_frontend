@@ -2,17 +2,14 @@
   import Hint from "./Hint.svelte";
   import { tick } from "svelte";
   import Bone from "./Bone.svelte";
-  import { matches } from "./buildings";
   import { fitMenu } from "./menu";
+  import {
+    filterSelectOptions,
+    toggleSelectValue,
+    type SelectOption,
+  } from "./select-options";
   // Custom dropdown (button + listbox) so the menu matches the design on every
   // platform instead of the native macOS/iOS picker.
-  type Option = {
-    value: T;
-    label: string;
-    hint?: string;
-    /** Extra text a search should also match, e.g. a short code. */
-    keywords?: string;
-  };
   let {
     label,
     options,
@@ -35,7 +32,7 @@
     onchange,
   }: {
     label: string;
-    options: Option[];
+    options: SelectOption<T>[];
     value?: T;
     /** Pass an array to let the user select several options without closing the menu. */
     selectedValues?: T[];
@@ -85,9 +82,7 @@
   // Options on show: all of them, or those the search matches.
   const shown = $derived(
     searchable && !onsearch && query.trim()
-      ? options.filter((option) =>
-          matches(query, option.label, option.hint, option.keywords),
-        )
+      ? filterSelectOptions(options, query)
       : options,
   );
   const selectedIndex = $derived(
@@ -127,9 +122,7 @@
     const option = shown[index];
     if (!option) return;
     if (selectedValues !== undefined) {
-      selectedValues = isSelected(option.value)
-        ? selectedValues.filter((item) => item !== option.value)
-        : [...selectedValues, option.value];
+      selectedValues = toggleSelectValue(selectedValues, option.value);
       return;
     }
     value = option.value;

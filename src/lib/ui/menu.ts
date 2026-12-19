@@ -7,6 +7,17 @@ function px(name: string, fallback: number) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+const VIEWPORT_EDGE = 8;
+
+export function dialogMenuWidth(
+  anchorWidth: number,
+  minWidth: number,
+  viewportWidth: number,
+) {
+  const available = Math.max(0, viewportWidth - 2 * VIEWPORT_EDGE);
+  return Math.min(Math.max(anchorWidth, minWidth), available);
+}
+
 /** Svelte action for an absolutely placed menu under its control. */
 export function fitMenu(node: HTMLElement, minWidth = 0) {
   const control = node.offsetParent ?? node.parentElement;
@@ -33,12 +44,13 @@ function floatInDialog(
   minWidth: number,
 ) {
   const gap = 4;
-  const edge = 8;
+  const edge = VIEWPORT_EDGE;
   const viewport = window.visualViewport;
   const widthFor = (anchorWidth: number) =>
-    Math.min(
-      Math.max(anchorWidth, minWidth),
-      (viewport?.width ?? window.innerWidth) - 2 * edge,
+    dialogMenuWidth(
+      anchorWidth,
+      minWidth,
+      viewport?.width ?? window.innerWidth,
     );
   node.popover = "manual";
   Object.assign(node.style, {

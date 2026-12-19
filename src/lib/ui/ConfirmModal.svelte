@@ -20,7 +20,7 @@
     footerStatus,
     actions,
     wide = false,
-    fixedHeight = false,
+    compact = false,
     batchReview = false,
     onconfirm,
     onclose,
@@ -43,8 +43,8 @@
     actions?: Snippet;
     /** Room for a detail sheet rather than a question. */
     wide?: boolean;
-    /** Keep the shell stable while optional form fields are revealed. */
-    fixedHeight?: boolean;
+    /** Tighter field spacing with a height based on the content. */
+    compact?: boolean;
     batchReview?: boolean;
     onconfirm?: () => void;
     onclose?: () => void;
@@ -97,7 +97,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   class:wide
-  class:fixed-height={fixedHeight}
+  class:compact
   class:batch-review={batchReview}
   bind:this={dialog}
   aria-labelledby={titleId}
@@ -171,29 +171,24 @@
   dialog.wide {
     width: min(720px, calc(100vw - 32px));
   }
-  .fixed-height .sheet {
-    height: 415px;
+  .compact .content {
+    --control-height: 2.5rem;
+    gap: 0.5rem;
+    padding-block: 0.625rem;
   }
-  .fixed-height .content {
-    --control-height: 40px;
-    flex: 1 1 auto;
-    gap: 8px;
-    padding-block: 10px;
-  }
-  .fixed-height footer {
-    padding-block: 8px;
+  .compact footer {
+    padding-block: 0.5rem;
   }
   @media (max-width: 640px) {
-    dialog.fixed-height {
+    dialog.compact {
       max-height: calc(100dvh - 16px);
     }
-    .fixed-height .sheet {
-      height: 460px;
+    .compact .sheet {
       max-height: calc(100dvh - 16px - 2 * var(--border));
     }
-    .fixed-height .content {
-      gap: 6px;
-      padding-block: 7px;
+    .compact .content {
+      gap: 0.375rem;
+      padding-block: 0.4375rem;
     }
   }
   dialog.batch-review {

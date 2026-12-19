@@ -7,6 +7,7 @@
     statusLabels,
     type Collection,
     type Room,
+    type RoomClosure,
     type RoomClosureBlock,
     type Status,
   } from "#lib/types.ts";
@@ -18,13 +19,10 @@
   import TimeField from "#lib/ui/TimeField.svelte";
   import { clockOf, DAY_END, DAY_START, STEP } from "#lib/ui/slots.ts";
   import { showToast } from "#lib/ui/toast.ts";
+  import RoomClosureChoices from "./RoomClosureChoices.svelte";
+  import RoomClosureRelease from "./RoomClosureRelease.svelte";
 
   type RoomChoice = Pick<Room, "id" | "building" | "name" | "code" | "active">;
-  type ClosureRoom = RoomChoice & { released_at: string | null };
-  type Closure = RoomClosureBlock & {
-    rooms: ClosureRoom[];
-    cancelled_count: number;
-  };
   type Impact = {
     id: string;
     room_name: string;
@@ -50,16 +48,17 @@
     { value: "building", label: "指定系館" },
     { value: "rooms", label: "指定教室" },
   ];
+  const activeRooms = $derived(rooms.filter((room) => room.active));
   const buildings = $derived(
-    [...new Set(rooms.map((room) => room.building).filter(Boolean))].map(
+    [...new Set(activeRooms.map((room) => room.building).filter(Boolean))].map(
       (building) => ({ value: building, label: building }),
     ),
   );
-  let history = $state<Closure[]>([]);
+  let history = $state<RoomClosure[]>([]);
   let now = $state(Date.now());
   let historyError = $state("");
   let historyLoading = $state(true);
-  let dialog = $state<"create" | "release" | null>(null);
+  let creating = $state(false);
   let busy = $state(false);
   let error = $state("");
   let scope = $state<Scope>("all");
@@ -67,6 +66,7 @@
   let selectedRooms = $state<string[]>([]);
   let startDate = $state("");
   let endDate = $state("");
+  let endDateEdited = $state(false);
   let startTime = $state(DAY_START);
   let endTime = $state(DAY_END);
   const hours = Array.from({ length: 24 }, (_, hour) => hour);
@@ -76,28 +76,33 @@
   let reason = $state("");
   let preview = $state<Preview | null>(null);
   let cancelIds = $state<string[]>([]);
-  let releasing = $state<Closure | null>(null);
-  let releasedRooms = $state<string[]>([]);
+  let releasing = $state<RoomClosure | null>(null);
   let generation = 0;
 
   const roomOptions = $derived(
-    rooms.map((room) => ({
+    activeRooms.map((room) => ({
       value: room.id,
       label: `${room.code}・${room.name}`,
       keywords: room.building,
     })),
   );
   const targetRooms = $derived(
-    rooms.filter(
+    activeRooms.filter(
       (room) =>
         scope === "all" ||
         (scope === "building" && room.building === building) ||
         (scope === "rooms" && selectedRooms.includes(room.id)),
     ),
   );
+  $effect(() => {
+    const valid = selectedRooms.filter((id) =>
+      activeRooms.some((room) => room.id === id),
+    );
+    if (valid.length !== selectedRooms.length) selectedRooms = valid;
+  });
   const previewBlocker = $derived.by(() => {
     if (!targetRooms.length) {
-      if (!rooms.length) return "目前沒有可選的教室。";
+      if (!activeRooms.length) return "目前沒有啟用的教室。";
       return scope === "building" ? "請先選擇系館。" : "請至少選一間教室。";
     }
     if (!startDate || !endDate) return "請填妥開始與結束日期。";
@@ -109,9 +114,6 @@
   );
   const followUp = $derived(
     preview?.reservations.filter((row) => !row.can_cancel) ?? [],
-  );
-  const releaseChoices = $derived(
-    releasing?.rooms.filter((room) => !room.released_at) ?? [],
   );
 
   onMount(() => {
@@ -126,7 +128,7 @@
   async function loadHistory() {
     const current = ++generation;
     try {
-      const result = await api<Collection<Closure>>("/admin/room-closures");
+      const result = await api<Collection<RoomClosure>>("/admin/room-closures");
       if (current === generation) {
         history = result.items;
         historyError = "";
@@ -141,7 +143,7 @@
     }
   }
 
-  const availableToRelease = (batch: Closure, time: number) =>
+  const availableToRelease = (batch: RoomClosure, time: number) =>
     Date.parse(batch.ends_at) > time &&
     batch.rooms.some((room) => !room.released_at);
   const range = (item: Pick<RoomClosureBlock, "starts_at" | "ends_at">) =>
@@ -153,6 +155,7 @@
     const opening = new Date(taipeiISO(today, clockOf(DAY_START)));
     startDate = current < opening ? today : addDays(today, 1);
     endDate = startDate;
+    endDateEdited = false;
     startTime = DAY_START;
     endTime = DAY_END;
     scope = "all";
@@ -162,13 +165,11 @@
     preview = null;
     cancelIds = [];
     error = "";
-    dialog = "create";
+    creating = true;
   }
 
   function changeStartDate(date: string) {
-    if (!date) return;
-    endDate = date;
-    endTime = DAY_END;
+    if (date && !endDateEdited) endDate = date;
   }
 
   async function requestPreview() {
@@ -214,53 +215,9 @@
         method: "POST",
         body: json({ ...preview.draft, id: preview.id, cancel_ids: cancelIds }),
       });
-      dialog = null;
+      creating = false;
       showToast(
         `已設定停借。${result.cancelled_count ? `已取消並通知 ${result.cancelled_count} 筆借用。` : ""}${result.skipped_count ? `有 ${result.skipped_count} 筆狀態已變更，已略過。` : ""}`,
-      );
-      await loadHistory();
-    } catch (cause) {
-      error = message(cause);
-    } finally {
-      busy = false;
-    }
-  }
-
-  function startRelease(batch: Closure) {
-    releasing = batch;
-    releasedRooms = batch.rooms
-      .filter((room) => !room.released_at)
-      .map((room) => room.id);
-    error = "";
-    dialog = "release";
-  }
-
-  function hasOverlappingClosure(roomId: string, batch: Closure) {
-    const start = Math.max(now, Date.parse(batch.starts_at));
-    const end = Date.parse(batch.ends_at);
-    return history.some(
-      (other) =>
-        other.id !== batch.id &&
-        Date.parse(other.starts_at) < end &&
-        Date.parse(other.ends_at) > start &&
-        other.rooms.some((room) => room.id === roomId && !room.released_at),
-    );
-  }
-
-  async function release() {
-    if (!releasing || !releasedRooms.length) return;
-    busy = true;
-    error = "";
-    try {
-      const result = await api<{ released_count: number }>(
-        `/admin/room-closures/${releasing.id}/release`,
-        { method: "POST", body: json({ room_ids: releasedRooms }) },
-      );
-      dialog = null;
-      showToast(
-        result.released_count
-          ? `已解除 ${result.released_count} 間教室的批次停借。`
-          : "所選教室已解除或停借已到期。",
       );
       await loadHistory();
     } catch (cause) {
@@ -276,7 +233,7 @@
     <h2 id="room-closures-title">時段停借</h2>
     <Button
       variant="board"
-      disabled={!rooms.length || busy}
+      disabled={!activeRooms.length || busy}
       onclick={startClosure}>批次停借</Button
     >
   </div>
@@ -307,7 +264,7 @@
             <Button
               size="sm"
               disabled={busy}
-              onclick={() => startRelease(batch)}>恢復借用</Button
+              onclick={() => (releasing = batch)}>恢復借用</Button
             >
           {/if}
         </li>
@@ -353,62 +310,17 @@
 {/snippet}
 
 <ConfirmModal
-  open={dialog !== null}
-  onclose={() => (dialog = null)}
-  title={dialog === "release"
-    ? "恢復借用"
-    : preview
-      ? "確認批次停借"
-      : "指定時段批次停借"}
+  bind:open={creating}
+  title={preview ? "確認批次停借" : "指定時段批次停借"}
   {busy}
   wide
-  fixedHeight={dialog === "create" && !preview}
-  confirmLabel={dialog === "release"
-    ? "確認恢復所選教室"
-    : preview
-      ? "確認停借"
-      : "預覽影響"}
-  confirmVariant={dialog !== "release" && preview ? "danger" : "board"}
-  confirmDisabled={dialog === "release"
-    ? !releasedRooms.length
-    : !preview && !!previewBlocker}
-  onconfirm={dialog === "release"
-    ? release
-    : preview
-      ? publish
-      : requestPreview}
+  compact={!preview}
+  confirmLabel={preview ? "確認停借" : "預覽影響"}
+  confirmVariant={preview ? "danger" : "board"}
+  confirmDisabled={!preview && !!previewBlocker}
+  onconfirm={preview ? publish : requestPreview}
 >
-  {#if dialog === "release" && releasing}
-    <p>{releasing.reason}・{range(releasing)}</p>
-    <div class="toolbar">
-      <span>已選 {releasedRooms.length} 間教室</span>
-      <Button
-        size="sm"
-        disabled={busy}
-        onclick={() => (releasedRooms = releaseChoices.map((room) => room.id))}
-        >選取整批</Button
-      >
-    </div>
-    <div class="choices" role="group" aria-label="要恢復的教室">
-      {#each releaseChoices as room (room.id)}
-        <label>
-          <input
-            type="checkbox"
-            bind:group={releasedRooms}
-            value={room.id}
-            disabled={busy}
-          />
-          <span>
-            <b>{room.code}・{room.name}</b>
-            {#if hasOverlappingClosure(room.id, releasing)}
-              <small>另有停借，重疊時段維持停借</small>
-            {/if}
-          </span>
-        </label>
-      {/each}
-    </div>
-    <p class="note">已取消的預約維持取消。</p>
-  {:else if dialog === "create" && preview}
+  {#if creating && preview}
     <p>
       <b>{preview.rooms.length} 間教室</b>・{range(preview.draft)}・{preview
         .draft.reason}
@@ -431,23 +343,18 @@
           >
         </div>
       </div>
-      <div class="choices" role="group" aria-label="取消並通知借用人">
-        {#each cancellable as row (row.id)}
-          <label>
-            <input
-              type="checkbox"
-              bind:group={cancelIds}
-              value={row.id}
-              disabled={busy}
-            />
-            <span>
-              <b>{row.room_name}・{row.user_name}</b>
-              <small>{range(row)}・{statusLabels[row.status]}</small>
-              <small>{row.purpose}</small>
-            </span>
-          </label>
-        {/each}
-      </div>
+      <RoomClosureChoices
+        label="取消並通知借用人"
+        choices={cancellable}
+        bind:selected={cancelIds}
+        disabled={busy}
+      >
+        {#snippet children(row)}
+          <b>{row.room_name}・{row.user_name}</b>
+          <small>{range(row)}・{statusLabels[row.status]}</small>
+          <small>{row.purpose}</small>
+        {/snippet}
+      </RoomClosureChoices>
       <p class="note" aria-live="polite">
         確認後會取消已勾選的 {cancelIds.length} 筆借用並通知借用人。
       </p>
@@ -467,7 +374,7 @@
     {#if !preview.reservations.length}<p class="note">
         沒有受影響的借用。
       </p>{/if}
-  {:else if dialog === "create"}
+  {:else if creating}
     <div class="scope-fields">
       <Select
         label="停借範圍"
@@ -498,7 +405,7 @@
         />
       {:else}
         <div class="scope-summary">
-          <span class="field-label">教室</span>
+          <span class="field-label">啟用中的教室</span>
           <p>共 {targetRooms.length} 間</p>
         </div>
       {/if}
@@ -531,6 +438,7 @@
           max="9999-12-31"
           initialDate={startDate || dateInput()}
           disabled={busy}
+          onchange={() => (endDateEdited = true)}
         />
         {@render timeControl(
           "結束時間",
@@ -558,11 +466,11 @@
       {previewBlocker || error || "借用人可看到停借原因・台灣時間"}
     </p>
   {/if}
-  {#if error && (dialog === "release" || preview)}
+  {#if error && preview}
     <p class="error-line" role="alert">{error}</p>
   {/if}
   {#snippet actions()}
-    {#if dialog === "create" && preview}
+    {#if creating && preview}
       <Button
         variant="secondary"
         disabled={busy}
@@ -574,6 +482,19 @@
     {/if}
   {/snippet}
 </ConfirmModal>
+
+{#if releasing}
+  <RoomClosureRelease
+    batch={releasing}
+    {history}
+    {now}
+    onclose={() => (releasing = null)}
+    onreleased={() => {
+      releasing = null;
+      void loadHistory();
+    }}
+  />
+{/if}
 
 <style>
   .closures {
@@ -616,14 +537,12 @@
     border-top: 1px solid var(--line);
     padding: 10px 0;
   }
-  .history-row span,
-  .choices small {
+  .history-row span {
     display: block;
     margin-top: 4px;
   }
   .note,
-  .history-row span,
-  .choices small {
+  .history-row span {
     color: var(--text-muted);
     font-size: 13px;
   }
@@ -652,11 +571,17 @@
   }
   .time-control {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     min-width: 0;
   }
   @media (max-width: 640px) {
     .times {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 19rem) {
+    .endpoint {
       grid-template-columns: minmax(0, 1fr);
     }
   }
@@ -677,60 +602,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px 12px;
-  }
-  .choices {
-    display: grid;
-    flex-shrink: 0;
-    align-content: start;
-    max-height: min(210px, 32dvh);
-    overflow: auto;
-    overscroll-behavior: contain;
-    border: var(--border) solid var(--board);
-    background: var(--sand);
-  }
-  .choices label {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 8px 10px;
-    cursor: pointer;
-  }
-  .choices label + label {
-    border-top: 1px solid var(--line);
-  }
-  .choices input {
-    width: 18px;
-    height: 18px;
-    flex: none;
-    margin: 2px 0 0;
-    accent-color: var(--board);
-  }
-  @media (forced-colors: none) {
-    .choices input {
-      appearance: none;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--text-muted);
-      border-radius: 2px;
-      background: var(--paper);
-      cursor: inherit;
-    }
-    .choices input:checked {
-      border-color: var(--board);
-      background: var(--board);
-    }
-    .choices input:checked::after {
-      content: "";
-      width: 5px;
-      height: 10px;
-      border: solid var(--paper);
-      border-width: 0 2px 2px 0;
-      transform: translateY(-1px) rotate(45deg);
-    }
-  }
-  .choices input:focus-visible {
-    outline: 2px solid var(--gold-line);
-    outline-offset: 2px;
   }
   .error-line {
     color: var(--danger);
