@@ -154,7 +154,7 @@
     </div>
     <textarea
       class="excluded-dates"
-      rows="3"
+      rows="5"
       wrap="off"
       {value}
       oninput={edit}
@@ -175,7 +175,7 @@
     --gutter-width: 38px;
     --line-height: 24px;
     position: relative;
-    height: calc(3 * var(--line-height) + 16px);
+    height: calc(5 * var(--line-height) + 16px);
     border-bottom: 3px solid var(--board);
     background: var(--sand);
   }

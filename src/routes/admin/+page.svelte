@@ -1025,6 +1025,24 @@
     onpage={goPage}
   />
 {/snippet}
+<!-- 教室管理: page size and turns above the room table, turns again
+     at its lower right. -->
+{#snippet roomPager(top: boolean)}
+  <Pager
+    label={top ? "教室列表分頁" : "教室列表分頁（表格下方）"}
+    sizes={top ? PAGE_SIZES : undefined}
+    onsize={(size) => {
+      roomLimit = size;
+      roomOffset = 0;
+    }}
+    offset={roomPageOffset}
+    limit={roomLimit}
+    total={filteredManagedRooms.length}
+    unit="間"
+    disabled={!filteredManagedRooms.length}
+    onpage={(delta) => (roomOffset = roomPageOffset + delta * roomLimit)}
+  />
+{/snippet}
 {#snippet pagerFoot(note: string)}
   <div class="foot">
     {#if note}<p class="note">{note}</p>{/if}
@@ -1659,21 +1677,6 @@
             roomOffset = 0;
           }}
         />
-        <Pager
-          label="教室列表分頁"
-          sizes={PAGE_SIZES}
-          onsize={(size) => {
-            roomLimit = size;
-            roomOffset = 0;
-          }}
-          pages
-          offset={roomPageOffset}
-          limit={roomLimit}
-          total={filteredManagedRooms.length}
-          unit="間"
-          disabled={!filteredManagedRooms.length}
-          onpage={(delta) => (roomOffset = roomPageOffset + delta * roomLimit)}
-        />
         <div class="room-actions">
           <CourseScheduleSync bind:report={syncReport} />
           <RoomCreate
@@ -1684,6 +1687,7 @@
         </div>
       </div>
       {#if syncReport}<p class="note" role="status">{syncReport}</p>{/if}
+      {@render roomPager(true)}
       {#if error}
         {@render loadError()}
       {:else if loading && !rooms.length}
@@ -1734,6 +1738,7 @@
             </tbody>
           </table>
         </div>
+        <div class="foot">{@render roomPager(false)}</div>
       {/if}
     {/if}
   {/if}
@@ -1959,8 +1964,8 @@
   .batch-action {
     white-space: nowrap;
   }
-  /* 教室管理: filters, pages and the two actions on one row, wrapping as
-     the width runs out. */
+  /* 教室管理: filters and the two actions on one row, wrapping as the
+     width runs out; the pages go on the line under it. */
   .room-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -1969,9 +1974,6 @@
   }
   .room-toolbar > :global(.room-filters) {
     flex: 0 1 auto;
-  }
-  .room-toolbar > :global(.pager) {
-    min-height: var(--control-height);
   }
   .room-actions {
     display: flex;

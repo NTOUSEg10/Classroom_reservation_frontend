@@ -144,6 +144,24 @@
   }
 </script>
 
+<!-- Page size and turns above the list, turns again at its lower right. -->
+{#snippet pager(top: boolean)}
+  <Pager
+    label={top ? "平面圖分頁" : "平面圖分頁（列表下方）"}
+    sizes={top ? PAGE_SIZES : undefined}
+    onsize={(size) => {
+      limit = size;
+      offset = 0;
+    }}
+    offset={pageOffset}
+    {limit}
+    total={shown.length}
+    unit="張"
+    disabled={!shown.length}
+    onpage={(delta) => (offset = pageOffset + delta * limit)}
+  />
+{/snippet}
+
 <section
   class="plans"
   aria-labelledby={editing ? "plans-title" : undefined}
@@ -177,21 +195,6 @@
           disabled={!plans.length}
         />
       </div>
-      <Pager
-        label="平面圖分頁"
-        sizes={PAGE_SIZES}
-        onsize={(size) => {
-          limit = size;
-          offset = 0;
-        }}
-        pages
-        offset={pageOffset}
-        {limit}
-        total={shown.length}
-        unit="張"
-        disabled={!shown.length}
-        onpage={(delta) => (offset = pageOffset + delta * limit)}
-      />
       <input
         bind:this={picker}
         type="file"
@@ -206,6 +209,7 @@
         >{uploading ? "辨識照片中…" : "上傳平面圖"}</Button
       >
     </div>
+    {@render pager(true)}
     {#if error}
       <EmptyState icon="list" title="無法載入平面圖" body={error}>
         {#snippet actions()}<Button onclick={load}>重新載入</Button>{/snippet}
@@ -244,6 +248,7 @@
           </li>
         {/each}
       </ul>
+      <div class="foot">{@render pager(false)}</div>
     {/if}
   {/if}
 </section>
@@ -283,6 +288,10 @@
   }
   .head > :global(button) {
     margin-left: auto;
+  }
+  .foot {
+    display: flex;
+    justify-content: flex-end;
   }
   .filter {
     flex: 0 1 212px;

@@ -172,6 +172,13 @@
   const availableToRelease = (batch: RoomClosure, time: number) =>
     Date.parse(batch.ends_at) > time &&
     batch.rooms.some((room) => !room.released_at);
+  // Only batches still in force (not over, not every room released), the
+  // soonest to start first.
+  const current = $derived(
+    history
+      .filter((batch) => availableToRelease(batch, now))
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+  );
   // Two batches a page; a page left empty (a batch gone) steps back.
   const HISTORY_PAGE = 2;
   let historyOffset = $state(0);
@@ -180,12 +187,12 @@
       historyOffset,
       Math.max(
         0,
-        Math.floor((history.length - 1) / HISTORY_PAGE) * HISTORY_PAGE,
+        Math.floor((current.length - 1) / HISTORY_PAGE) * HISTORY_PAGE,
       ),
     ),
   );
   const historyPage = $derived(
-    history.slice(historyPageOffset, historyPageOffset + HISTORY_PAGE),
+    current.slice(historyPageOffset, historyPageOffset + HISTORY_PAGE),
   );
   // A batch keeps only its rooms, not the scope it was set with: one that
   // takes in every open room reads as the whole campus, one that takes in
@@ -308,45 +315,47 @@
       <Button size="sm" onclick={loadHistory}>重新載入</Button>
     </div>
   {/if}
-  {#if history.length}
+  {#if current.length}
     <ul class="history">
       {#each historyPage as batch (batch.id)}
-        {@const canRelease = availableToRelease(batch, now)}
         {@const reach = scopeOf(batch)}
         <li class="history-row">
           <div>
             <strong>{batch.reason}</strong>
             <span
-              >{range(batch)}・停借範圍：{#if reach.rooms}<button
+              >{range(batch)}・{#if reach.rooms}<button
                   type="button"
                   class="room-list"
                   use:tooltip={reach.rooms}>{reach.label}</button
-                >{:else}{reach.label}{/if}・{canRelease
-                ? Date.parse(batch.starts_at) > now
-                  ? "尚未開始"
-                  : "停借中"
-                : batch.rooms.every((room) => room.released_at)
-                  ? "已解除"
-                  : "已到期"}</span
+                >{:else}{reach.label}{/if}・{Date.parse(batch.starts_at) > now
+                ? "尚未開始"
+                : "停借中"}</span
             >
           </div>
-          {#if canRelease}
-            <Button
-              size="sm"
-              disabled={busy}
-              onclick={() => (releasing = batch)}>恢復借用</Button
-            >
-          {/if}
+          <Button size="sm" disabled={busy} onclick={() => (releasing = batch)}
+            >恢復借用</Button
+          >
         </li>
       {/each}
+      <!-- A short last page keeps the height of a full one. -->
+      {#if current.length > HISTORY_PAGE}
+        {#each { length: HISTORY_PAGE - historyPage.length }, index (index)}
+          <li class="history-row filler" aria-hidden="true">
+            <div>
+              <strong>&nbsp;</strong>
+              <span>&nbsp;</span>
+            </div>
+            <Button size="sm" disabled>恢復借用</Button>
+          </li>
+        {/each}
+      {/if}
     </ul>
-    {#if history.length > HISTORY_PAGE}
+    {#if current.length > HISTORY_PAGE}
       <Pager
         label="停借紀錄分頁"
-        pages
         offset={historyPageOffset}
         limit={HISTORY_PAGE}
-        total={history.length}
+        total={current.length}
         onpage={(delta) =>
           (historyOffset = historyPageOffset + delta * HISTORY_PAGE)}
       />
@@ -619,6 +628,9 @@
   .history {
     list-style: none;
     padding: 0;
+  }
+  .history-row.filler {
+    visibility: hidden;
   }
   .history-row {
     border-top: 1px solid var(--line);
