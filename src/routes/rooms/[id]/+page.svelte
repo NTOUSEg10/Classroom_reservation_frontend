@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { floorLabel } from "#lib/floor.ts";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { api, json, message, profile, initialize } from "#lib/api.ts";
@@ -382,7 +383,7 @@
         <div class="plate">
           <span class="eyebrow on-board">ROOM</span>
           <strong class="figure code">{room.code}</strong>
-          <span class="where">{room.building}・{room.floor}F</span>
+          <span class="where">{room.building}・{floorLabel(room.floor)}</span>
         </div>
         <dl>
           <dt class="eyebrow">SEATS・容納</dt>

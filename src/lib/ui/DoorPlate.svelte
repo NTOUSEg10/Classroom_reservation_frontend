@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { floorLabel } from "#lib/floor.ts";
   import type { Snippet } from "svelte";
   import Light from "./Light.svelte";
   import type { Lamp } from "./lamps";
@@ -31,7 +32,7 @@
   <div class="code-plate">
     <span class="tag">ROOM</span>
     <span class="code figure">{code}</span>
-    <span class="where">{building} ・ {floor}F</span>
+    <span class="where">{building} ・ {floorLabel(floor)}</span>
   </div>
   <div class="body">
     <div class="row head">
