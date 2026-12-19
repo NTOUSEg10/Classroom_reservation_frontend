@@ -193,7 +193,7 @@
   }
 
   function changeStartDate(date: string) {
-    if (date && !endDateEdited) endDate = date;
+    if (date && (!endDateEdited || date > endDate)) endDate = date;
   }
 
   async function requestPreview() {
