@@ -49,6 +49,7 @@
   } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
   import Tabs from "#lib/ui/Tabs.svelte";
+  import FloorPlans from "#lib/map/FloorPlans.svelte";
   import UpdatePill from "#lib/ui/UpdatePill.svelte";
   import PagerBone from "#lib/ui/PagerBone.svelte";
   import { fitRows, skeletonRows, turnPage } from "#lib/ui/paging.ts";
@@ -90,7 +91,8 @@
   } from "#lib/ui/reservationInfo.ts";
   import { shortDate } from "#lib/ui/dates.ts";
 
-  type Tab = "pending" | "keys" | "records" | "users" | "violations" | "maps";
+  type Tab =
+    "pending" | "keys" | "records" | "users" | "violations" | "maps" | "plans";
   type ManagedRoom = Room & {
     has_map: boolean;
     outstanding_reservations: number;
@@ -118,6 +120,7 @@
     "users",
     "violations",
     "maps",
+    "plans",
   ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
   let roomFilters = $state(savedReservationRoomFilters());
@@ -404,6 +407,7 @@
     { id: "users", label: "使用者" },
     { id: "violations", label: "違規紀錄" },
     { id: "maps", label: "教室管理" },
+    { id: "plans", label: "平面圖" },
   ];
   const statusOptions = [
     { value: "", label: "所有狀態" },
@@ -542,7 +546,7 @@
       ? `admin:users:${limit}:${userOffset}`
       : tab === "violations"
         ? `admin:violations:${limit}:${violationOffset}`
-        : tab === "maps"
+        : tab === "maps" || tab === "plans"
           ? "admin:rooms"
           : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? `${keyScope}:${keyState}` : reviewCheck}:${limit}:${offset}:${JSON.stringify(roomFilters)}`;
   // The open tab's rows, from the server, at the current page.
@@ -632,7 +636,7 @@
       loading ||
       filtering ||
       filterError ||
-      (error && tab !== "maps") ||
+      (error && tab !== "maps" && tab !== "plans") ||
       busy
     )
       return;
@@ -1649,6 +1653,8 @@
           body="新增的違規及結案情況會保存在這裡。"
         />
       {/if}
+    {:else if tab === "plans"}
+      <FloorPlans {rooms} />
     {:else if tab === "maps"}
       <CourseScheduleSync />
       <RoomClosures {rooms} />

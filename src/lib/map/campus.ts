@@ -20,7 +20,7 @@ export interface CampusBuilding {
 }
 
 export type ShapeKind =
-  "room" | "space" | "corridor" | "stair" | "elev" | "wc" | "entry";
+  "room" | "space" | "closed" | "corridor" | "stair" | "elev" | "wc" | "entry";
 export interface PlanShape {
   kind: ShapeKind;
   x: number;
@@ -39,6 +39,10 @@ export interface FloorPlan {
   view_box: [number, number, number, number];
   shapes: PlanShape[];
   rooms: { code: string; points: Point[] }[];
+  /** The squared-up photo it was traced on (admins only can open it). */
+  photo?: string | null;
+  /** Line art drawn from that photo, cut to view_box (a same-origin URL). */
+  lines?: string | null;
 }
 
 /**
