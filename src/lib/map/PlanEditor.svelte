@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { api, ApiError, json, message } from "#lib/api.ts";
   import { floorLabel } from "#lib/floor.ts";
   import type { Room } from "#lib/types.ts";
@@ -571,6 +572,21 @@
     leaving = true;
   }
   const cancel = () => leave(oncancel);
+  // The browser's own ways out. Reload, closing the tab or another site
+  // only allow the browser's dialog; back and in-app links get ours, then
+  // carry on where they were going.
+  beforeNavigate((navigation) => {
+    if (!dirty) return;
+    navigation.cancel();
+    // Closing the tab has nowhere to go: the browser asks on its own.
+    if (navigation.type === "leave" || !navigation.to) return;
+    const { url } = navigation.to;
+    leave(() => {
+      if (navigation.type === "popstate") window.history.go(navigation.delta);
+      else if (navigation.willUnload) location.assign(url);
+      else void goto(url);
+    });
+  });
 
   const kindLabel = (kind: string) =>
     KINDS.find((item) => item.value === kind)?.label ?? kind;
