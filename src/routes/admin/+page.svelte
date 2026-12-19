@@ -94,7 +94,6 @@
   type Tab =
     "pending" | "keys" | "records" | "users" | "violations" | "maps" | "plans";
   type ManagedRoom = Room & {
-    has_map: boolean;
     outstanding_reservations: number;
   };
 
@@ -212,10 +211,9 @@
           ],
   );
   const roomColumns: Column[] = [
-    { label: "教室", width: "32%" },
-    { label: "借用狀態", width: "21%" },
-    { label: "圖資", width: "15%" },
-    { label: "操作", width: "32%" },
+    { label: "教室", width: "44%" },
+    { label: "借用狀態", width: "28%" },
+    { label: "操作", width: "28%" },
   ];
 
   // A row shows the purpose and the newest reply; the detail sheet
@@ -348,10 +346,6 @@
       }
     }, 250);
   }
-  let mapRoom = $state("");
-  let mapOpen = $state(false);
-  let file = $state<File | null>(null);
-  let mapError = $state("");
   let confirm = $state<Confirm | null>(null);
   let confirmOpen = $state(false);
   // The open dialog's problem: floated on its confirm button.
@@ -393,7 +387,6 @@
     (record.conflicts ?? []).filter((c) => c.status !== "pending");
   const waitingConflicts = (record: Reservation) =>
     (record.conflicts ?? []).filter((c) => c.status === "pending");
-  const mapRoomInfo = $derived(rooms.find((room) => room.id === mapRoom));
   const rejectReasons = [
     "該時段已核准其他借用",
     "借用人數超過教室容量",
@@ -468,10 +461,7 @@
   });
   $effect(() => {
     if ($profile?.role === "admin") void load();
-    else {
-      loading = !$ready;
-      mapOpen = false;
-    }
+    else loading = !$ready;
   });
 
   // A handled row slides out and the rest close up. Rows swapped as a whole
@@ -930,37 +920,6 @@
     }
   }
 
-  function editRoomMap(room: ManagedRoom) {
-    mapRoom = room.id;
-    file = null;
-    mapError = "";
-    mapOpen = true;
-  }
-
-  async function uploadMap() {
-    if (!file || !mapRoomInfo || busy) return;
-    if (
-      !["image/png", "image/webp"].includes(file.type) ||
-      file.size > 2 * 1024 * 1024
-    ) {
-      mapError = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
-      return;
-    }
-    busy = "map";
-    mapError = "";
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      await api(`/admin/rooms/${mapRoom}/map`, { method: "POST", body: form });
-      await load(true);
-      mapOpen = false;
-      showToast("教室圖資已更新。");
-    } catch (cause) {
-      mapError = message(cause);
-    } finally {
-      busy = "";
-    }
-  }
   function runConfirm() {
     if (!confirm) return;
     if (confirm.kind === "status")
@@ -1704,11 +1663,6 @@
                     </span>
                   </td>
                   <td>
-                    <span class="line"
-                      >{room.has_map ? "已設定" : "未設定"}</span
-                    >
-                  </td>
-                  <td>
                     <div class="line box actions">
                       <Button
                         size="sm"
@@ -1716,12 +1670,6 @@
                         disabled={busy !== ""}
                         onclick={() => ask({ kind: "room-availability", room })}
                         >{room.active ? "暫停借用" : "恢復借用"}</Button
-                      >
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy !== ""}
-                        onclick={() => editRoomMap(room)}>編輯圖資</Button
                       >
                     </div>
                   </td>
@@ -1935,52 +1883,6 @@
         ? "暫停後，教室會從公開查詢隱藏，停止受理新申請與核准。"
         : "恢復後，教室會重新出現在公開查詢，並可受理申請與核准。"}
     </p>
-  {/if}
-</ConfirmModal>
-
-<ConfirmModal
-  bind:open={mapOpen}
-  eyebrow="MAP・教室圖資"
-  title="編輯教室圖資"
-  confirmLabel={mapRoomInfo?.has_map ? "確認替換" : "上傳圖資"}
-  confirmVariant="board"
-  confirmDisabled={!file || !mapRoomInfo}
-  busy={busy === "map"}
-  cancelLabel="返回"
-  onconfirm={uploadMap}
->
-  {#snippet summary()}
-    <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
-  {/snippet}
-  {#if mapOpen && mapRoomInfo}
-    {#if mapRoomInfo.map_url}
-      <img
-        class="map-preview"
-        src={mapRoomInfo.map_url}
-        alt={`${mapRoomInfo.name}目前的教室圖資`}
-      />
-    {/if}
-    <Field
-      label="教室圖資"
-      hint="使用經校方確認的平面圖。限 PNG 或 WebP、2 MB 以內。"
-    >
-      <input
-        class="map-file"
-        type="file"
-        accept="image/png,image/webp"
-        disabled={busy === "map"}
-        onchange={(event) => {
-          file = event.currentTarget.files?.[0] ?? null;
-          mapError = "";
-        }}
-      />
-    </Field>
-    {#if mapRoomInfo.has_map}
-      <p class="modal-note">確認後會替換目前的教室圖資。</p>
-    {/if}
-    {#if mapError}
-      <p class="note alarm" role="alert">{mapError}</p>
-    {/if}
   {/if}
 </ConfirmModal>
 
@@ -2223,20 +2125,6 @@
     padding: 22px 24px;
     background: var(--paper);
     border: var(--border) solid var(--board);
-  }
-  .map-preview {
-    align-self: flex-start;
-    max-width: 100%;
-    max-height: 220px;
-    object-fit: contain;
-    border: 1px solid var(--line);
-  }
-  .map-file::file-selector-button {
-    margin-inline-end: 10px;
-    padding: 4px 10px;
-    background: var(--board);
-    color: var(--paper);
-    font-weight: 700;
   }
   .card-head {
     display: flex;

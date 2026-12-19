@@ -16,11 +16,8 @@ export interface Room {
   equipment: string[];
   latitude?: number;
   longitude?: number;
-  map_x?: number;
-  map_y?: number;
   location_text: string;
   location_verified: boolean;
-  map_url?: string | null;
   active: boolean;
   available?: boolean;
 }
