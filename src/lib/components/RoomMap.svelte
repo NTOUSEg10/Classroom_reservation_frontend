@@ -4,15 +4,18 @@
   import { watchMap, type MapState } from "#lib/map-loader.ts";
   import Icon from "./Icon.svelte";
   import { motion } from "#lib/motion.ts";
+  import CampusMap from "#lib/map/CampusMap.svelte";
   let { room }: { room: Room } = $props();
   let mapState = $state<MapState>("loading");
   let watcher: ReturnType<typeof watchMap> | undefined;
   let mapImage = $state<HTMLImageElement>();
-  const source = $derived(room.map_url || "/campus-map.svg");
+  // A map uploaded by the admins wins; otherwise the campus map / floor plan.
+  const source = $derived(room.map_url);
   const hasCoordinates = $derived(
     Number.isFinite(room.map_x) && Number.isFinite(room.map_y),
   );
   onMount(() => {
+    if (!source) return;
     watcher = watchMap((next) => (mapState = next));
     if (mapImage?.complete && mapImage.naturalWidth) watcher.loaded();
     if (!hasCoordinates) watcher.failed();
@@ -21,7 +24,11 @@
 </script>
 
 <div class="room-map">
-  {#if mapState !== "fallback"}
+  {#if !source}
+    <div class="campus">
+      <CampusMap rooms={[room]} marked={room.code} />
+    </div>
+  {:else if mapState !== "fallback"}
     <div class="map-frame" aria-busy={mapState === "loading"}>
       <img
         bind:this={mapImage}
@@ -60,6 +67,9 @@
 </div>
 
 <style>
+  .campus {
+    border: var(--border) solid var(--board);
+  }
   .map-frame {
     position: relative;
     overflow: hidden;
