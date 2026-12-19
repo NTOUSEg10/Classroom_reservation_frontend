@@ -387,9 +387,13 @@
         <dl>
           <dt class="eyebrow">SEATS・容納</dt>
           <dd>
-            <span class="figure-unit"
-              ><b class="figure big">{room.capacity}</b><span>人</span></span
-            >
+            {#if room.capacity == null}
+              <span class="cap-unknown">未提供</span>
+            {:else}
+              <span class="figure-unit"
+                ><b class="figure big">{room.capacity}</b><span>人</span></span
+              >
+            {/if}
           </dd>
           <dt class="eyebrow">EQUIPMENT・設備</dt>
           <dd class="equip">
@@ -497,7 +501,9 @@
             >
               <Field
                 label="借用人數"
-                hint="包含提出申請的借用人，最多 {room.capacity} 人。"
+                hint={room.capacity == null
+                  ? "包含提出申請的借用人。這間教室容量未提供，請自行確認座位是否足夠。"
+                  : `包含提出申請的借用人，最多 ${room.capacity} 人。`}
                 figure
               >
                 <Stepper
@@ -505,7 +511,7 @@
                   name="借用人數"
                   unit="人"
                   min={1}
-                  max={room.capacity}
+                  max={room.capacity ?? 1000}
                   required
                 />
               </Field>
@@ -570,6 +576,11 @@
 </ConfirmModal>
 
 <style>
+  .cap-unknown {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
   .page {
     margin-top: 24px;
   }

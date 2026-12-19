@@ -18,7 +18,7 @@
     building: string;
     floor: string | number;
     name: string;
-    capacity: number;
+    capacity: number | null;
     equipment?: string[];
     lamp: Lamp;
     inactive?: boolean;
@@ -39,11 +39,15 @@
       <Light tone={lamp.tone} label={lamp.label} pulse={lamp.pulse} size="sm" />
     </div>
     <div class="row meta">
-      <span class="cap-label"
-        >容納 <span class="figure-unit"
-          ><b class="figure cap">{capacity}</b><span>人</span></span
-        ></span
-      >
+      {#if capacity == null}
+        <span class="cap-label unknown">容量未提供</span>
+      {:else}
+        <span class="cap-label"
+          >容納 <span class="figure-unit"
+            ><b class="figure cap">{capacity}</b><span>人</span></span
+          ></span
+        >
+      {/if}
       {#each equipment as item (item)}<span class="equip">{item}</span>{/each}
     </div>
     {#if timeline}{@render timeline()}{/if}
@@ -128,6 +132,12 @@
   }
   .cap {
     color: var(--text);
+  }
+  .cap-label.unknown {
+    padding: 1px 8px;
+    border: 1px dashed var(--line-strong);
+    font-size: 13px;
+    color: var(--text-muted);
   }
   .equip {
     border: 1px solid var(--line-strong);
