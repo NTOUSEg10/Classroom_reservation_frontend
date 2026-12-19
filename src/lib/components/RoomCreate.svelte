@@ -255,7 +255,6 @@
       <Field
         label="位置說明"
         count={{ length: locationText.length, max: 1000 }}
-        autoGrow={false}
       >
         <textarea
           bind:value={locationText}

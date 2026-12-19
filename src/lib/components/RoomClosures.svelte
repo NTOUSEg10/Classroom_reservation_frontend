@@ -535,9 +535,9 @@
         )}
       </div>
     </div>
-    <Field label="停借原因（必填）" autoGrow={false}>
+    <Field label="停借原因（必填）">
       <textarea
-        rows="1"
+        rows="3"
         maxlength="500"
         required
         bind:value={reason}

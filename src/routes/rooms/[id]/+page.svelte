@@ -519,7 +519,6 @@
               <Field
                 label="借用事由"
                 count={{ length: purpose.length, max: 500 }}
-                autoGrow={false}
               >
                 <textarea
                   bind:value={purpose}

@@ -121,11 +121,7 @@
   }
 </script>
 
-<Field
-  label="停課日期（選填）"
-  hint="輸入八位數字，會自動補上「-」並換行。"
-  autoGrow={false}
->
+<Field label="停課日期（選填）" hint="輸入八位數字，會自動補上「-」並換行。">
   <div
     class="excluded-editor"
     role="group"
@@ -158,7 +154,7 @@
     </div>
     <textarea
       class="excluded-dates"
-      rows="5"
+      rows="3"
       wrap="off"
       {value}
       oninput={edit}
@@ -179,7 +175,7 @@
     --gutter-width: 38px;
     --line-height: 24px;
     position: relative;
-    height: calc(5 * var(--line-height) + 16px);
+    height: calc(3 * var(--line-height) + 16px);
     border-bottom: 3px solid var(--board);
     background: var(--sand);
   }

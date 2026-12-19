@@ -1534,11 +1534,10 @@
           <Field
             label="違規原因"
             count={{ length: violationReason.length, max: 500 }}
-            autoGrow={false}
           >
             <textarea
               bind:value={violationReason}
-              rows="2"
+              rows="3"
               maxlength="500"
               required
               placeholder="例如：未依時歸還鑰匙"></textarea>
@@ -1884,7 +1883,6 @@
       <Field
         label="拒絕原因（必填，會通知申請人）"
         count={{ length: reason.length, max: 500 }}
-        autoGrow={false}
       >
         <textarea
           rows="3"

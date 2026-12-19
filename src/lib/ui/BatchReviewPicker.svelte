@@ -433,7 +433,6 @@
     <Field
       label="共同回覆理由（駁回時必填）"
       count={{ length: reason.length, max: 500 }}
-      autoGrow={false}
     >
       <textarea
         rows="3"
