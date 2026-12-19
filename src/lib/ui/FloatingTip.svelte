@@ -235,6 +235,10 @@
     pointer-events: none;
     animation: tip-in var(--duration-fast) var(--ease-out);
   }
+  /* a tip may hold a second line ("\n") */
+  .text {
+    white-space: pre-line;
+  }
   .tip:not(:popover-open) {
     display: none;
   }

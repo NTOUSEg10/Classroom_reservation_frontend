@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clampView,
+  fitInset,
   fitView,
   mergeBadges,
   placeOf,
@@ -140,5 +141,31 @@ describe("view rules", () => {
     expect(scaleLength(1).metres).toBe(50);
     expect(scaleLength(10).metres).toBe(500);
     expect(scaleLength(0.05).metres).toBe(5);
+  });
+});
+
+describe("fitInset", () => {
+  it("fits the box inside the frame minus the overlay insets", () => {
+    // 400×400 px frame, 60 px taken on the left, 40 on the right and top.
+    const view = fitInset([0, 0, 300, 100], 400, 400, {
+      left: 60,
+      right: 40,
+      top: 40,
+      bottom: 0,
+    });
+    const s = view.w / 400; // map units per px
+    expect(view.h / s).toBeCloseTo(400);
+    // the box's edges land on the free area's edges (width is the tight side)
+    expect((0 - view.x) / s).toBeCloseTo(60);
+    expect((300 - view.x) / s).toBeCloseTo(400 - 40);
+    // and it sits in the middle of the free height
+    const top = (0 - view.y) / s;
+    const bottom = (100 - view.y) / s;
+    expect((top + bottom) / 2).toBeCloseTo(40 + 360 / 2);
+  });
+  it("adds the margin around the box", () => {
+    const tight = fitInset([0, 0, 100, 100], 200, 200, {});
+    const loose = fitInset([0, 0, 100, 100], 200, 200, {}, 0.1);
+    expect(loose.w).toBeCloseTo(tight.w * 1.2);
   });
 });

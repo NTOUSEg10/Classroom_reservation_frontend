@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { floorLabel } from "#lib/floor.ts";
   import Stepper from "#lib/ui/Stepper.svelte";
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
@@ -148,13 +149,22 @@
       ),
     ]
       .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
-      .map((item) => ({ value: item, label: `${item}F` })),
+      .map((item) => ({ value: item, label: floorLabel(item) })),
   ]);
-  const equipmentChoices = $derived([
-    ...new Set(allRooms.flatMap((room) => room.equipment)),
-  ]);
+  // The usual classroom equipment, always offered in this order; rooms
+  // tagged otherwise (classroom kinds such as 視聽教室) are not filters.
+  const equipmentChoices = ["投影機", "麥克風", "白板", "冷氣"];
+  // Rooms whose capacity the school has not given match any head count;
+  // with a count set they stay out unless asked for, or they swamp the list.
+  let unknownSeats = $state(false);
+  const seatsUnknown = (room: Room) => !!capacity && room.capacity == null;
+  const unknownCount = $derived(rooms.filter(seatsUnknown).length);
   const shown = $derived(
-    floor ? rooms.filter((room) => String(room.floor) === floor) : rooms,
+    rooms.filter(
+      (room) =>
+        (!floor || String(room.floor) === floor) &&
+        (unknownSeats || !seatsUnknown(room)),
+    ),
   );
   // Results paged here (the room list comes whole); a new answer or floor
   // starts again at the first page.
@@ -164,6 +174,7 @@
   $effect.pre(() => {
     void answer;
     void floor;
+    void unknownSeats;
     offset = 0;
   });
   const pageStart = $derived(clampOffset(offset, limit, shown.length));
@@ -487,6 +498,7 @@
     building = "";
     floor = "";
     capacity = undefined;
+    unknownSeats = false;
     equipment = [];
     void load();
   }
@@ -674,9 +686,21 @@
         <Select label="樓層" options={floorOptions} bind:value={floor} />
       </div>
     {/if}
-    <label class="filter seats">
-      <span class="eyebrow">SEATS・人數</span>
-      <span class="seats-input">
+    <div class="filter seats">
+      <div class="seats-head">
+        <span class="eyebrow">SEATS・人數</span>
+        <!-- Always there (greyed without a count), so the row never jumps. -->
+        <label class="seats-unknown" class:off={!capacity}>
+          <input
+            type="checkbox"
+            bind:checked={unknownSeats}
+            disabled={!capacity}
+          /><span
+            >含容量未提供{#if capacity && !firstLoad}（{unknownCount} 間）{/if}</span
+          >
+        </label>
+      </div>
+      <label class="seats-input">
         <Stepper
           bind:value={capacity}
           name="人數"
@@ -686,22 +710,20 @@
           placeholder="不限"
           onchange={() => load()}
         /><span>人以上</span>
-      </span>
-    </label>
-    {#if equipmentChoices.length}
-      <div class="filter equip">
-        <span class="eyebrow">EQUIPMENT・設備</span>
-        <div class="chips">
-          {#each equipmentChoices as item (item)}
-            <ToggleChip
-              label={item}
-              pressed={equipment.includes(item)}
-              onchange={(on) => toggleEquipment(item, on)}
-            />
-          {/each}
-        </div>
+      </label>
+    </div>
+    <div class="filter equip">
+      <span class="eyebrow">EQUIPMENT・設備</span>
+      <div class="chips">
+        {#each equipmentChoices as item (item)}
+          <ToggleChip
+            label={item}
+            pressed={equipment.includes(item)}
+            onchange={(on) => toggleEquipment(item, on)}
+          />
+        {/each}
       </div>
-    {/if}
+    </div>
     <button class="reset" type="button" onclick={reset}>清除條件</button>
   </div>
 </form>
@@ -832,7 +854,7 @@
       <span class="eyebrow">MAP・位置</span>
       {#if marked}
         <span class="mark-chip">
-          標示中 <b>{marked}</b>
+          <span class="mark-text">標示中 <b>{marked}</b></span>
           <button
             type="button"
             aria-label="取消標示 {marked}"
@@ -920,6 +942,34 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  /* as tall as a bare eyebrow, so the input lines up with its neighbours */
+  .seats-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 18px;
+  }
+  .seats-unknown {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--text-soft);
+    cursor: pointer;
+  }
+  .seats-unknown.off {
+    color: var(--text-muted);
+    cursor: default;
+  }
+  .seats-unknown input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--board);
+    cursor: inherit;
   }
   .seats-input {
     display: flex;
@@ -1136,6 +1186,13 @@
     border: var(--border) solid var(--board);
     font-size: 13px;
     font-weight: 700;
+  }
+  /* label and code share a baseline; the pair sits centred in the chip */
+  .mark-text {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1;
   }
   .mark-chip b {
     font-family: var(--font-figure);

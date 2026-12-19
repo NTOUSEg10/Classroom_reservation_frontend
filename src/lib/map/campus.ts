@@ -72,8 +72,7 @@ export const plansOf = (plans: FloorPlan[], ref: string) =>
     .filter((plan) => plan.building_codes.includes(ref))
     .sort((a, b) => a.floor - b.floor);
 
-export const floorLabel = (floor: number) =>
-  floor < 0 ? `B${-floor}` : `${floor}F`;
+export { floorLabel } from "#lib/floor.ts";
 
 /**
  * How a placed room is drawn against the current search:
@@ -196,6 +195,36 @@ export function fitView(
   if (h / w > aspect) w = h / aspect;
   else h = w * aspect;
   return { x: x + bw / 2 - w / 2, y: y + bh / 2 - h / 2, w, h };
+}
+
+export type Insets = Partial<
+  Record<"left" | "right" | "top" | "bottom", number>
+>;
+/**
+ * View showing box whole inside a frameW×frameH px frame, kept clear of the
+ * overlays along its edges (insets, px), with margin (share of the box) round it.
+ */
+export function fitInset(
+  box: [number, number, number, number],
+  frameW: number,
+  frameH: number,
+  insets: Insets,
+  margin = 0,
+): View {
+  const { left = 0, right = 0, top = 0, bottom = 0 } = insets;
+  const [x, y, bw, bh] = box;
+  const freeW = Math.max(1, frameW - left - right);
+  const freeH = Math.max(1, frameH - top - bottom);
+  const s = Math.max(
+    (bw * (1 + margin * 2)) / freeW,
+    (bh * (1 + margin * 2)) / freeH,
+  );
+  return {
+    x: x + bw / 2 - (left + freeW / 2) * s,
+    y: y + bh / 2 - (top + freeH / 2) * s,
+    w: frameW * s,
+    h: frameH * s,
+  };
 }
 
 /** Round scale-bar length (metres) no longer than maxPx at mPerPx. */

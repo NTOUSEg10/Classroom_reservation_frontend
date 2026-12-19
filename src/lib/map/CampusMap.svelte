@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { cubicOut } from "svelte/easing";
   import type { Room } from "#lib/types.ts";
   import Icon from "#lib/components/Icon.svelte";
   import { watchMap, type MapState } from "#lib/map-loader.ts";
@@ -8,6 +9,7 @@
     boxOf,
     centroid,
     clampView,
+    fitInset,
     fitView,
     floorLabel,
     lookText,
@@ -25,6 +27,11 @@
     type View,
   } from "./campus";
   import { loadCampus, loadPlans } from "./data";
+
+  // Overlay sizes (px), kept in step with the CSS below.
+  const CONTROL_W = 38; // zoom buttons and compass, border included
+  const FLOOR_BUTTON_W = 78; // the closed floor picker
+  const ZOOM_H = 3 * 34 + 2 * 2 + 2 * 2; // three buttons, rules, border
 
   // The campus map and, for buildings with a traced plan, the floor plan.
   // Search page: results light up, the rest greys out; clicking a building
@@ -134,7 +141,63 @@
       k,
     ),
   );
+  // A plan is fitted into what the overlays leave free (px): floor buttons
+  // bottom left, zoom buttons right, the note on top. That fit is also as far
+  // out as a plan zooms.
+  // Overlays: the note on top, and along the bottom the floor picker (left)
+  // and zoom buttons (right). The plan goes above that bottom row, or
+  // between its ends, whichever shows it larger.
+  function planInsets(box = plan?.view_box) {
+    const side = 10 + CONTROL_W + 10;
+    const between = {
+      left: planFloors.length > 1 ? 10 + FLOOR_BUTTON_W + 10 : side,
+      right: side,
+      top: 46,
+      bottom: 10,
+    };
+    if (!box || !frameW || !frameH) return between;
+    const above = { left: 10, right: 10, top: 46, bottom: 10 + ZOOM_H + 10 };
+    const width = (insets: typeof between) =>
+      fitInset(box, frameW, frameH, insets).w;
+    return width(between) <= width(above) ? between : above;
+  }
+
+  // Floor picker: closed to one button; opens upward like a menu and
+  // closes on a pick, a press anywhere else, or Escape.
+  let floorsOpen = $state(false);
+  let floorPick = $state<HTMLElement>();
+  $effect(() => {
+    if (!floorsOpen) return;
+    const away = (event: PointerEvent) => {
+      if (!floorPick?.contains(event.target as Node)) floorsOpen = false;
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") floorsOpen = false;
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key);
+    };
+  });
+  // Grows up out of the button and shrinks back into it.
+  function floorsGrow(_node: Element) {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return {
+      duration: still ? 0 : 180,
+      easing: cubicOut,
+      css: (t: number) => `opacity: ${t}; transform: scaleY(${0.6 + 0.4 * t})`,
+    };
+  }
+  function pickFloor(id: string) {
+    floorsOpen = false;
+    openPlan(id);
+  }
+
   const bounds = $derived.by((): View => {
+    if (plan && frameW && frameH)
+      return fitInset(plan.view_box, frameW, frameH, planInsets(), 0.02);
     const box = plan?.view_box ?? campus?.view_box ?? [0, 0, 1, 1];
     return { x: box[0], y: box[1], w: box[2], h: box[3] };
   });
@@ -144,7 +207,12 @@
 
   // ---- view: fit, clamp, glide ----
   let glideFrame = 0;
+  const aspect = () => (frameW ? frameH / frameW : 0.75);
   const minWidth = () => (plan ? bounds.w / 8 : 60);
+  const maxWidth = $derived(Math.max(bounds.w, bounds.h / aspect()));
+  // At either limit its button does nothing, so it says so.
+  const canZoomIn = $derived(view.w > minWidth() * 1.001);
+  const canZoomOut = $derived(view.w < maxWidth * 0.999);
   function zoomAt(factor: number, fx: number, fy: number, glide = false) {
     const next = zoomWithin(view, bounds, minWidth(), factor, fx, fy);
     if (next !== view) setView(next, glide);
@@ -176,13 +244,14 @@
     };
     glideFrame = requestAnimationFrame(step);
   }
-  const aspect = () => (frameW ? frameH / frameW : 0.75);
   function showAll(glide = false) {
-    if (plan) setView(fitView(plan.view_box, aspect(), 0.03), glide);
+    if (plan) setView({ ...bounds }, glide);
     else if (campus) setView(fitView(campus.view_box, aspect(), 0), glide);
   }
   function focusBox(box: [number, number, number, number], glide = true) {
-    const next = fitView(box, aspect(), plan ? 1.2 : 1.6);
+    const next = plan
+      ? fitInset(box, frameW, frameH, planInsets(plan.view_box), 1.2)
+      : fitView(box, aspect(), 1.6);
     // Enough around it to see where it is: ~250 m of campus, or 60% of a plan.
     const least = plan ? plan.view_box[2] * 0.6 : 250;
     if (next.w < least)
@@ -263,21 +332,19 @@
     const room = markedRoom;
     const place = markedPlace;
     const where = markedRef ? (names.get(markedRef) ?? markedRef) : "";
-    const floor = room ? `${room.floor}F` : "";
+    const floor = room ? floorLabel(room.floor) : "";
     if (place) return `${marked}・${where} ${floor}`.trim();
-    return `${marked} 在${where} ${floor}・這層還沒有平面圖，請依門牌前往`;
+    return `${marked} 在${where} ${floor}\n這層還沒有平面圖，請依門牌前往`;
   }
 
   function openPlan(id: string, fit = true) {
     hideTip();
     planId = id;
-    if (fit) {
-      const next = plans.find((item) => item.id === id);
-      if (next) setView(fitView(next.view_box, aspect(), 0.03));
-    }
+    if (fit && plan) setView({ ...bounds });
   }
   function backToCampus() {
     hideTip();
+    floorsOpen = false;
     const ref =
       plan?.building_codes.find((code) => code === building) ??
       plan?.building_codes[0];
@@ -294,13 +361,30 @@
   function buildingTip(ref: string) {
     const name = names.get(ref) ?? ref;
     const hasPlan = plansOf(plans, ref).length > 0;
-    if (!results) return `${name}（${ref}）`;
+    // The marked room's building says where the room is, not how the
+    // building's rooms stand: the same tip as when the room was marked.
+    if (marked && markedRef === ref && !hasPlan)
+      return markedTip() + (unmarks(ref) ? "\n點擊取消標示" : "");
+    if (!results) return `${name} ${ref}`;
     const free = freeCount.get(ref) ?? 0;
-    const note = hasPlan ? "・點一下看平面圖" : "";
-    return `${name}（${ref}）・此時段 ${free} 間可借${note}`;
+    const act = hasPlan
+      ? "點擊查看平面圖"
+      : building === ref
+        ? "點擊取消篩選"
+        : "點擊篩選這棟";
+    return `${name} ${ref}\n此時段 ${free} 間可借・${act}`;
   }
+  // The marked room's building, with no plan to open: a click takes the
+  // mark off (the room is shown by its building), not the filter.
+  const unmarks = (ref: string) =>
+    !!marked && !!onmark && markedRef === ref && !plansOf(plans, ref).length;
   function pickBuilding(ref: string, target: SVGElement) {
     if (dragged) return;
+    if (unmarks(ref)) {
+      onmark?.(null);
+      hideTip(target);
+      return;
+    }
     const own = plansOf(plans, ref);
     // A building with a plan opens it (and stays picked as the filter).
     if (own.length) {
@@ -678,59 +762,95 @@
     {/if}
 
     {#if campus && mapState !== "fallback"}
-      {#if plan && planFloors.length > 1}
-        <div class="floors" role="group" aria-label="樓層">
-          {#each planFloors as item (item.floor)}
-            <button
-              type="button"
-              aria-pressed={item.id === plan.id}
-              disabled={!item.id}
-              title={item.id ? undefined : "這層還沒有平面圖"}
-              onclick={() => item.id && openPlan(item.id)}
-              >{floorLabel(item.floor)}</button
-            >
-          {/each}
-        </div>
-      {/if}
-      <svg
-        class="compass"
-        viewBox="-15 -24 30 44"
-        role="img"
-        aria-label="北方朝上"
-      >
-        <text x="0" y="-11">N</text>
-        <path d="M0 -6L8 16L0 11L-8 16Z" />
-      </svg>
-      {#if scale}
-        <div class="scale" aria-hidden="true">
-          <span>{scale.metres} m</span>
-          <i style:width="{scale.px}px"></i>
-        </div>
-      {:else}
+      {#if plan}
         <span class="note">示意平面・依現場門牌為準</span>
+      {:else}
+        <div class="compass" role="img" aria-label="北方朝上">
+          <svg viewBox="-15 -22 30 40" aria-hidden="true">
+            <text x="0" y="-9">N</text>
+            <path d="M0 -4L8 16L0 11L-8 16Z" />
+          </svg>
+        </div>
       {/if}
-      <div class="zoom">
-        <button type="button" aria-label="放大" onclick={() => zoomBy(0.6)}
-          >＋</button
-        >
-        <button type="button" aria-label="縮小" onclick={() => zoomBy(1 / 0.6)}
-          >－</button
-        >
-        <button
-          type="button"
-          aria-label="顯示全部"
-          onclick={() => showAll(true)}
-          ><svg viewBox="0 0 24 24" aria-hidden="true"
-            ><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg
-          ></button
-        >
+      <!-- One row along the bottom, all sitting on the same line. -->
+      <div class="bottom">
+        {#if plan && planFloors.length > 1}
+          <div class="floor-pick" bind:this={floorPick}>
+            {#if floorsOpen}
+              <div
+                class="floors"
+                id="plan-floors"
+                transition:floorsGrow
+                role="group"
+                aria-label="樓層"
+                style:max-height="{Math.max(120, frameH - 120)}px"
+              >
+                {#each planFloors as item (item.floor)}
+                  <button
+                    type="button"
+                    aria-pressed={item.id === plan.id}
+                    disabled={!item.id}
+                    title={item.id ? undefined : "這層還沒有平面圖"}
+                    onclick={() => item.id && pickFloor(item.id)}
+                    >{floorLabel(item.floor)}</button
+                  >
+                {/each}
+              </div>
+            {/if}
+            <button
+              class="floor-toggle"
+              type="button"
+              aria-expanded={floorsOpen}
+              aria-controls="plan-floors"
+              aria-label="選擇樓層，目前 {floorLabel(plan.floor)}"
+              onclick={() => (floorsOpen = !floorsOpen)}
+              ><Icon name="layers" size={18} weight={2} /><span
+                >{floorLabel(plan.floor)}</span
+              ></button
+            >
+          </div>
+        {:else if scale}
+          <div class="scale" aria-hidden="true">
+            <span>{scale.metres} m</span>
+            <i style:width="{scale.px}px"></i>
+          </div>
+        {:else}
+          <span></span>
+        {/if}
+        {#if !plan}<span class="credit">{campus.attribution}</span>{/if}
+        <div class="zoom">
+          <button
+            type="button"
+            aria-label="放大"
+            disabled={!canZoomIn}
+            onclick={() => zoomBy(0.6)}>＋</button
+          >
+          <button
+            type="button"
+            aria-label="縮小"
+            disabled={!canZoomOut}
+            onclick={() => zoomBy(1 / 0.6)}>－</button
+          >
+          <button
+            type="button"
+            aria-label="顯示全部"
+            onclick={() => showAll(true)}
+            ><svg viewBox="0 0 24 24" aria-hidden="true"
+              ><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg
+            ></button
+          >
+        </div>
       </div>
-      {#if !plan}<span class="credit">{campus.attribution}</span>{/if}
     {/if}
     {#if mapState === "loading"}<span class="loading">正在載入地圖…</span>{/if}
   </div>
 
-  {#if plan && results}
+  {#if results && !plan}
+    <ul class="legend" aria-label="圖例">
+      <li><i class="lg count"><b></b>3</i>此時段可借間數</li>
+      <li>點大樓篩選・有平面圖的大樓可進入</li>
+    </ul>
+  {:else if results}
     <ul class="legend" aria-label="圖例">
       <li><i class="lg ok"></i>可借</li>
       <li><i class="lg busy"></i>已占用</li>
@@ -751,7 +871,9 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 44px;
+    /* same height on campus and plan, so the map below never shifts */
+    height: 48px;
+    box-sizing: border-box;
     padding: 6px 12px;
     border-bottom: var(--border) solid var(--board);
     font-size: 15px;
@@ -780,7 +902,8 @@
   }
   .frame {
     position: relative;
-    aspect-ratio: 4 / 3;
+    /* Square whatever is shown, so a plan never makes the panel taller. */
+    aspect-ratio: 1 / 1;
     overflow: hidden;
     background: var(--sand);
     touch-action: none;
@@ -968,18 +1091,64 @@
     fill: var(--board);
   }
   /* overlays */
+  .bottom {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .bottom > * {
+    pointer-events: auto;
+  }
+  .floor-pick {
+    position: relative;
+  }
+  .floor-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 78px;
+    height: 38px;
+    box-sizing: border-box;
+    padding: 0;
+    border: var(--border) solid var(--board);
+    background: var(--board);
+    color: var(--paper);
+    font-family: var(--font-figure);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .floor-toggle[aria-expanded="true"] {
+    background: var(--gold);
+    color: var(--on-gold);
+  }
+  /* opens upward from the button, like a menu */
   .floors {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    left: 0;
+    bottom: calc(100% + 6px);
     display: flex;
     flex-direction: column;
     gap: 4px;
+    width: 78px;
+    box-sizing: border-box;
     padding: 5px;
+    overflow-y: auto;
+    scrollbar-width: thin;
     background: var(--board);
+    box-shadow: var(--shadow-raise);
+    transform-origin: bottom;
   }
   .floors button {
-    width: 38px;
+    flex: none;
+    width: 100%;
     height: 30px;
     padding: 0;
     border: var(--border) solid transparent;
@@ -1007,11 +1176,17 @@
     position: absolute;
     top: 10px;
     right: 10px;
-    width: 28px;
-    height: 40px;
-    padding: 2px 3px;
+    width: 38px;
+    height: 38px;
+    box-sizing: border-box;
+    padding: 3px;
     background: var(--paper);
     border: var(--border) solid var(--board);
+  }
+  .compass svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   .compass text {
     fill: var(--board);
@@ -1026,15 +1201,19 @@
   .scale,
   .note,
   .loading {
-    position: absolute;
-    left: 10px;
-    bottom: 10px;
     padding: 3px 8px 5px;
     background: var(--paper);
     border: var(--border) solid var(--board);
     font-size: 12px;
   }
+  .note,
+  .loading {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+  }
   .scale {
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -1051,12 +1230,15 @@
     border-top: 0;
   }
   .note {
+    left: 50%;
+    top: 10px;
+    bottom: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
     color: var(--text-soft);
   }
   .zoom {
-    position: absolute;
-    right: 10px;
-    bottom: 22px;
+    flex: none;
     display: flex;
     flex-direction: column;
     border: var(--border) solid var(--board);
@@ -1078,8 +1260,12 @@
   .zoom button + button {
     border-top: var(--border) solid var(--board);
   }
-  .zoom button:hover {
+  .zoom button:hover:not(:disabled) {
     background: var(--gold-pale);
+  }
+  .zoom button:disabled {
+    color: var(--line-strong);
+    cursor: default;
   }
   .zoom svg {
     width: 18px;
@@ -1089,15 +1275,18 @@
     stroke-width: 2.4;
   }
   .floors button:focus-visible,
+  .floor-toggle:focus-visible,
   .zoom button:focus-visible,
   .back:focus-visible {
     outline: 3px solid var(--gold-line);
     outline-offset: 2px;
   }
+  /* between scale and zoom, its last line on their bottom edge */
   .credit {
-    position: absolute;
-    right: 50px;
-    bottom: 4px;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.2;
+    text-align: center;
     font-size: 10px;
     color: var(--text-muted);
     pointer-events: none;
@@ -1124,7 +1313,10 @@
   }
   .legend {
     display: flex;
+    align-items: center;
     flex-wrap: wrap;
+    min-height: 42px;
+    box-sizing: border-box;
     gap: 6px 14px;
     margin: 0;
     padding: 10px 12px;
@@ -1166,6 +1358,30 @@
   }
   .lg.mark {
     background: var(--gold);
+  }
+  /* the campus badge in small */
+  .lg.count {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    width: auto;
+    height: 16px;
+    box-sizing: border-box;
+    line-height: 1;
+    padding: 0 4px;
+    background: var(--board);
+    color: var(--paper);
+    font-family: var(--font-figure);
+    font-style: normal;
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .lg.count b {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--lamp-ok);
+    box-shadow: 0 0 0 1.5px var(--paper);
   }
   @media (prefers-reduced-motion: reduce) {
     .bld {
