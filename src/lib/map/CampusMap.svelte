@@ -3,6 +3,7 @@
   import { cubicOut } from "svelte/easing";
   import type { Room } from "#lib/types.ts";
   import Icon from "#lib/components/Icon.svelte";
+  import Button from "#lib/ui/Button.svelte";
   import { watchMap, type MapState } from "#lib/map-loader.ts";
   import { hideTip, showTip } from "#lib/ui/tip.ts";
   import {
@@ -30,7 +31,7 @@
 
   // Overlay sizes (px), kept in step with the CSS below.
   const CONTROL_W = 38; // zoom buttons and compass, border included
-  const FLOOR_BUTTON_W = 78; // the closed floor picker
+  const FLOOR_BUTTON_W = CONTROL_W; // the closed floor picker
   const ZOOM_H = 3 * 34 + 2 * 2 + 2 * 2; // three buttons, rules, border
 
   // The campus map and, for buildings with a traced plan, the floor plan.
@@ -44,6 +45,8 @@
     building = "",
     onbuilding,
     onmark,
+    stale = false,
+    onjump,
   }: {
     /** Every room known (the catalogue): names and floors come from here. */
     rooms: Room[];
@@ -57,7 +60,16 @@
     building?: string;
     onbuilding?: (ref: string | null) => void;
     onmark?: (code: string | null) => void;
+    /** The searched window has started: what the map shows is out of date. */
+    stale?: boolean;
+    /** Search the next window that can still be booked. */
+    onjump?: () => void;
   } = $props();
+  // Out of date: nothing under the cover can be reached, by mouse or keys.
+  // (SVG has no typed inert attribute, so it is set here.)
+  $effect(() => {
+    svg?.toggleAttribute("inert", stale);
+  });
 
   let campus = $state<CampusData>();
   let plans = $state<FloorPlan[]>([]);
@@ -166,13 +178,27 @@
   // closes on a pick, a press anywhere else, or Escape.
   let floorsOpen = $state(false);
   let floorPick = $state<HTMLElement>();
+  let floorList = $state<HTMLElement>();
+  // A long list scrolls: open it with the current floor in sight.
+  $effect(() => {
+    const list = floorList;
+    const current = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!list || !current) return;
+    list.scrollTop = Math.max(
+      0,
+      current.offsetTop + current.offsetHeight + 3 - list.clientHeight,
+    );
+  });
   $effect(() => {
     if (!floorsOpen) return;
     const away = (event: PointerEvent) => {
       if (!floorPick?.contains(event.target as Node)) floorsOpen = false;
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") floorsOpen = false;
+      if (event.key !== "Escape") return;
+      floorsOpen = false;
+      // Back to the button that opened it, for keyboard users.
+      floorPick?.querySelector<HTMLElement>(".floor-toggle")?.focus();
     };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", key);
@@ -773,13 +799,14 @@
         </div>
       {/if}
       <!-- One row along the bottom, all sitting on the same line. -->
-      <div class="bottom">
+      <div class="bottom" inert={stale}>
         {#if plan && planFloors.length > 1}
           <div class="floor-pick" bind:this={floorPick}>
             {#if floorsOpen}
               <div
                 class="floors"
                 id="plan-floors"
+                bind:this={floorList}
                 transition:floorsGrow
                 role="group"
                 aria-label="樓層"
@@ -801,12 +828,12 @@
               class="floor-toggle"
               type="button"
               aria-expanded={floorsOpen}
-              aria-controls="plan-floors"
+              aria-controls={floorsOpen ? "plan-floors" : undefined}
               aria-label="選擇樓層，目前 {floorLabel(plan.floor)}"
               onclick={() => (floorsOpen = !floorsOpen)}
-              ><Icon name="layers" size={18} weight={2} /><span
-                >{floorLabel(plan.floor)}</span
-              ></button
+              ><span class="floor-tab" aria-hidden="true"
+                ><svg viewBox="0 0 10 6"><path d="M1 5L5 1L9 5" /></svg></span
+              >{floorLabel(plan.floor)}</button
             >
           </div>
         {:else if scale}
@@ -843,6 +870,17 @@
       </div>
     {/if}
     {#if mapState === "loading"}<span class="loading">正在載入地圖…</span>{/if}
+    {#if stale && campus && mapState !== "fallback"}
+      <!-- Covers the out-of-date picture, as the list does, with the same way on. -->
+      <div class="stale" role="status">
+        <Icon name="clock" size={26} />
+        <strong>這個時段已經開始了</strong>
+        <p>地圖上的可借狀態已不準確。</p>
+        {#if onjump}<Button variant="primary" onclick={onjump}
+            >改查最近可借的時段</Button
+          >{/if}
+      </div>
+    {/if}
   </div>
 
   {#if results && !plan}
@@ -1107,13 +1145,18 @@
   }
   .floor-pick {
     position: relative;
+    /* exactly the button's height, so the list opens 6px above it */
+    display: flex;
   }
+  /* the size of a zoom button, showing the floor on screen; a caret over
+     it says it opens upward */
   .floor-toggle {
+    flex-direction: column;
+    gap: 3px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    width: 78px;
+    width: 38px;
     height: 38px;
     box-sizing: border-box;
     padding: 0;
@@ -1121,13 +1164,31 @@
     background: var(--board);
     color: var(--paper);
     font-family: var(--font-figure);
-    font-size: 16px;
+    font-size: 15px;
+    line-height: 1;
     font-weight: 700;
     cursor: pointer;
   }
   .floor-toggle[aria-expanded="true"] {
     background: var(--gold);
     color: var(--on-gold);
+  }
+  .floor-tab {
+    display: block;
+    line-height: 0;
+  }
+  .floor-tab svg {
+    width: 9px;
+    height: 5px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+  .floor-toggle[aria-expanded="true"] .floor-tab svg {
+    transform: rotate(180deg);
   }
   /* opens upward from the button, like a menu */
   .floors {
@@ -1136,27 +1197,27 @@
     bottom: calc(100% + 6px);
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    width: 78px;
+    gap: 2px;
+    width: 38px;
     box-sizing: border-box;
-    padding: 5px;
+    padding: 2px;
     overflow-y: auto;
     scrollbar-width: thin;
     background: var(--board);
-    box-shadow: var(--shadow-raise);
     transform-origin: bottom;
   }
   .floors button {
     flex: none;
-    width: 100%;
-    height: 30px;
+    /* square: the list is 38px wide with 2px padding */
+    width: 34px;
+    height: 34px;
     padding: 0;
     border: var(--border) solid transparent;
     border-radius: var(--radius);
     background: transparent;
     color: var(--paper);
     font-family: var(--font-figure);
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 700;
     cursor: pointer;
   }
@@ -1291,6 +1352,36 @@
     color: var(--text-muted);
     pointer-events: none;
   }
+  .stale {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 24px;
+    background: color-mix(in srgb, var(--paper) 86%, transparent);
+    color: var(--text-soft);
+    font-size: 14px;
+    text-align: center;
+    animation: stale-in var(--duration-fast) var(--ease-out);
+  }
+  .stale :global(svg) {
+    color: var(--gold-line);
+  }
+  .stale strong {
+    color: var(--text);
+    font-size: 16px;
+  }
+  .stale p {
+    margin: 0 0 6px;
+  }
+  @keyframes stale-in {
+    from {
+      opacity: 0;
+    }
+  }
   .fallback {
     display: flex;
     flex-direction: column;
@@ -1386,6 +1477,9 @@
   @media (prefers-reduced-motion: reduce) {
     .bld {
       transition: none;
+    }
+    .stale {
+      animation: none;
     }
   }
 </style>
