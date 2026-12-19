@@ -10,6 +10,7 @@
     label,
     disabled = false,
     sizes,
+    pages = false,
     onpage,
     onsize,
   }: {
@@ -21,6 +22,8 @@
     disabled?: boolean;
     /** Page sizes to offer; omit for a fixed size. */
     sizes?: number[];
+    /** Show "第 2 / 5 頁" in place of the row range. */
+    pages?: boolean;
     onpage: (delta: -1 | 1) => void;
     onsize?: (size: number) => void;
   } = $props();
@@ -41,13 +44,22 @@
       />{unit}</span
     >
   {/if}
-  <span class="count"
-    ><span class="figure"
-      >{total ? offset + 1 : 0}–{Math.min(offset + limit, total)}</span
+  {#if pages}
+    <span class="count"
+      >第 <span class="figure"
+        >{total ? Math.floor(offset / limit) + 1 : 0}</span
+      >
+      / <span class="figure">{Math.ceil(total / limit)}</span> 頁</span
     >
-    / <span class="figure">{total}</span>
-    {unit}</span
-  >
+  {:else}
+    <span class="count"
+      ><span class="figure"
+        >{total ? offset + 1 : 0}–{Math.min(offset + limit, total)}</span
+      >
+      / <span class="figure">{total}</span>
+      {unit}</span
+    >
+  {/if}
   <Button
     variant="secondary"
     size="sm"

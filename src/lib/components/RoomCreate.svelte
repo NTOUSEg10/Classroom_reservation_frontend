@@ -285,7 +285,6 @@
 <style>
   .room-create {
     display: flex;
-    justify-content: flex-end;
   }
   .room-form {
     display: grid;

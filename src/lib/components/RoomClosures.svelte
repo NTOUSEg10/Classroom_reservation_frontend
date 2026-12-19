@@ -15,9 +15,11 @@
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import Field from "#lib/ui/Field.svelte";
+  import Pager from "#lib/ui/Pager.svelte";
   import Select from "#lib/ui/Select.svelte";
   import TimeField from "#lib/ui/TimeField.svelte";
   import { clockOf, DAY_END, DAY_START, STEP } from "#lib/ui/slots.ts";
+  import { tooltip } from "#lib/ui/tip.ts";
   import { showToast } from "#lib/ui/toast.ts";
   import RoomClosureChoices from "./RoomClosureChoices.svelte";
   import RoomClosureRelease from "./RoomClosureRelease.svelte";
@@ -170,6 +172,45 @@
   const availableToRelease = (batch: RoomClosure, time: number) =>
     Date.parse(batch.ends_at) > time &&
     batch.rooms.some((room) => !room.released_at);
+  // Two batches a page; a page left empty (a batch gone) steps back.
+  const HISTORY_PAGE = 2;
+  let historyOffset = $state(0);
+  const historyPageOffset = $derived(
+    Math.min(
+      historyOffset,
+      Math.max(
+        0,
+        Math.floor((history.length - 1) / HISTORY_PAGE) * HISTORY_PAGE,
+      ),
+    ),
+  );
+  const historyPage = $derived(
+    history.slice(historyPageOffset, historyPageOffset + HISTORY_PAGE),
+  );
+  // A batch keeps only its rooms, not the scope it was set with: one that
+  // takes in every open room reads as the whole campus, one that takes in
+  // all of one building's open rooms as that building.
+  function scopeOf(batch: RoomClosure): { label: string; rooms?: string } {
+    const ids = new Set(batch.rooms.map((room) => room.id));
+    const covers = (list: RoomChoice[]) =>
+      list.length > 0 && list.every((room) => ids.has(room.id));
+    const batchBuildings = new Set(batch.rooms.map((room) => room.building));
+    if (batchBuildings.size > 1 && covers(activeRooms))
+      return { label: "全校教室" };
+    if (batchBuildings.size === 1) {
+      const [only] = batchBuildings;
+      const inBuilding = activeRooms.filter((room) => room.building === only);
+      if (inBuilding.length > 1 && covers(inBuilding)) return { label: only };
+    }
+    const SHOWN = 15;
+    const names = batch.rooms.map((room) => `${room.code}・${room.name}`);
+    return {
+      label: `${batch.rooms.length} 間教室`,
+      rooms:
+        names.slice(0, SHOWN).join("\n") +
+        (names.length > SHOWN ? `\n…等 ${names.length} 間` : ""),
+    };
+  }
   const range = (item: Pick<RoomClosureBlock, "starts_at" | "ends_at">) =>
     `${formatDateTime(item.starts_at)} 至 ${formatDateTime(item.ends_at)}`;
 
@@ -269,13 +310,18 @@
   {/if}
   {#if history.length}
     <ul class="history">
-      {#each history as batch (batch.id)}
+      {#each historyPage as batch (batch.id)}
         {@const canRelease = availableToRelease(batch, now)}
+        {@const reach = scopeOf(batch)}
         <li class="history-row">
           <div>
             <strong>{batch.reason}</strong>
             <span
-              >{range(batch)}・{batch.rooms.length} 間教室 ・{canRelease
+              >{range(batch)}・停借範圍：{#if reach.rooms}<button
+                  type="button"
+                  class="room-list"
+                  use:tooltip={reach.rooms}>{reach.label}</button
+                >{:else}{reach.label}{/if}・{canRelease
                 ? Date.parse(batch.starts_at) > now
                   ? "尚未開始"
                   : "停借中"
@@ -294,6 +340,17 @@
         </li>
       {/each}
     </ul>
+    {#if history.length > HISTORY_PAGE}
+      <Pager
+        label="停借紀錄分頁"
+        pages
+        offset={historyPageOffset}
+        limit={HISTORY_PAGE}
+        total={history.length}
+        onpage={(delta) =>
+          (historyOffset = historyPageOffset + delta * HISTORY_PAGE)}
+      />
+    {/if}
   {:else if !historyError}
     <p class="note" role="status">
       {historyLoading ? "正在載入停借紀錄…" : "目前沒有時段停借紀錄。"}
@@ -567,9 +624,19 @@
     border-top: 1px solid var(--line);
     padding: 10px 0;
   }
-  .history-row span {
+  .history-row > div > span {
     display: block;
     margin-top: 4px;
+  }
+  .room-list {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: help;
   }
   .note,
   .history-row span {

@@ -284,6 +284,23 @@
         matches(managedRoomFilters.roomQuery, room.name, room.code),
     ),
   );
+  // The room list pages in the browser: every room is already loaded.
+  let roomLimit = $state(20);
+  let syncReport = $state("");
+  let roomOffset = $state(0);
+  // Kept on a real page when the list shrinks under it.
+  const roomPageOffset = $derived(
+    Math.min(
+      roomOffset,
+      Math.max(
+        0,
+        Math.floor((filteredManagedRooms.length - 1) / roomLimit) * roomLimit,
+      ),
+    ),
+  );
+  const pagedManagedRooms = $derived(
+    filteredManagedRooms.slice(roomPageOffset, roomPageOffset + roomLimit),
+  );
   let recordTotal = $state(0);
   let userTotal = $state(0);
   let violationTotal = $state(0);
@@ -1632,19 +1649,42 @@
     {:else if tab === "plans"}
       <FloorPlans bind:this={floorPlans} {rooms} />
     {:else if tab === "maps"}
-      <CourseScheduleSync />
       <RoomClosures {rooms} />
-      <RoomCreate
-        {rooms}
-        disabled={loading && !rooms.length}
-        oncreated={() => load(true)}
-      />
-      <ReservationRoomFilterForm
-        filters={managedRoomFilters}
-        buildings={managedRoomBuildings}
-        disabled={!rooms.length}
-        onapply={(filters) => (managedRoomFilters = filters)}
-      />
+      <div class="room-toolbar">
+        <ReservationRoomFilterForm
+          filters={managedRoomFilters}
+          buildings={managedRoomBuildings}
+          disabled={!rooms.length}
+          onapply={(filters) => {
+            managedRoomFilters = filters;
+            roomOffset = 0;
+          }}
+        />
+        <Pager
+          label="教室列表分頁"
+          sizes={PAGE_SIZES}
+          onsize={(size) => {
+            roomLimit = size;
+            roomOffset = 0;
+          }}
+          pages
+          offset={roomPageOffset}
+          limit={roomLimit}
+          total={filteredManagedRooms.length}
+          unit="間"
+          disabled={!filteredManagedRooms.length}
+          onpage={(delta) => (roomOffset = roomPageOffset + delta * roomLimit)}
+        />
+        <div class="room-actions">
+          <CourseScheduleSync bind:report={syncReport} />
+          <RoomCreate
+            {rooms}
+            disabled={loading && !rooms.length}
+            oncreated={() => load(true)}
+          />
+        </div>
+      </div>
+      {#if syncReport}<p class="note" role="status">{syncReport}</p>{/if}
       {#if error}
         {@render loadError()}
       {:else if loading && !rooms.length}
@@ -1664,7 +1704,7 @@
           <table class="room-table" aria-label="教室管理列表">
             {@render tableHead(roomColumns)}
             <tbody use:motion={{ kind: "results", key: tab }}>
-              {#each filteredManagedRooms as room (room.id)}
+              {#each pagedManagedRooms as room (room.id)}
                 <tr data-motion="item">
                   <th scope="row">
                     <b class="line">{room.name}</b>
@@ -1920,6 +1960,27 @@
   }
   .batch-action {
     white-space: nowrap;
+  }
+  /* 教室管理: filters, pages and the two actions on one row, wrapping as
+     the width runs out. */
+  .room-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px 16px;
+  }
+  .room-toolbar > :global(.room-filters) {
+    flex: 0 1 auto;
+  }
+  .room-toolbar > :global(.pager) {
+    min-height: var(--control-height);
+  }
+  .room-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
   }
   .table-surface {
     position: relative;
