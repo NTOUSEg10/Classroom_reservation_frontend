@@ -67,6 +67,7 @@
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
+  import RoomClosures from "#lib/components/RoomClosures.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import { matches } from "#lib/ui/buildings.ts";
   import {
@@ -1648,6 +1649,7 @@
       {/if}
     {:else if tab === "maps"}
       <CourseScheduleSync />
+      <RoomClosures {rooms} />
       <ReservationRoomFilterForm
         filters={managedRoomFilters}
         buildings={managedRoomBuildings}

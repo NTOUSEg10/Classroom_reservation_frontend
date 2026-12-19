@@ -392,10 +392,13 @@
         to: minutesInDay(item.ends_at, day),
         kind: item.status === "pending" ? "wait" : "busy",
       }));
-      for (const course of result.value.courses ?? []) {
+      for (const block of [
+        ...(result.value.courses ?? []),
+        ...(result.value.closures ?? []),
+      ]) {
         ranges.push({
-          from: minutesInDay(course.starts_at, day),
-          to: minutesInDay(course.ends_at, day),
+          from: minutesInDay(block.starts_at, day),
+          to: minutesInDay(block.ends_at, day),
           kind: "busy",
         });
       }

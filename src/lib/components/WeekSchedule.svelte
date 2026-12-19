@@ -20,7 +20,7 @@
   type WeekEvent = Pick<Reservation, "id" | "starts_at" | "ends_at"> &
     (
       | { status: Reservation["status"]; title?: never }
-      | { status: "course"; title: string }
+      | { status: "course" | "closure"; title: string }
     );
 
   let { room, date }: { room: Room; date: string } = $props();
@@ -70,7 +70,13 @@
           status: "course",
         }),
       );
-      const next = [...result.items, ...courses];
+      const closures = (result.closures ?? []).map((block): WeekEvent => ({
+        ...block,
+        id: "closure:" + block.id,
+        status: "closure",
+        title: `停借・${block.reason}`,
+      }));
+      const next = [...result.items, ...courses, ...closures];
       if (!same(next, events)) events = next;
       error = "";
     } catch (cause) {
@@ -145,7 +151,7 @@
           {#each events.filter( (event) => onDay(event, day) ) as event (event.id)}
             {@const range = `${formatTime(event.starts_at)}–${formatTime(event.ends_at)}`}
             {@const word =
-              event.status === "course"
+              event.status === "course" || event.status === "closure"
                 ? event.title
                 : event.status === "pending"
                   ? "審核中"
@@ -153,7 +159,9 @@
             <div
               class="event"
               class:wait={event.status === "pending"}
-              class:course={event.status === "course"}
+              class:course={event.status === "course" ||
+                event.status === "closure"}
+              class:closure={event.status === "closure"}
               class:short={shownMinutes(event, day) < 60}
               data-motion="item"
               style={eventStyle(event, day)}
@@ -171,7 +179,7 @@
     {/each}
   </div>
   <p class="note" role="status">
-    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有課程或借用紀錄。{:else}紅色為課程或已占用時段，橘色為審核中的申請。{/if}
+    {#if loading}正在更新本週課表…{:else if !events.length}本週沒有占用紀錄。{:else}紅色為課程、停借或已占用時段，橘色為審核中的申請。{/if}
   </p>
 </section>
 
@@ -305,6 +313,9 @@
   }
   .event strong {
     color: var(--lamp-busy-text);
+  }
+  .event.closure {
+    z-index: 2;
   }
   /* Under review: may still clash, not yet held. */
   .event.wait {

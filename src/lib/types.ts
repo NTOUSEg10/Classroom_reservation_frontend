@@ -121,8 +121,16 @@ export interface CourseBlock {
   title: string;
 }
 
+export interface RoomClosureBlock {
+  id: string;
+  starts_at: string;
+  ends_at: string;
+  reason: string;
+}
+
 export type RoomSchedule = Collection<Reservation> & {
   courses?: CourseBlock[];
+  closures?: RoomClosureBlock[];
 };
 export const statusLabels: Record<Status, string> = {
   pending: "申請中",

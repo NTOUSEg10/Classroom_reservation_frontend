@@ -17,12 +17,14 @@
     label,
     options,
     value = $bindable(),
+    selectedValues = $bindable(),
     placeholder = "請選擇",
     disabled = false,
     loading = false,
     suggested = false,
     searchable = false,
     visibleRows,
+    menuMinWidth,
     plain = false,
     searchPlaceholder = "輸入以搜尋",
     onsearch,
@@ -35,6 +37,8 @@
     label: string;
     options: Option[];
     value?: T;
+    /** Pass an array to let the user select several options without closing the menu. */
+    selectedValues?: T[];
     placeholder?: string;
     disabled?: boolean;
     /** Options still loading: keep label and hint, draw the control as a bone. */
@@ -48,6 +52,8 @@
     searchable?: boolean;
     /** Fix the option list height, including when a search finds fewer rows. */
     visibleRows?: number;
+    /** Expand the floating menu when the trigger sits in a narrow dialog column. */
+    menuMinWidth?: number;
     searchPlaceholder?: string;
     /** Search done by the host (e.g. on the server): called with each
      * query, including "" on open; `options` are then shown as given. */
@@ -85,9 +91,20 @@
       : options,
   );
   const selectedIndex = $derived(
-    shown.findIndex((option) => option.value === value),
+    shown.findIndex((option) => isSelected(option.value)),
   );
   const selected = $derived(options.find((option) => option.value === value));
+  const displayValue = $derived(
+    selectedValues === undefined
+      ? selected?.label
+      : selectedValues.length
+        ? `已選 ${selectedValues.length} 項`
+        : undefined,
+  );
+
+  function isSelected(option: T) {
+    return selectedValues?.includes(option) ?? option === value;
+  }
 
   async function show(start?: number, byKeyboard = false) {
     if (disabled || (!options.length && !onsearch)) return;
@@ -109,6 +126,12 @@
   function choose(index: number) {
     const option = shown[index];
     if (!option) return;
+    if (selectedValues !== undefined) {
+      selectedValues = isSelected(option.value)
+        ? selectedValues.filter((item) => item !== option.value)
+        : [...selectedValues, option.value];
+      return;
+    }
     value = option.value;
     onchange?.(option.value);
     hide();
@@ -214,7 +237,7 @@
         id={buttonId}
         type="button"
         class="trigger"
-        class:placeholder={!selected || suggested}
+        class:placeholder={!displayValue || suggested}
         {disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -223,14 +246,14 @@
         onclick={() => (open ? hide() : show())}
         onkeydown={buttonKey}
       >
-        <span class="value">{selected?.label ?? placeholder}</span>
+        <span class="value">{displayValue ?? placeholder}</span>
         <svg class="caret" viewBox="0 0 12 8" aria-hidden="true"
           ><path d="M1 1.5 6 6.5 11 1.5" /></svg
         >
       </button>
 
       {#if open}
-        <div class="pop" use:fitMenu>
+        <div class="pop" use:fitMenu={menuMinWidth}>
           {#if searchable}
             <input
               bind:this={search}
@@ -262,6 +285,9 @@
             bind:this={list}
             id={listId}
             role="listbox"
+            aria-multiselectable={selectedValues !== undefined
+              ? true
+              : undefined}
             class:fixed-rows={visibleRows !== undefined}
             style:--visible-rows={visibleRows}
             tabindex="-1"
@@ -280,7 +306,7 @@
               <li
                 id={optionId(index)}
                 role="option"
-                aria-selected={option.value === value}
+                aria-selected={isSelected(option.value)}
                 class:keyboard-active={keyboardNavigation && index === active}
                 onpointermove={() => {
                   active = index;
@@ -290,7 +316,7 @@
                 onclick={() => choose(index)}
               >
                 <span class="mark" aria-hidden="true"
-                  >{option.value === value ? "✓" : ""}</span
+                  >{isSelected(option.value) ? "✓" : ""}</span
                 >
                 <span class="text">
                   <span class="option-label">{option.label}</span>

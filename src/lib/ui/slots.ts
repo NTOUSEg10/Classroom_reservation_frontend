@@ -11,7 +11,7 @@ export const MAX_LENGTH = 8 * 60;
 export type Span = {
   from: number;
   to: number;
-  kind: "busy" | "pending" | "course";
+  kind: "busy" | "pending" | "course" | "closure";
 };
 /** The user's chosen window, half-open [start, end). */
 export type Window = { start: number; end: number };
@@ -53,6 +53,7 @@ export type WindowCheck = {
   tooLong: boolean;
   conflict: boolean;
   courseOverlap: boolean;
+  closureOverlap: boolean;
   pendingOverlap: boolean;
   valid: boolean;
 };
@@ -71,6 +72,7 @@ export function checkWindow(
       tooLong: false,
       conflict: false,
       courseOverlap: false,
+      closureOverlap: false,
       pendingOverlap: false,
       valid: false,
     };
@@ -84,6 +86,9 @@ export function checkWindow(
   const courseOverlap = spans.some(
     (span) => span.kind === "course" && overlaps(span, window),
   );
+  const closureOverlap = spans.some(
+    (span) => span.kind === "closure" && overlaps(span, window),
+  );
   const pendingOverlap =
     !conflict &&
     spans.some((span) => span.kind === "pending" && overlaps(span, window));
@@ -94,8 +99,9 @@ export function checkWindow(
     tooLong,
     conflict,
     courseOverlap,
+    closureOverlap,
     pendingOverlap,
-    valid: !past && !tooShort && !tooLong && !courseOverlap,
+    valid: !past && !tooShort && !tooLong && !courseOverlap && !closureOverlap,
   };
 }
 
@@ -121,13 +127,9 @@ export function segments(spans: Span[], pastUntil = 0): Segment[] {
     const kind: SegmentKind =
       to <= pastUntil
         ? "past"
-        : covering.some((span) => span.kind === "course")
-          ? "course"
-          : covering.some((span) => span.kind === "busy")
-            ? "busy"
-            : covering.length
-              ? "pending"
-              : "free";
+        : ((["closure", "course", "busy", "pending"] as const).find((kind) =>
+            covering.some((span) => span.kind === kind),
+          ) ?? "free");
     const last = parts.at(-1);
     if (last && last.kind === kind && last.to === from) last.to = to;
     else parts.push({ from, to, kind });
@@ -142,12 +144,7 @@ export function occupiedWithin(
 ): Segment[] {
   if (!window) return [];
   return parts
-    .filter(
-      (part) =>
-        part.kind === "course" ||
-        part.kind === "busy" ||
-        part.kind === "pending",
-    )
+    .filter((part) => part.kind !== "free" && part.kind !== "past")
     .map((part) => ({
       kind: part.kind,
       from: Math.max(part.from, window.start),

@@ -8,12 +8,12 @@ function px(name: string, fallback: number) {
 }
 
 /** Svelte action for an absolutely placed menu under its control. */
-export function fitMenu(node: HTMLElement) {
+export function fitMenu(node: HTMLElement, minWidth = 0) {
   const control = node.offsetParent ?? node.parentElement;
   if (!control) return;
   const dialog = node.closest("dialog");
   if (dialog && typeof node.showPopover === "function")
-    return floatInDialog(node, control, dialog);
+    return floatInDialog(node, control, dialog, minWidth);
   const box = control.getBoundingClientRect();
   const height = node.getBoundingClientRect().height + 4;
   const below = window.innerHeight - px("--footer-height", 44) - box.bottom;
@@ -30,10 +30,16 @@ function floatInDialog(
   node: HTMLElement,
   control: Element,
   dialog: HTMLDialogElement,
+  minWidth: number,
 ) {
   const gap = 4;
   const edge = 8;
   const viewport = window.visualViewport;
+  const widthFor = (anchorWidth: number) =>
+    Math.min(
+      Math.max(anchorWidth, minWidth),
+      (viewport?.width ?? window.innerWidth) - 2 * edge,
+    );
   node.popover = "manual";
   Object.assign(node.style, {
     position: "fixed",
@@ -41,7 +47,7 @@ function floatInDialog(
     minWidth: "0",
     margin: "0",
   });
-  node.style.width = control.getBoundingClientRect().width + "px";
+  node.style.width = widthFor(control.getBoundingClientRect().width) + "px";
   node.showPopover();
   const preferredHeight = node.offsetHeight;
 
@@ -51,7 +57,7 @@ function floatInDialog(
     const viewportLeft = viewport?.offsetLeft ?? 0;
     const viewportHeight = viewport?.height ?? window.innerHeight;
     const viewportWidth = viewport?.width ?? window.innerWidth;
-    const width = Math.min(box.width, viewportWidth - 2 * edge);
+    const width = widthFor(box.width);
     const topEdge = viewportTop + edge;
     const bottomEdge = viewportTop + viewportHeight - edge;
     const below = bottomEdge - box.bottom - gap;
