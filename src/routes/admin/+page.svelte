@@ -1536,6 +1536,7 @@
           <Field
             label="違規原因"
             count={{ length: violationReason.length, max: 500 }}
+            autoGrow={false}
           >
             <textarea
               bind:value={violationReason}
@@ -1866,6 +1867,7 @@
       <Field
         label="拒絕原因（必填，會通知申請人）"
         count={{ length: reason.length, max: 500 }}
+        autoGrow={false}
       >
         <textarea
           rows="3"
