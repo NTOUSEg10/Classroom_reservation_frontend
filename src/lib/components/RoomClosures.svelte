@@ -69,8 +69,32 @@
   let endDateEdited = $state(false);
   let startTime = $state(DAY_START);
   let endTime = $state(DAY_END);
-  const hours = Array.from({ length: 24 }, (_, hour) => hour);
-  const minutes = Array.from({ length: 60 / STEP }, (_, index) => index * STEP);
+  // Same 08:00–22:00 day as the room search, in 5-minute steps. On a one-day
+  // closure the end only offers times after the start.
+  const allTimes = Array.from(
+    { length: (DAY_END - DAY_START) / STEP + 1 },
+    (_, index) => DAY_START + index * STEP,
+  );
+  const startTimes = allTimes.filter((time) => time < DAY_END);
+  const sameDay = $derived(!!startDate && startDate === endDate);
+  const endTimes = $derived(
+    sameDay ? allTimes.filter((time) => time > startTime) : allTimes,
+  );
+  $effect(() => {
+    if (!endTimes.includes(endTime)) endTime = endTimes[0] ?? DAY_END;
+  });
+  const hoursOf = (times: number[]) => [
+    ...new Set(times.map((time) => Math.floor(time / 60))),
+  ];
+  const minutesOf = (times: number[], value: number) =>
+    times
+      .filter((time) => Math.floor(time / 60) === Math.floor(value / 60))
+      .map((time) => time % 60);
+  // Nearest allowed time in `times` within `hour`, keeping `minute` if it can.
+  const inHour = (times: number[], hour: number, minute: number) => {
+    const choices = times.filter((time) => Math.floor(time / 60) === hour);
+    return choices.find((time) => time % 60 === minute) ?? choices[0];
+  };
   let hourFields: (TimeField | undefined)[] = $state([]);
   let minuteFields: (TimeField | undefined)[] = $state([]);
   let reason = $state("");
@@ -280,6 +304,7 @@
 {#snippet timeControl(
   label: string,
   value: number,
+  times: number[],
   update: (next: number) => void,
   index: number,
 )}
@@ -289,17 +314,20 @@
       <TimeField
         bind:this={hourFields[index]}
         label={`${label}・時`}
-        options={hours}
+        options={hoursOf(times)}
         value={Math.floor(value / 60)}
         disabled={busy}
-        onchange={(hour) => update(hour * 60 + (value % 60))}
+        onchange={(hour) => {
+          const next = inHour(times, hour, value % 60);
+          if (next !== undefined) update(next);
+        }}
         onfilled={() => minuteFields[index]?.focus()}
       />
       <span aria-hidden="true">:</span>
       <TimeField
         bind:this={minuteFields[index]}
         label={`${label}・分`}
-        options={minutes}
+        options={minutesOf(times, value)}
         value={value % 60}
         disabled={busy}
         onchange={(minute) => update(Math.floor(value / 60) * 60 + minute)}
@@ -425,6 +453,7 @@
         {@render timeControl(
           "開始時間",
           startTime,
+          startTimes,
           (next) => (startTime = next),
           0,
         )}
@@ -443,6 +472,7 @@
         {@render timeControl(
           "結束時間",
           endTime,
+          endTimes,
           (next) => (endTime = next),
           1,
         )}
