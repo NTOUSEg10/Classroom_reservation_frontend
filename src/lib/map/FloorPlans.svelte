@@ -9,7 +9,7 @@
   import Pager from "#lib/ui/Pager.svelte";
   import Select from "#lib/ui/Select.svelte";
   import { showToast } from "#lib/ui/toast.ts";
-  import type { FloorPlan } from "./campus";
+  import { refOfRoom, type FloorPlan } from "./campus";
   import { forgetPlans } from "./data";
   import PlanEditor, { type Upload } from "./PlanEditor.svelte";
 
@@ -35,12 +35,15 @@
   let building = $state("");
   let limit = $state(10);
   let offset = $state(0);
-  // A plan's buildings are codes (INS); name each after the building most
-  // of its rooms are listed under.
+  // A plan's buildings are codes (INS, EE2); name each after the building
+  // most of its rooms are listed under, matching rooms to the plans' own
+  // codes the way the map does (refOfRoom: INS203 → INS, EE2B01 → EE2).
   const buildingName = $derived.by(() => {
+    const refs = [...new Set(plans.flatMap((plan) => plan.building_codes))];
     const counts = new Map<string, Map<string, number>>();
     for (const room of rooms) {
-      const ref = room.code.slice(0, 3).toUpperCase();
+      const ref = refOfRoom(room.code, refs);
+      if (!ref) continue;
       const names = counts.get(ref) ?? new Map<string, number>();
       names.set(room.building, (names.get(room.building) ?? 0) + 1);
       counts.set(ref, names);
