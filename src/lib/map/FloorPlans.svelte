@@ -12,6 +12,7 @@
   import { refOfRoom, type FloorPlan } from "./campus";
   import { forgetPlans } from "./data";
   import PlanEditor, { type Upload } from "./PlanEditor.svelte";
+  import { shrinkPhoto } from "./photo";
 
   type RoomChoice = Pick<Room, "code" | "name" | "building" | "floor">;
   let { rooms }: { rooms: RoomChoice[] } = $props();
@@ -112,11 +113,6 @@
   function pick(file: File | undefined) {
     if (picker) picker.value = "";
     if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      photo = null;
-      uploadError = "照片不能超過 15MB。";
-      return;
-    }
     photo = file;
     uploadError = "";
   }
@@ -127,8 +123,9 @@
     uploadError = "";
     try {
       const form = new FormData();
-      form.append("file", photo);
-      // A 15 MB photo: uploaded here, squared up, then stored twice.
+      // Shrunk to 2560 px first: a phone photo goes up as 1–2 MB.
+      form.append("file", await shrinkPhoto(photo));
+      // Uploaded here, squared up, then stored twice.
       const result = await api<Upload>("/admin/floor-plans/photos", {
         method: "POST",
         body: form,
@@ -298,7 +295,7 @@
       onclick={() => picker?.click()}>{photo ? "重新選擇" : "選擇照片"}</Button
     >
     <span class="photo-name" class:empty={!photo}
-      >{photo ? photo.name : "尚未選擇照片（JPG、PNG、WebP，15MB 以內）"}</span
+      >{photo ? photo.name : "尚未選擇照片（JPG、PNG、WebP）"}</span
     >
   </div>
   {#if uploadError}<p class="upload-error" role="alert">{uploadError}</p>{/if}
