@@ -45,6 +45,8 @@
     reservations: Impact[];
     draft: Draft;
     id: string;
+    /** The scope as chosen, stored with the batch. */
+    reach: Pick<RoomClosure, "scope" | "scope_building">;
   };
   type Scope = "all" | "building" | "rooms";
 
@@ -247,7 +249,15 @@
         "/admin/room-closures/preview",
         { method: "POST", body: json(draft) },
       );
-      preview = { ...result, draft, id: crypto.randomUUID() };
+      preview = {
+        ...result,
+        draft,
+        id: crypto.randomUUID(),
+        reach: {
+          scope,
+          scope_building: scope === "building" ? building : null,
+        },
+      };
       cancelIds = cancellable.map((row) => row.id);
     } catch (cause) {
       error = message(cause);
@@ -266,7 +276,12 @@
         skipped_count: number;
       }>("/admin/room-closures", {
         method: "POST",
-        body: json({ ...preview.draft, id: preview.id, cancel_ids: cancelIds }),
+        body: json({
+          ...preview.draft,
+          ...preview.reach,
+          id: preview.id,
+          cancel_ids: cancelIds,
+        }),
       });
       creating = false;
       showToast(

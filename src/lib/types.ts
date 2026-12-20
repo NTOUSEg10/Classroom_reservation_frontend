@@ -134,6 +134,9 @@ export type RoomClosureRoom = Pick<
 export type RoomClosure = RoomClosureBlock & {
   rooms: RoomClosureRoom[];
   cancelled_count: number;
+  /** How the rooms were chosen; null on batches from before it was kept. */
+  scope: "all" | "building" | "rooms" | null;
+  scope_building: string | null;
 };
 
 export type RoomSchedule = Collection<Reservation> & {
