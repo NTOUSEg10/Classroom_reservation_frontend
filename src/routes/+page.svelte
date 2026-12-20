@@ -6,6 +6,7 @@
   import { api, message, session } from "#lib/api.ts";
   import { recall, remember } from "#lib/recall.ts";
   import { matchesRoom, parseHeadcount } from "#lib/roomFilter.ts";
+  import { covers, keptFrom, type KeptBars } from "#lib/dayBars.ts";
   import {
     dateInput,
     defaultWindow,
@@ -86,9 +87,8 @@
   // says so instead of looking free); no entry while it is still loading.
   type Schedules = Record<string, Range[] | null>;
   let schedules = $state<Schedules>({});
-  // The day those bars are for, set only when every bar came: a new window
-  // on the same day keeps them instead of asking again.
-  let schedulesDay = "";
+  // Bars a new window on the same day may keep instead of asking again.
+  let keptBars: KeptBars = null;
   let loading = $state(true);
   // After the first answer, later searches keep the old results on screen
   // until the new ones arrive, instead of flashing bones.
@@ -344,15 +344,14 @@
       }, VEIL_DELAY);
     try {
       // The day bars come with the rooms, so the page changes only once.
-      const sameDay = !fresh && schedulesDay === snapshot.date;
+      const sameDay = !fresh && keptBars?.day === snapshot.date;
       const [result, fetched] = await Promise.all([
         api<Collection<Room>>(availabilityPath(snapshot)),
         sameDay ? null : fetchSchedules(snapshot.date),
       ]);
-      // A room the kept bars do not cover (switched on since) asks for the
-      // day again: under the veil, never an empty bar that looks free.
-      const keepBars =
-        sameDay && result.items.every((room) => room.id in schedules);
+      // A room the kept bars do not cover asks for the day again: under the
+      // veil, never an old, empty or failed bar.
+      const keepBars = sameDay && covers(keptBars, snapshot.date, result.items);
       const found = keepBars
         ? null
         : sameDay
@@ -375,7 +374,7 @@
       allRooms = result.items;
       queried = { ...snapshot };
       schedules = nextSchedules;
-      if (!keepBars) schedulesDay = found ? snapshot.date : "";
+      if (!keepBars) keptBars = keptFrom(snapshot.date, found);
       lastQuery = snapshot;
       remember(viewer(), availabilityPath(snapshot), {
         rooms: result.items,
@@ -408,7 +407,7 @@
     ]);
     const fresh = toSchedules(result.items, found, query.date);
     if (current !== request || loading) return;
-    if (found) schedulesDay = query.date;
+    if (found) keptBars = keptFrom(query.date, found);
     // A day bar that failed this round keeps what it showed.
     for (const room of result.items)
       if (fresh[room.id] === null && schedules[room.id])
