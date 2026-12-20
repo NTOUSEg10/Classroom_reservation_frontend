@@ -1,0 +1,42 @@
+# Runs behind Cloudflare Tunnel: cloudflared terminates HTTPS and forwards
+# plain HTTP to 127.0.0.1:1357, which Docker maps to this container's :80.
+{
+	auto_https off
+	admin off
+	servers {
+		# Only the host can reach the published port (bound to 127.0.0.1), so
+		# every peer is cloudflared arriving through the Docker bridge gateway.
+		# Trusting it keeps X-Forwarded-Proto: https and the visitor's IP.
+		trusted_proxies static 172.28.0.0/24
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+:80 {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# SvelteKit emits build-specific script hashes in the HTML CSP meta tag.
+		# Framing needs a response header; a second fetch policy would also need every generated hash.
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+	handle /api/* {
+		request_body {
+			max_size 3MB
+		}
+		reverse_proxy api:8000 {
+			# Uvicorn trusts only this container and reads the client from the
+			# last X-Forwarded-For entry, so send just the visitor's IP.
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle {
+		root * /srv
+		try_files {path} /200.html
+		file_server
+	}
+}
