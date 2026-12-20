@@ -139,6 +139,7 @@ describe("names", () => {
     expect(doorNumber("INS203", ["INS", "EE2"])).toBe("203");
     expect(doorNumber("EE2B01", ["INS", "EE2"])).toBe("B01");
     expect(doorNumber("ECG109", ["INS"])).toBe("ECG109");
+    expect(doorNumber("ENG-201", ["ENG"])).toBe("201");
   });
 });
 

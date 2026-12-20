@@ -47,19 +47,24 @@ export interface FloorPlan {
 
 /**
  * The map building a room code belongs to: the longest known code it starts
- * with, followed by the room number (a digit, or B for a basement).
- * INS203 → INS, EE2B01 → EE2, ECGB101 → ECG; ENG-201 → undefined.
+ * with, followed by the room number (a digit, or B for a basement), with or
+ * without a hyphen between.
+ * INS203 → INS, EE2B01 → EE2, ECGB101 → ECG, ENG-201 → ENG; INSX01 → undefined.
  */
 export function refOfRoom(code: string, refs: Iterable<string>) {
   const upper = code.trim().toUpperCase();
   let best: string | undefined;
   for (const ref of refs) {
-    if (!upper.startsWith(ref) || !/^[0-9B]/.test(upper.slice(ref.length)))
+    if (!upper.startsWith(ref) || !/^-?[0-9B]/.test(upper.slice(ref.length)))
       continue;
     if (!best || ref.length > best.length) best = ref;
   }
   return best;
 }
+
+/** The room number after its building code: INS203 → 203, ENG-201 → 201. */
+export const roomNumber = (code: string, ref: string) =>
+  code.slice(ref.length).replace(/^-/, "");
 
 /** Plan and corners of a room, if it has been placed on one. */
 export function placeOf(plans: FloorPlan[], code: string) {

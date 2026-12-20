@@ -8,6 +8,7 @@ import {
   plansOf,
   refOfRoom,
   roomLook,
+  roomNumber,
   scaleLength,
   zoomView,
   zoomWithin,
@@ -23,8 +24,18 @@ describe("refOfRoom", () => {
     expect(refOfRoom("ECGB101", refs)).toBe("ECG");
     expect(refOfRoom("CC3301", refs)).toBe("CC3");
   });
+  it("takes a hyphen between the code and the number", () => {
+    expect(refOfRoom("ENG-201", [...refs, "ENG"])).toBe("ENG");
+    expect(refOfRoom("eng-b01", [...refs, "ENG"])).toBe("ENG");
+    expect(roomNumber("ENG-201", "ENG")).toBe("201");
+    expect(roomNumber("INS203", "INS")).toBe("203");
+    // The campus map's own CE- (工學院大樓) still wins for CE-001.
+    expect(refOfRoom("CE-001", ["CE", "CE-"])).toBe("CE-");
+    expect(roomNumber("CE-001", "CE-")).toBe("001");
+  });
   it("needs a room number right after the code", () => {
     expect(refOfRoom("ENG-201", refs)).toBeUndefined();
+    expect(refOfRoom("INS-X01", refs)).toBeUndefined();
     expect(refOfRoom("INSX01", refs)).toBeUndefined();
     expect(refOfRoom("LIBRARY", refs)).toBeUndefined();
   });
