@@ -107,3 +107,18 @@ export function pageChanges(diff: Diff, before: number, after: number) {
   const pulledIn = Math.min(diff.added, Math.max(0, before - after));
   return diffCount(diff) - pushedOff - pulledIn;
 }
+
+/**
+ * A fresh list taken in place: the rows on screen get their new fields at
+ * once, while rows coming or going are handed back to wait for the user,
+ * so a list that changed shape never holds up the rows that only changed.
+ */
+export function splitFresh<T extends { id: string }>(current: T[], next: T[]) {
+  const fresh = new Map(next.map((item) => [item.id, item]));
+  const known = new Set(current.map((item) => item.id));
+  return {
+    rows: current.map((item) => fresh.get(item.id) ?? item),
+    added: next.filter((item) => !known.has(item.id)),
+    removed: current.filter((item) => !fresh.has(item.id)),
+  };
+}

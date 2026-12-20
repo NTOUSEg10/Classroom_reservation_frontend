@@ -5,6 +5,8 @@
   import { page } from "$app/state";
   import { api, message, session } from "#lib/api.ts";
   import { recall, remember } from "#lib/recall.ts";
+  import { matchesRoom, parseHeadcount } from "#lib/roomFilter.ts";
+  import { cacheDay, cachedFor, type DayCache } from "#lib/dayBars.ts";
   import {
     dateInput,
     defaultWindow,
@@ -43,13 +45,7 @@
   import Pager from "#lib/ui/Pager.svelte";
   import RefreshButton from "#lib/ui/RefreshButton.svelte";
   import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
-  import {
-    autoRefresh,
-    diffById,
-    diffCount,
-    same,
-    staysInPlace,
-  } from "#lib/refresh.ts";
+  import { autoRefresh, same, splitFresh } from "#lib/refresh.ts";
   import {
     PAGE_SIZES,
     clampOffset,
@@ -61,14 +57,8 @@
   } from "#lib/ui/paging.ts";
 
   type Range = { from: number; to: number; kind: "busy" | "wait" };
-  type Query = {
-    date: string;
-    start: string;
-    end: string;
-    building: string;
-    capacity: number | undefined;
-    equipment: string[];
-  };
+  // Only the window goes to the API; 系館、人數、設備、樓層 filter here.
+  type Query = { date: string; start: string; end: string };
 
   // Until the user picks a time, the window follows the clock.
   const initial = defaultWindow();
@@ -89,12 +79,16 @@
   let floor = $state("");
   let capacity = $state<number | undefined>(undefined);
   let equipment = $state<string[]>([]);
-  let allRooms = $state<Room[]>([]);
+  // Every active room for the window asked (the API filters nothing), and
+  // the last such list that came, kept for the filters and map on an error.
   let rooms = $state<Room[]>([]);
+  let allRooms = $state<Room[]>([]);
   // Per room: its day's ranges, or null when that request failed (the bar
   // says so instead of looking free); no entry while it is still loading.
   type Schedules = Record<string, Range[] | null>;
   let schedules = $state<Schedules>({});
+  // The last day bar request that came back (see dayBars.ts).
+  let dayCache: DayCache<RoomSchedule> = null;
   let loading = $state(true);
   // After the first answer, later searches keep the old results on screen
   // until the new ones arrive, instead of flashing bones.
@@ -201,16 +195,23 @@
   // with a count set they stay out unless asked for, or they swamp the list.
   let unknownSeats = $state(false);
   const seatsUnknown = (room: Room) => !!capacity && room.capacity == null;
-  const unknownCount = $derived(rooms.filter(seatsUnknown).length);
-  const shown = $derived(
-    rooms.filter(
-      (room) =>
-        (!floor || String(room.floor) === floor) &&
-        (unknownSeats || !seatsUnknown(room)),
+  const matched = $derived(
+    rooms.filter((room) =>
+      matchesRoom(room, { building, capacity, equipment }),
     ),
   );
-  // Results paged here (the room list comes whole); a new answer or floor
-  // starts again at the first page.
+  const unknownCount = $derived(matched.filter(seatsUnknown).length);
+  // On the list with the filters set now (the background round asks too).
+  const listed = (room: Room) =>
+    matchesRoom(room, { building, capacity, equipment }) &&
+    (!floor || String(room.floor) === floor) &&
+    (unknownSeats || !seatsUnknown(room));
+  const shown = $derived(rooms.filter(listed));
+  // The plates hang in again only when the rooms listed change, so a
+  // filter step that keeps the same rooms does not replay the motion.
+  const shownKey = $derived(shown.map((room) => room.id).join());
+  // Results paged here (the room list comes whole); a new answer or any
+  // filter starts again at the first page.
   const SIZE_KEY = "search-page-size";
   let limit = $state(savedSize(SIZE_KEY, PAGE_SIZES, 10));
   let offset = $state(0);
@@ -218,6 +219,9 @@
     void answer;
     void floor;
     void unknownSeats;
+    void building;
+    void capacity;
+    void equipment;
     offset = 0;
   });
   const pageStart = $derived(clampOffset(offset, limit, shown.length));
@@ -239,6 +243,7 @@
   let request = 0;
   onMount(() => {
     date = page.url.searchParams.get("date") || date;
+    capacity = parseHeadcount(page.url.searchParams.get("people"));
     const linkedStart = page.url.searchParams.get("start");
     const linkedEnd = page.url.searchParams.get("end");
     if (linkedStart && linkedEnd) {
@@ -259,6 +264,7 @@
     const stopRefresh = autoRefresh(refresh);
     return () => {
       clearTimeout(veilTimer);
+      clearTimeout(timeTimer);
       clearInterval(tick);
       stopRefresh();
     };
@@ -269,9 +275,6 @@
       start: taipeiISO(query.date, query.start),
       end: taipeiISO(query.date, query.end),
     });
-    if (query.building) params.set("building", query.building);
-    if (query.capacity) params.set("capacity", String(query.capacity));
-    query.equipment.forEach((item) => params.append("equipment", item));
     return `/rooms/availability?${params}`;
   }
 
@@ -286,14 +289,13 @@
   }
 
   // Remembered answers (memory only) belong to whoever is signed in.
-  type Answer = {
-    rooms: Room[];
-    schedules: Schedules;
-    catalogue: Room[];
-  };
+  type Answer = { rooms: Room[]; schedules: Schedules };
   const viewer = () => $session?.user.id ?? "guest";
 
-  async function load() {
+  // fresh: ask for the day bars again even when they are for this day
+  // (the refresh button, a retry).
+  async function load({ fresh = false } = {}) {
+    clearTimeout(timeTimer);
     // A window already started (an old link, a late visit) moves forward.
     if (date < dateInput() || isPast(start) || (isToday && todayClosed())) {
       jumpAhead();
@@ -301,14 +303,7 @@
     }
     const currentRequest = ++request;
     pending = null;
-    const snapshot: Query = {
-      date,
-      start,
-      end,
-      building,
-      capacity,
-      equipment: [...equipment],
-    };
+    const snapshot: Query = { date, start, end };
     slotError = validateSlot(snapshot.date, snapshot.start, snapshot.end);
     if (slotError) {
       loading = false;
@@ -324,7 +319,7 @@
         : recall<Answer>(viewer(), availabilityPath(snapshot));
       if (kept) {
         ({ rooms, schedules } = kept);
-        allRooms = kept.catalogue;
+        allRooms = kept.rooms;
         queried = {
           date: snapshot.date,
           start: snapshot.start,
@@ -348,14 +343,27 @@
         veiledAt = performance.now();
       }, VEIL_DELAY);
     try {
-      const [result, catalogue] = await Promise.all([
+      // The day bars come with the rooms, so the page changes only once.
+      const sameDay = !fresh && dayCache?.day === snapshot.date;
+      const [result, fetched] = await Promise.all([
         api<Collection<Room>>(availabilityPath(snapshot)),
-        allRooms.length
-          ? Promise.resolve({ items: allRooms })
-          : api<Collection<Room>>("/rooms"),
+        sameDay ? null : fetchSchedules(snapshot.date),
       ]);
-      // Fetch the day bars before swapping, so the page changes only once.
-      const nextSchedules = await loadSchedules(result.items, snapshot.date);
+      // A room the kept day does not hold asks for the day again: under
+      // the veil, never an old, empty or failed bar.
+      const kept = sameDay
+        ? cachedFor(dayCache, snapshot.date, result.items)
+        : null;
+      const asked = kept
+        ? null
+        : sameDay
+          ? await fetchSchedules(snapshot.date)
+          : fetched;
+      const nextSchedules = toSchedules(
+        result.items,
+        kept ?? asked,
+        snapshot.date,
+      );
       if (currentRequest !== request) return;
       if (veiled) {
         const wait = VEIL_HOLD - (performance.now() - veiledAt);
@@ -367,18 +375,14 @@
         rooms.map((room) => room.id).join();
       if (veiled || !sameRooms) answer++;
       rooms = result.items;
-      allRooms = catalogue.items;
-      queried = {
-        date: snapshot.date,
-        start: snapshot.start,
-        end: snapshot.end,
-      };
+      allRooms = result.items;
+      queried = { ...snapshot };
       schedules = nextSchedules;
+      if (!kept) dayCache = cacheDay(snapshot.date, asked);
       lastQuery = snapshot;
       remember(viewer(), availabilityPath(snapshot), {
         rooms: result.items,
         schedules: nextSchedules,
-        catalogue: catalogue.items,
       });
     } catch (cause) {
       if (currentRequest === request) {
@@ -401,9 +405,14 @@
     const query = lastQuery;
     if (!query || loading || error || slotError) return;
     const current = request;
-    const result = await api<Collection<Room>>(availabilityPath(query));
-    const fresh = await loadSchedules(result.items, query.date);
+    const [result, found] = await Promise.all([
+      api<Collection<Room>>(availabilityPath(query)),
+      fetchSchedules(query.date),
+    ]);
+    const fresh = toSchedules(result.items, found, query.date);
     if (current !== request || loading) return;
+    // Failed: the bars on screen stay, the next search asks again.
+    dayCache = cacheDay(query.date, found);
     // A day bar that failed this round keeps what it showed.
     for (const room of result.items)
       if (fresh[room.id] === null && schedules[room.id])
@@ -411,50 +420,58 @@
     remember(viewer(), availabilityPath(query), {
       rooms: result.items,
       schedules: fresh,
-      catalogue: allRooms,
     });
-    const diff = diffById(rooms, result.items);
-    if (!staysInPlace(diff)) {
-      pending = {
-        rooms: result.items,
-        schedules: fresh,
-        count: diffCount(diff),
-      };
-      return;
+    // Rooms on screen take their new state and day bars at once. Rooms
+    // coming or going wait behind the pill, but only those the filters
+    // would list: the rest go in quietly, as nobody sees them.
+    const split = splitFresh(rooms, result.items);
+    const shifted = [...split.added, ...split.removed].filter(listed).length;
+    if (shifted) {
+      pending = { rooms: result.items, schedules: fresh, count: shifted };
+      if (!same(split.rows, rooms)) rooms = allRooms = split.rows;
+    } else {
+      pending = null;
+      if (!same(result.items, rooms)) rooms = allRooms = result.items;
     }
-    pending = null;
-    if (diff.changed) rooms = result.items;
-    if (!same(fresh, schedules)) schedules = fresh;
+    // Bars of rooms still waiting to go keep what they showed.
+    const bars = { ...schedules, ...fresh };
+    if (!same(bars, schedules)) schedules = bars;
   }
   // Stays on the same page; the list just takes the new rows.
   function applyPending() {
     if (!pending) return;
-    rooms = pending.rooms;
+    rooms = allRooms = pending.rooms;
     schedules = pending.schedules;
     pending = null;
   }
 
   // Day bars are a hint: one request for every room's day (a request per
-  // room flooded the API); if it fails, each bar shows as failed.
-  async function loadSchedules(list: Room[], day: string) {
+  // room flooded the API); null when it fails, and then each bar shows as
+  // failed.
+  async function fetchSchedules(day: string) {
     const params = new URLSearchParams({
       start: taipeiISO(day, "08:00"),
       end: taipeiISO(day, "22:00"),
       pending: "true",
     });
-    let found: Record<string, RoomSchedule> = {};
     try {
-      found = (
+      return (
         await api<{ items: Record<string, RoomSchedule> }>(
           `/rooms/schedules?${params}`,
         )
       ).items;
     } catch {
-      found = {};
+      return null;
     }
+  }
+  function toSchedules(
+    list: Room[],
+    found: Record<string, RoomSchedule> | null,
+    day: string,
+  ) {
     const next: Schedules = {};
     for (const room of list) {
-      const schedule = found[room.id];
+      const schedule = found?.[room.id];
       if (!schedule) {
         next[room.id] = null;
         continue;
@@ -491,9 +508,13 @@
     }
     void load();
   }
+  // Time steps come a click at a time: ask once they stop for TIME_WAIT.
+  const TIME_WAIT = 300;
+  let timeTimer: ReturnType<typeof setTimeout> | undefined;
   function changeTime() {
     timeChosen = true;
-    void load();
+    clearTimeout(timeTimer);
+    timeTimer = setTimeout(() => void load(), TIME_WAIT);
   }
   // Today from the next 5-minute mark, keeping the length already set.
   const nowWindow = $derived.by(() => {
@@ -529,13 +550,11 @@
   }
   function changeBuilding() {
     floor = "";
-    void load();
   }
   function toggleEquipment(item: string, on: boolean) {
     equipment = on
       ? [...equipment, item]
       : equipment.filter((value) => value !== item);
-    void load();
   }
   function reset() {
     building = "";
@@ -543,7 +562,6 @@
     capacity = undefined;
     unknownSeats = false;
     equipment = [];
-    void load();
   }
   const roomLink = (room: Room) => {
     const params = new URLSearchParams({ date: queried.date });
@@ -553,6 +571,8 @@
       if (periodApplied && queried.start === start && queried.end === end)
         params.set("by", "period");
     }
+    // The head count filtered by fills the request's 借用人數.
+    if (capacity) params.set("people", String(capacity));
     return `/rooms/${room.id}?${params}`;
   };
   const pastUntil = $derived(queried.date === dateInput() ? now : undefined);
@@ -749,7 +769,6 @@
           min={1}
           max={1000}
           placeholder="不限"
-          onchange={() => load()}
         /><span>人以上</span>
       </label>
     </div>
@@ -819,7 +838,8 @@
         <RefreshButton
           pending={pending?.count ?? 0}
           busy={loading}
-          onclick={() => (pending ? applyPending() : void load())}
+          onclick={() =>
+            pending ? applyPending() : void load({ fresh: true })}
         />
       </div>
     </header>
@@ -839,8 +859,9 @@
             title="目前無法取得教室資訊"
             body={error}
           >
-            {#snippet actions()}<Button variant="primary" onclick={() => load()}
-                >重新查詢</Button
+            {#snippet actions()}<Button
+                variant="primary"
+                onclick={() => load({ fresh: true })}>重新查詢</Button
               >{/snippet}
           </EmptyState>
         {:else if queriedPast}
@@ -864,7 +885,7 @@
             body="試著放寬樓層、設備或人數限制，或選擇其他系館。"
           >
             {#snippet actions()}<Button variant="secondary" onclick={reset}
-                >清除條件並重新查詢</Button
+                >清除條件</Button
               >{/snippet}
           </EmptyState>
         {:else}
@@ -873,7 +894,7 @@
             class="list"
             use:motion={{
               kind: "results",
-              key: `${answer}:${floor}:${pageStart}:${limit}`,
+              key: `${answer}:${shownKey}:${pageStart}:${limit}`,
             }}
           >
             {#each pageRooms as room (room.id)}
