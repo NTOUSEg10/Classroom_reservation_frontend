@@ -17,6 +17,7 @@
     placeOf,
     plansOf,
     refOfRoom,
+    roomNumber,
     roomLook,
     scaleLength,
     zoomView,
@@ -469,7 +470,7 @@
           );
       return {
         code,
-        number: code.slice(ref.length),
+        number: roomNumber(code, ref),
         points: points.map((p) => p.join(",")).join(" "),
         look,
         marked: code === marked.toUpperCase(),

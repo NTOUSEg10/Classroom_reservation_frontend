@@ -284,6 +284,23 @@
         matches(managedRoomFilters.roomQuery, room.name, room.code),
     ),
   );
+  // The room list pages in the browser: every room is already loaded.
+  let roomLimit = $state(20);
+  let syncReport = $state("");
+  let roomOffset = $state(0);
+  // Kept on a real page when the list shrinks under it.
+  const roomPageOffset = $derived(
+    Math.min(
+      roomOffset,
+      Math.max(
+        0,
+        Math.floor((filteredManagedRooms.length - 1) / roomLimit) * roomLimit,
+      ),
+    ),
+  );
+  const pagedManagedRooms = $derived(
+    filteredManagedRooms.slice(roomPageOffset, roomPageOffset + roomLimit),
+  );
   let recordTotal = $state(0);
   let userTotal = $state(0);
   let violationTotal = $state(0);
@@ -1008,6 +1025,24 @@
     onpage={goPage}
   />
 {/snippet}
+<!-- 教室管理: page size and turns above the room table, turns again
+     at its lower right. -->
+{#snippet roomPager(top: boolean)}
+  <Pager
+    label={top ? "教室列表分頁" : "教室列表分頁（表格下方）"}
+    sizes={top ? PAGE_SIZES : undefined}
+    onsize={(size) => {
+      roomLimit = size;
+      roomOffset = 0;
+    }}
+    offset={roomPageOffset}
+    limit={roomLimit}
+    total={filteredManagedRooms.length}
+    unit="間"
+    disabled={!filteredManagedRooms.length}
+    onpage={(delta) => (roomOffset = roomPageOffset + delta * roomLimit)}
+  />
+{/snippet}
 {#snippet pagerFoot(note: string)}
   <div class="foot">
     {#if note}<p class="note">{note}</p>{/if}
@@ -1517,11 +1552,10 @@
           <Field
             label="違規原因"
             count={{ length: violationReason.length, max: 500 }}
-            autoGrow={false}
           >
             <textarea
               bind:value={violationReason}
-              rows="2"
+              rows="3"
               maxlength="500"
               required
               placeholder="例如：未依時歸還鑰匙"></textarea>
@@ -1632,19 +1666,28 @@
     {:else if tab === "plans"}
       <FloorPlans bind:this={floorPlans} {rooms} />
     {:else if tab === "maps"}
-      <CourseScheduleSync />
       <RoomClosures {rooms} />
-      <RoomCreate
-        {rooms}
-        disabled={loading && !rooms.length}
-        oncreated={() => load(true)}
-      />
-      <ReservationRoomFilterForm
-        filters={managedRoomFilters}
-        buildings={managedRoomBuildings}
-        disabled={!rooms.length}
-        onapply={(filters) => (managedRoomFilters = filters)}
-      />
+      <div class="room-toolbar">
+        <ReservationRoomFilterForm
+          filters={managedRoomFilters}
+          buildings={managedRoomBuildings}
+          disabled={!rooms.length}
+          onapply={(filters) => {
+            managedRoomFilters = filters;
+            roomOffset = 0;
+          }}
+        />
+        <div class="room-actions">
+          <CourseScheduleSync bind:report={syncReport} />
+          <RoomCreate
+            {rooms}
+            disabled={loading && !rooms.length}
+            oncreated={() => load(true)}
+          />
+        </div>
+      </div>
+      {#if syncReport}<p class="note" role="status">{syncReport}</p>{/if}
+      {@render roomPager(true)}
       {#if error}
         {@render loadError()}
       {:else if loading && !rooms.length}
@@ -1664,7 +1707,7 @@
           <table class="room-table" aria-label="教室管理列表">
             {@render tableHead(roomColumns)}
             <tbody use:motion={{ kind: "results", key: tab }}>
-              {#each filteredManagedRooms as room (room.id)}
+              {#each pagedManagedRooms as room (room.id)}
                 <tr data-motion="item">
                   <th scope="row">
                     <b class="line">{room.name}</b>
@@ -1695,6 +1738,7 @@
             </tbody>
           </table>
         </div>
+        <div class="foot">{@render roomPager(false)}</div>
       {/if}
     {/if}
   {/if}
@@ -1844,7 +1888,6 @@
       <Field
         label="拒絕原因（必填，會通知申請人）"
         count={{ length: reason.length, max: 500 }}
-        autoGrow={false}
       >
         <textarea
           rows="3"
@@ -1920,6 +1963,24 @@
   }
   .batch-action {
     white-space: nowrap;
+  }
+  /* 教室管理: filters and the two actions on one row, wrapping as the
+     width runs out; the pages go on the line under it. */
+  .room-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px 16px;
+  }
+  .room-toolbar > :global(.room-filters) {
+    flex: 0 1 auto;
+  }
+  .room-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
   }
   .table-surface {
     position: relative;

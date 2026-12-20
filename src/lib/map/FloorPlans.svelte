@@ -5,10 +5,11 @@
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
-  import Hint from "#lib/ui/Hint.svelte";
   import LoadingShape from "#lib/ui/LoadingShape.svelte";
+  import Pager from "#lib/ui/Pager.svelte";
+  import Select from "#lib/ui/Select.svelte";
   import { showToast } from "#lib/ui/toast.ts";
-  import type { FloorPlan } from "./campus";
+  import { refOfRoom, type FloorPlan } from "./campus";
   import { forgetPlans } from "./data";
   import PlanEditor, { type Upload } from "./PlanEditor.svelte";
 
@@ -21,9 +22,63 @@
   let editing = $state<{ plan?: FloorPlan; upload?: Upload } | null>(null);
   let uploading = $state(false);
   let removing = $state<FloorPlan | null>(null);
+  // How to take the photo, read before the file picker opens.
+  let briefing = $state(false);
+  let photo = $state<File | null>(null);
+  let uploadError = $state("");
   let busy = $state(false);
   let picker = $state<HTMLInputElement>();
   let editor = $state<ReturnType<typeof PlanEditor>>();
+
+  // The list: one building's plans or all, paged here (all are loaded).
+  const PAGE_SIZES = [10, 20, 50];
+  let building = $state("");
+  let limit = $state(10);
+  let offset = $state(0);
+  // A plan's buildings are codes (INS, EE2); name each after the building
+  // most of its rooms are listed under, matching rooms to the plans' own
+  // codes the way the map does (refOfRoom: INS203 → INS, EE2B01 → EE2).
+  const buildingName = $derived.by(() => {
+    const refs = [...new Set(plans.flatMap((plan) => plan.building_codes))];
+    const counts = new Map<string, Map<string, number>>();
+    for (const room of rooms) {
+      const ref = refOfRoom(room.code, refs);
+      if (!ref) continue;
+      const names = counts.get(ref) ?? new Map<string, number>();
+      names.set(room.building, (names.get(room.building) ?? 0) + 1);
+      counts.set(ref, names);
+    }
+    return new Map(
+      [...counts].map(([ref, names]) => [
+        ref,
+        [...names].sort((a, b) => b[1] - a[1])[0][0],
+      ]),
+    );
+  });
+  const buildingOptions = $derived([
+    { value: "", label: "所有系館" },
+    ...[...new Set(plans.flatMap((plan) => plan.building_codes))]
+      .sort()
+      .map((ref) => ({
+        value: ref,
+        label: buildingName.get(ref) ?? ref,
+        hint: ref,
+        keywords: ref,
+      })),
+  ]);
+  const shown = $derived(
+    building
+      ? plans.filter((plan) => plan.building_codes.includes(building))
+      : plans,
+  );
+  // Kept on a real page when the list shrinks under it.
+  const pageOffset = $derived(
+    Math.min(
+      offset,
+      Math.max(0, Math.floor((shown.length - 1) / limit) * limit),
+    ),
+  );
+  const page = $derived(shown.slice(pageOffset, pageOffset + limit));
 
   /** Run `next` once any unsaved plan is saved or given up. */
   export function leave(next: () => void) {
@@ -46,26 +101,45 @@
     void load();
   });
 
-  async function upload(file: File | undefined) {
+  // 上傳平面圖: tips and a photo picked in a dialog; 確定 sends it, and
+  // the dialog stays (and cannot be closed) until it is read.
+  function startUpload() {
+    photo = null;
+    uploadError = "";
+    briefing = true;
+  }
+
+  function pick(file: File | undefined) {
+    if (picker) picker.value = "";
     if (!file) return;
-    if (file.size > 15 * 1024 * 1024)
-      return showToast("照片不能超過 15MB。", "error");
+    if (file.size > 15 * 1024 * 1024) {
+      photo = null;
+      uploadError = "照片不能超過 15MB。";
+      return;
+    }
+    photo = file;
+    uploadError = "";
+  }
+
+  async function upload() {
+    if (!photo || uploading) return;
     uploading = true;
+    uploadError = "";
     try {
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", photo);
       // A 15 MB photo: uploaded here, squared up, then stored twice.
       const result = await api<Upload>("/admin/floor-plans/photos", {
         method: "POST",
         body: form,
         signal: AbortSignal.timeout(150_000),
       });
+      briefing = false;
       editing = { upload: result };
     } catch (cause) {
-      showToast(message(cause), "error");
+      uploadError = message(cause);
     } finally {
       uploading = false;
-      if (picker) picker.value = "";
     }
   }
 
@@ -84,6 +158,8 @@
       await api(`/admin/floor-plans/${removing.id}`, { method: "DELETE" });
       showToast(`已刪除「${removing.label}」。`);
       plans = plans.filter((item) => item.id !== removing!.id);
+      if (!plans.some((item) => item.building_codes.includes(building)))
+        building = "";
       removing = null;
       forgetPlans();
     } catch (cause) {
@@ -94,7 +170,29 @@
   }
 </script>
 
-<section class="plans" aria-labelledby="plans-title">
+<!-- Page size and turns above the list, turns again at its lower right. -->
+{#snippet pager(top: boolean)}
+  <Pager
+    label={top ? "平面圖分頁" : "平面圖分頁（列表下方）"}
+    sizes={top ? PAGE_SIZES : undefined}
+    onsize={(size) => {
+      limit = size;
+      offset = 0;
+    }}
+    offset={pageOffset}
+    {limit}
+    total={shown.length}
+    unit="張"
+    disabled={!shown.length}
+    onpage={(delta) => (offset = pageOffset + delta * limit)}
+  />
+{/snippet}
+
+<section
+  class="plans"
+  aria-labelledby={editing ? "plans-title" : undefined}
+  aria-label={editing ? undefined : "樓層平面圖"}
+>
   {#if editing}
     <div class="head">
       <h2 id="plans-title">
@@ -112,24 +210,22 @@
     />
   {:else}
     <div class="head">
-      <h2 id="plans-title">樓層平面圖</h2>
-      <input
-        bind:this={picker}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        hidden
-        onchange={(event) => upload(event.currentTarget.files?.[0])}
-      />
-      <Button
-        variant="board"
-        disabled={uploading}
-        onclick={() => picker?.click()}
-        >{uploading ? "辨識照片中…" : "上傳平面圖"}</Button
-      >
+      <div class="filter">
+        <Select
+          label="系館"
+          searchable
+          searchPlaceholder="搜尋系館"
+          options={buildingOptions}
+          bind:value={building}
+          onchange={() => (offset = 0)}
+          disabled={!plans.length}
+        />
+      </div>
+      <div class="upload">
+        <Button variant="board" onclick={startUpload}>上傳平面圖</Button>
+      </div>
     </div>
-    <Hint>
-      拍下牆上的平面圖：正對告示牌、整面入鏡、避開反光。上傳後會自動拉正並框出房間草稿，再逐一修正、對應教室代碼。
-    </Hint>
+    {@render pager(true)}
     {#if error}
       <EmptyState icon="list" title="無法載入平面圖" body={error}>
         {#snippet actions()}<Button onclick={load}>重新載入</Button>{/snippet}
@@ -144,7 +240,7 @@
       />
     {:else}
       <ul class="list">
-        {#each plans as plan (plan.id)}
+        {#each page as plan (plan.id)}
           <li>
             <div class="what">
               <b>{plan.label}</b>
@@ -168,9 +264,45 @@
           </li>
         {/each}
       </ul>
+      <div class="foot">{@render pager(false)}</div>
     {/if}
   {/if}
 </section>
+
+<ConfirmModal
+  bind:open={briefing}
+  title="上傳平面圖"
+  confirmLabel="確定"
+  confirmVariant="board"
+  confirmDisabled={!photo}
+  busy={uploading}
+  footerStatus={uploading ? "辨識照片中，完成後會開啟編輯器…" : undefined}
+  onconfirm={upload}
+>
+  {#snippet summary()}
+    <p>
+      正對平面圖拍下整面、避開反光；上傳後自動框出房間，再修正並對應教室代碼。
+    </p>
+  {/snippet}
+  <input
+    bind:this={picker}
+    type="file"
+    accept="image/jpeg,image/png,image/webp"
+    hidden
+    onchange={(event) => pick(event.currentTarget.files?.[0])}
+  />
+  <div class="photo">
+    <Button
+      variant="secondary"
+      disabled={uploading}
+      onclick={() => picker?.click()}>{photo ? "重新選擇" : "選擇照片"}</Button
+    >
+    <span class="photo-name" class:empty={!photo}
+      >{photo ? photo.name : "尚未選擇照片（JPG、PNG、WebP，15MB 以內）"}</span
+    >
+  </div>
+  {#if uploadError}<p class="upload-error" role="alert">{uploadError}</p>{/if}
+</ConfirmModal>
 
 <ConfirmModal
   open={!!removing}
@@ -200,6 +332,41 @@
     gap: 8px 16px;
     align-items: center;
     justify-content: space-between;
+  }
+  .head:has(.filter) {
+    align-items: end;
+    justify-content: flex-start;
+  }
+  .photo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .photo-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 700;
+  }
+  .photo-name.empty {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  .upload-error {
+    margin: 0;
+    color: var(--danger);
+  }
+  .upload {
+    display: flex;
+    margin-left: auto;
+  }
+  .foot {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .filter {
+    flex: 0 1 212px;
+    min-width: 140px;
   }
   h2 {
     margin: 0;

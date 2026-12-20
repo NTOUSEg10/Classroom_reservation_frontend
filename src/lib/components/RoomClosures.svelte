@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, json, message } from "#lib/api.ts";
+  import { closureScope } from "#lib/closureScope.ts";
   import { autoRefresh } from "#lib/refresh.ts";
   import { addDays, dateInput, formatDateTime, taipeiISO } from "#lib/time.ts";
   import {
@@ -11,15 +12,20 @@
     type RoomClosureBlock,
     type Status,
   } from "#lib/types.ts";
+  import Bone from "#lib/ui/Bone.svelte";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import Field from "#lib/ui/Field.svelte";
+  import Pager from "#lib/ui/Pager.svelte";
+  import PagerBone from "#lib/ui/PagerBone.svelte";
   import Select from "#lib/ui/Select.svelte";
   import TimeField from "#lib/ui/TimeField.svelte";
   import { clockOf, DAY_END, DAY_START, STEP } from "#lib/ui/slots.ts";
+  import { tooltip } from "#lib/ui/tip.ts";
   import { showToast } from "#lib/ui/toast.ts";
   import RoomClosureChoices from "./RoomClosureChoices.svelte";
+  import RoomClosureHistory from "./RoomClosureHistory.svelte";
   import RoomClosureRelease from "./RoomClosureRelease.svelte";
 
   type RoomChoice = Pick<Room, "id" | "building" | "name" | "code" | "active">;
@@ -101,6 +107,7 @@
   let preview = $state<Preview | null>(null);
   let cancelIds = $state<string[]>([]);
   let releasing = $state<RoomClosure | null>(null);
+  let browsing = $state(false);
   let generation = 0;
 
   const roomOptions = $derived(
@@ -170,6 +177,28 @@
   const availableToRelease = (batch: RoomClosure, time: number) =>
     Date.parse(batch.ends_at) > time &&
     batch.rooms.some((room) => !room.released_at);
+  // Only batches still in force (not over, not every room released), the
+  // soonest to start first.
+  const current = $derived(
+    history
+      .filter((batch) => availableToRelease(batch, now))
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+  );
+  // Two batches a page; a page left empty (a batch gone) steps back.
+  const HISTORY_PAGE = 2;
+  let historyOffset = $state(0);
+  const historyPageOffset = $derived(
+    Math.min(
+      historyOffset,
+      Math.max(
+        0,
+        Math.floor((current.length - 1) / HISTORY_PAGE) * HISTORY_PAGE,
+      ),
+    ),
+  );
+  const historyPage = $derived(
+    current.slice(historyPageOffset, historyPageOffset + HISTORY_PAGE),
+  );
   const range = (item: Pick<RoomClosureBlock, "starts_at" | "ends_at">) =>
     `${formatDateTime(item.starts_at)} 至 ${formatDateTime(item.ends_at)}`;
 
@@ -255,11 +284,16 @@
 <section class="closures" aria-labelledby="room-closures-title">
   <div class="toolbar">
     <h2 id="room-closures-title">時段停借</h2>
-    <Button
-      variant="board"
-      disabled={!activeRooms.length || busy}
-      onclick={startClosure}>批次停借</Button
-    >
+    <div class="selection-actions">
+      <Button variant="secondary" onclick={() => (browsing = true)}
+        >停借歷史</Button
+      >
+      <Button
+        variant="board"
+        disabled={!activeRooms.length || busy}
+        onclick={startClosure}>批次停借</Button
+      >
+    </div>
   </div>
   {#if historyError}
     <div class="error-line" role="alert">
@@ -267,37 +301,70 @@
       <Button size="sm" onclick={loadHistory}>重新載入</Button>
     </div>
   {/if}
-  {#if history.length}
+  {#if current.length}
     <ul class="history">
-      {#each history as batch (batch.id)}
-        {@const canRelease = availableToRelease(batch, now)}
+      {#each historyPage as batch (batch.id)}
+        {@const reach = closureScope(batch, activeRooms)}
         <li class="history-row">
           <div>
             <strong>{batch.reason}</strong>
             <span
-              >{range(batch)}・{batch.rooms.length} 間教室 ・{canRelease
-                ? Date.parse(batch.starts_at) > now
-                  ? "尚未開始"
-                  : "停借中"
-                : batch.rooms.every((room) => room.released_at)
-                  ? "已解除"
-                  : "已到期"}</span
+              >{range(batch)}・{#if reach.rooms}<button
+                  type="button"
+                  class="room-list"
+                  use:tooltip={reach.rooms}>{reach.label}</button
+                >{:else}{reach.label}{/if}・{Date.parse(batch.starts_at) > now
+                ? "尚未開始"
+                : "停借中"}</span
             >
           </div>
-          {#if canRelease}
-            <Button
-              size="sm"
-              disabled={busy}
-              onclick={() => (releasing = batch)}>恢復借用</Button
-            >
-          {/if}
+          <Button size="sm" disabled={busy} onclick={() => (releasing = batch)}
+            >恢復借用</Button
+          >
+        </li>
+      {/each}
+      <!-- A short last page keeps the height of a full one. -->
+      {#if current.length > HISTORY_PAGE}
+        {#each { length: HISTORY_PAGE - historyPage.length }, index (index)}
+          <li class="history-row filler" aria-hidden="true">
+            <div>
+              <strong>&nbsp;</strong>
+              <span>&nbsp;</span>
+            </div>
+            <Button size="sm" disabled>恢復借用</Button>
+          </li>
+        {/each}
+      {/if}
+    </ul>
+    {#if current.length > HISTORY_PAGE}
+      <Pager
+        label="停借紀錄分頁"
+        offset={historyPageOffset}
+        limit={HISTORY_PAGE}
+        total={current.length}
+        onpage={(delta) =>
+          (historyOffset = historyPageOffset + delta * HISTORY_PAGE)}
+      />
+    {/if}
+  {:else if historyLoading}
+    <!-- Two rows and the pager while loading; folds to what loads. -->
+    <p class="sr-only" role="status">正在載入停借紀錄…</p>
+    <ul class="history" aria-hidden="true">
+      {#each [0, 1] as index (index)}
+        <li class="history-row">
+          <!-- The real row's lines, blank, with a bone on each: the same
+               height by construction. -->
+          <div class="bones">
+            <strong>&nbsp;<Bone w={index ? 120 : 160} h={16} /></strong>
+            <span>&nbsp;<Bone w={index ? 300 : 360} h={12} /></span>
+          </div>
+          <Bone w={84} h={36} />
         </li>
       {/each}
     </ul>
+    <PagerBone sizes={false} />
   {:else if !historyError}
-    <p class="note" role="status">
-      {historyLoading ? "正在載入停借紀錄…" : "目前沒有時段停借紀錄。"}
-    </p>
+    <p class="note" role="status">目前沒有時段停借紀錄。</p>
   {/if}
 </section>
 
@@ -478,9 +545,9 @@
         )}
       </div>
     </div>
-    <Field label="停借原因（必填）" autoGrow={false}>
+    <Field label="停借原因（必填）">
       <textarea
-        rows="1"
+        rows="3"
         maxlength="500"
         required
         bind:value={reason}
@@ -512,6 +579,8 @@
     {/if}
   {/snippet}
 </ConfirmModal>
+
+<RoomClosureHistory bind:open={browsing} {rooms} />
 
 {#if releasing}
   <RoomClosureRelease
@@ -563,13 +632,41 @@
     list-style: none;
     padding: 0;
   }
+  .bones {
+    flex: 1;
+    max-width: 360px;
+  }
+  .bones > * {
+    position: relative;
+    display: block;
+  }
+  .bones :global(.bone) {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    max-width: 100%;
+    transform: translateY(-50%);
+  }
+  .history-row.filler {
+    visibility: hidden;
+  }
   .history-row {
     border-top: 1px solid var(--line);
     padding: 10px 0;
   }
-  .history-row span {
+  .history-row > div > span {
     display: block;
     margin-top: 4px;
+  }
+  .room-list {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: help;
   }
   .note,
   .history-row span {

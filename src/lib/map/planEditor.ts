@@ -160,7 +160,7 @@ export function placePlan<T extends Placed>(
 /** The room number shown on the door: INS203 → 203. */
 export function doorNumber(code: string, buildingCodes: string[]) {
   const ref = buildingCodes.find((item) => code.startsWith(item));
-  return ref ? code.slice(ref.length) : code;
+  return ref ? code.slice(ref.length).replace(/^-/, "") : code;
 }
 
 const MIN_SIDE = 8;

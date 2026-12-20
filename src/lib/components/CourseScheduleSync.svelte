@@ -68,7 +68,8 @@
   let open = $state(false);
   let busy = $state(false);
   let error = $state("");
-  let result = $state<SyncResult | null>(null);
+  // What the last sync did, for the page to show under its toolbar.
+  let { report = $bindable("") }: { report?: string } = $props();
   const teachingYear = $derived(
     Number(academicYear) + 1911 + (semester === "2" ? 1 : 0),
   );
@@ -108,16 +109,31 @@
     busy = true;
     error = "";
     try {
-      result = await api<SyncResult>("/admin/rooms/course-schedule/sync", {
-        method: "POST",
-        body: json({
-          term,
-          first_day: first,
-          last_day: last,
-          excluded_dates: excludedLines.flatMap((line) => line.dates),
-        }),
-        signal: AbortSignal.timeout(90_000),
-      });
+      const result = await api<SyncResult>(
+        "/admin/rooms/course-schedule/sync",
+        {
+          method: "POST",
+          body: json({
+            term,
+            first_day: first,
+            last_day: last,
+            excluded_dates: excludedLines.flatMap((line) => line.dates),
+          }),
+          signal: AbortSignal.timeout(90_000),
+        },
+      );
+      report = [
+        `${Number(result.term.slice(0, 3))} 學年　${result.term.at(-1)} 學期已同步 ${result.slots} 筆節次。`,
+        result.unmatched_rooms
+          ? `有 ${result.unmatched_rooms} 個教室代碼尚未對應到教室清單。`
+          : "",
+        result.skipped
+          ? `有 ${result.skipped} 筆原始資料缺少可用的教室或節次。`
+          : "",
+        result.conflicts
+          ? `有 ${result.conflicts} 筆現有借用與課表重疊，請到管理台查看。`
+          : "",
+      ].join("");
       open = false;
     } catch (cause) {
       error = message(cause);
@@ -129,21 +145,12 @@
 
 <div class="course-sync">
   <Button
-    variant="secondary"
+    variant="board"
     onclick={() => {
       error = "";
       open = true;
     }}>同步課表</Button
   >
-  {#if result}
-    <p role="status">
-      {Number(result.term.slice(0, 3))} 學年　{result.term.at(-1)} 學期已同步
-      {result.slots} 筆節次。
-      {#if result.unmatched_rooms}有 {result.unmatched_rooms} 個教室代碼尚未對應到教室清單。{/if}
-      {#if result.skipped}有 {result.skipped} 筆原始資料缺少可用的教室或節次。{/if}
-      {#if result.conflicts}有 {result.conflicts} 筆現有借用與課表重疊，請到管理台查看。{/if}
-    </p>
-  {/if}
 </div>
 
 <ConfirmModal
@@ -212,14 +219,6 @@
 <style>
   .course-sync {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px 16px;
-    margin-bottom: 14px;
-  }
-  .course-sync p {
-    margin: 0;
-    color: var(--text-muted);
   }
   .course-fields {
     display: grid;
