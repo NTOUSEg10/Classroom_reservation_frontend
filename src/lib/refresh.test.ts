@@ -4,6 +4,7 @@ import {
   diffById,
   diffCount,
   pageChanges,
+  splitFresh,
   same,
   staysInPlace,
 } from "./refresh";
@@ -133,5 +134,25 @@ describe("diffById", () => {
   it("finds nothing in an identical list", () => {
     expect(diffCount(diffById([a, b], [{ ...a }, { ...b }]))).toBe(0);
     expect(same([a], [{ ...a }])).toBe(true);
+  });
+});
+
+describe("splitFresh", () => {
+  const a = { id: "a", status: "pending" };
+  const b = { id: "b", status: "pending" };
+  const c = { id: "c", status: "pending" };
+
+  it("updates the rows on screen even when others come and go", () => {
+    const split = splitFresh([a, b], [{ ...b, status: "approved" }, c]);
+    expect(split.rows).toEqual([a, { ...b, status: "approved" }]);
+    expect(split.added).toEqual([c]);
+    expect(split.removed).toEqual([a]);
+  });
+
+  it("keeps the order on screen", () => {
+    expect(splitFresh([a, b], [b, a]).rows.map((row) => row.id)).toEqual([
+      "a",
+      "b",
+    ]);
   });
 });

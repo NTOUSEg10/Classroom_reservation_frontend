@@ -44,13 +44,7 @@
   import Pager from "#lib/ui/Pager.svelte";
   import RefreshButton from "#lib/ui/RefreshButton.svelte";
   import RefreshVeil from "#lib/ui/RefreshVeil.svelte";
-  import {
-    autoRefresh,
-    diffById,
-    diffCount,
-    same,
-    staysInPlace,
-  } from "#lib/refresh.ts";
+  import { autoRefresh, same, splitFresh } from "#lib/refresh.ts";
   import {
     PAGE_SIZES,
     clampOffset,
@@ -207,13 +201,12 @@
     ),
   );
   const unknownCount = $derived(matched.filter(seatsUnknown).length);
-  const shown = $derived(
-    matched.filter(
-      (room) =>
-        (!floor || String(room.floor) === floor) &&
-        (unknownSeats || !seatsUnknown(room)),
-    ),
-  );
+  // On the list with the filters set now (the background round asks too).
+  const listed = (room: Room) =>
+    matchesRoom(room, { building, capacity, equipment }) &&
+    (!floor || String(room.floor) === floor) &&
+    (unknownSeats || !seatsUnknown(room));
+  const shown = $derived(rooms.filter(listed));
   // The plates hang in again only when the rooms listed change, so a
   // filter step that keeps the same rooms does not replay the motion.
   const shownKey = $derived(shown.map((room) => room.id).join());
@@ -351,11 +344,20 @@
       }, VEIL_DELAY);
     try {
       // The day bars come with the rooms, so the page changes only once.
-      const keepBars = !fresh && schedulesDay === snapshot.date;
-      const [result, found] = await Promise.all([
+      const sameDay = !fresh && schedulesDay === snapshot.date;
+      const [result, fetched] = await Promise.all([
         api<Collection<Room>>(availabilityPath(snapshot)),
-        keepBars ? null : fetchSchedules(snapshot.date),
+        sameDay ? null : fetchSchedules(snapshot.date),
       ]);
+      // A room the kept bars do not cover (switched on since) asks for the
+      // day again: under the veil, never an empty bar that looks free.
+      const keepBars =
+        sameDay && result.items.every((room) => room.id in schedules);
+      const found = keepBars
+        ? null
+        : sameDay
+          ? await fetchSchedules(snapshot.date)
+          : fetched;
       const nextSchedules = keepBars
         ? schedules
         : toSchedules(result.items, found, snapshot.date);
@@ -415,18 +417,21 @@
       rooms: result.items,
       schedules: fresh,
     });
-    const diff = diffById(rooms, result.items);
-    if (!staysInPlace(diff)) {
-      pending = {
-        rooms: result.items,
-        schedules: fresh,
-        count: diffCount(diff),
-      };
-      return;
+    // Rooms on screen take their new state and day bars at once. Rooms
+    // coming or going wait behind the pill, but only those the filters
+    // would list: the rest go in quietly, as nobody sees them.
+    const split = splitFresh(rooms, result.items);
+    const shifted = [...split.added, ...split.removed].filter(listed).length;
+    if (shifted) {
+      pending = { rooms: result.items, schedules: fresh, count: shifted };
+      if (!same(split.rows, rooms)) rooms = allRooms = split.rows;
+    } else {
+      pending = null;
+      if (!same(result.items, rooms)) rooms = allRooms = result.items;
     }
-    pending = null;
-    if (diff.changed) rooms = allRooms = result.items;
-    if (!same(fresh, schedules)) schedules = fresh;
+    // Bars of rooms still waiting to go keep what they showed.
+    const bars = { ...schedules, ...fresh };
+    if (!same(bars, schedules)) schedules = bars;
   }
   // Stays on the same page; the list just takes the new rows.
   function applyPending() {
