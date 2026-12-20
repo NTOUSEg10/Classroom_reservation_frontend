@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, json, message } from "#lib/api.ts";
+  import { closureScope } from "#lib/closureScope.ts";
   import { autoRefresh } from "#lib/refresh.ts";
   import { addDays, dateInput, formatDateTime, taipeiISO } from "#lib/time.ts";
   import {
@@ -11,17 +12,20 @@
     type RoomClosureBlock,
     type Status,
   } from "#lib/types.ts";
+  import Bone from "#lib/ui/Bone.svelte";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import Field from "#lib/ui/Field.svelte";
   import Pager from "#lib/ui/Pager.svelte";
+  import PagerBone from "#lib/ui/PagerBone.svelte";
   import Select from "#lib/ui/Select.svelte";
   import TimeField from "#lib/ui/TimeField.svelte";
   import { clockOf, DAY_END, DAY_START, STEP } from "#lib/ui/slots.ts";
   import { tooltip } from "#lib/ui/tip.ts";
   import { showToast } from "#lib/ui/toast.ts";
   import RoomClosureChoices from "./RoomClosureChoices.svelte";
+  import RoomClosureHistory from "./RoomClosureHistory.svelte";
   import RoomClosureRelease from "./RoomClosureRelease.svelte";
 
   type RoomChoice = Pick<Room, "id" | "building" | "name" | "code" | "active">;
@@ -103,6 +107,7 @@
   let preview = $state<Preview | null>(null);
   let cancelIds = $state<string[]>([]);
   let releasing = $state<RoomClosure | null>(null);
+  let browsing = $state(false);
   let generation = 0;
 
   const roomOptions = $derived(
@@ -194,30 +199,6 @@
   const historyPage = $derived(
     current.slice(historyPageOffset, historyPageOffset + HISTORY_PAGE),
   );
-  // A batch keeps only its rooms, not the scope it was set with: one that
-  // takes in every open room reads as the whole campus, one that takes in
-  // all of one building's open rooms as that building.
-  function scopeOf(batch: RoomClosure): { label: string; rooms?: string } {
-    const ids = new Set(batch.rooms.map((room) => room.id));
-    const covers = (list: RoomChoice[]) =>
-      list.length > 0 && list.every((room) => ids.has(room.id));
-    const batchBuildings = new Set(batch.rooms.map((room) => room.building));
-    if (batchBuildings.size > 1 && covers(activeRooms))
-      return { label: "全校教室" };
-    if (batchBuildings.size === 1) {
-      const [only] = batchBuildings;
-      const inBuilding = activeRooms.filter((room) => room.building === only);
-      if (inBuilding.length > 1 && covers(inBuilding)) return { label: only };
-    }
-    const SHOWN = 15;
-    const names = batch.rooms.map((room) => `${room.code}・${room.name}`);
-    return {
-      label: `${batch.rooms.length} 間教室`,
-      rooms:
-        names.slice(0, SHOWN).join("\n") +
-        (names.length > SHOWN ? `\n…等 ${names.length} 間` : ""),
-    };
-  }
   const range = (item: Pick<RoomClosureBlock, "starts_at" | "ends_at">) =>
     `${formatDateTime(item.starts_at)} 至 ${formatDateTime(item.ends_at)}`;
 
@@ -303,11 +284,16 @@
 <section class="closures" aria-labelledby="room-closures-title">
   <div class="toolbar">
     <h2 id="room-closures-title">時段停借</h2>
-    <Button
-      variant="board"
-      disabled={!activeRooms.length || busy}
-      onclick={startClosure}>批次停借</Button
-    >
+    <div class="selection-actions">
+      <Button variant="secondary" onclick={() => (browsing = true)}
+        >停借歷史</Button
+      >
+      <Button
+        variant="board"
+        disabled={!activeRooms.length || busy}
+        onclick={startClosure}>批次停借</Button
+      >
+    </div>
   </div>
   {#if historyError}
     <div class="error-line" role="alert">
@@ -318,7 +304,7 @@
   {#if current.length}
     <ul class="history">
       {#each historyPage as batch (batch.id)}
-        {@const reach = scopeOf(batch)}
+        {@const reach = closureScope(batch, activeRooms)}
         <li class="history-row">
           <div>
             <strong>{batch.reason}</strong>
@@ -360,10 +346,25 @@
           (historyOffset = historyPageOffset + delta * HISTORY_PAGE)}
       />
     {/if}
+  {:else if historyLoading}
+    <!-- Two rows and the pager while loading; folds to what loads. -->
+    <p class="sr-only" role="status">正在載入停借紀錄…</p>
+    <ul class="history" aria-hidden="true">
+      {#each [0, 1] as index (index)}
+        <li class="history-row">
+          <!-- The real row's lines, blank, with a bone on each: the same
+               height by construction. -->
+          <div class="bones">
+            <strong>&nbsp;<Bone w={index ? 120 : 160} h={16} /></strong>
+            <span>&nbsp;<Bone w={index ? 300 : 360} h={12} /></span>
+          </div>
+          <Bone w={84} h={36} />
+        </li>
+      {/each}
+    </ul>
+    <PagerBone sizes={false} />
   {:else if !historyError}
-    <p class="note" role="status">
-      {historyLoading ? "正在載入停借紀錄…" : "目前沒有時段停借紀錄。"}
-    </p>
+    <p class="note" role="status">目前沒有時段停借紀錄。</p>
   {/if}
 </section>
 
@@ -579,6 +580,8 @@
   {/snippet}
 </ConfirmModal>
 
+<RoomClosureHistory bind:open={browsing} {rooms} />
+
 {#if releasing}
   <RoomClosureRelease
     batch={releasing}
@@ -628,6 +631,21 @@
   .history {
     list-style: none;
     padding: 0;
+  }
+  .bones {
+    flex: 1;
+    max-width: 360px;
+  }
+  .bones > * {
+    position: relative;
+    display: block;
+  }
+  .bones :global(.bone) {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    max-width: 100%;
+    transform: translateY(-50%);
   }
   .history-row.filler {
     visibility: hidden;
