@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { cubicOut } from "svelte/easing";
   import type { Room } from "#lib/types.ts";
   import Icon from "#lib/components/Icon.svelte";
@@ -45,6 +46,7 @@
     pending = new Set<string>(),
     marked = "",
     building = "",
+    floor = null,
     onbuilding,
     onmark,
     stale = false,
@@ -60,6 +62,8 @@
     marked?: string;
     /** Map code of the building picked as filter. */
     building?: string;
+    /** Floor picked as filter: its plan opens if the building has one. */
+    floor?: number | null;
     onbuilding?: (ref: string | null) => void;
     onmark?: (code: string | null) => void;
     /** The searched window has started: what the map shows is out of date. */
@@ -129,6 +133,19 @@
     return counts;
   });
   const plan = $derived(plans.find((item) => item.id === planId));
+  // A plan shows once its line art is in: rooms drawn first would float on
+  // blank paper until the picture caught up.
+  const readyLines = new SvelteSet<string>();
+  $effect(() => {
+    const url = plan?.lines;
+    if (!url || readyLines.has(url)) return;
+    const image = new Image();
+    const done = () => readyLines.add(url);
+    image.onload = done;
+    image.onerror = done; // no picture: the rooms alone, as with none
+    image.src = url;
+  });
+  const planReady = $derived(!plan?.lines || readyLines.has(plan.lines));
   const markedRoom = $derived(
     marked ? byCode.get(marked.toUpperCase()) : undefined,
   );
@@ -327,6 +344,7 @@
     if (!campus || !frameW) return;
     untrack(() => {
       if (!code) {
+        pointPending = false;
         hideTip();
         return;
       }
@@ -338,14 +356,52 @@
         const shape = campus!.buildings.find((item) => item.ref === ref);
         if (shape) focusBox(shape.box);
       }
+      pointPending = true;
+    });
+  });
+  // The tip points at the marked room once it is drawn: on a plan, that
+  // waits for the line art.
+  let pointPending = $state(false);
+  $effect(() => {
+    if (!pointPending || !planReady) return;
+    untrack(() => {
+      pointPending = false;
       void pointAtMarked();
     });
   });
   $effect(() => {
     const ref = building;
+    const level = floor;
+    const own = plansOf(plans, ref);
     if (!campus || !frameW) return;
     untrack(() => {
-      if (!ref || marked) return;
+      if (marked) return;
+      // Another building picked (or none): its plan, if any, is not this.
+      if (plan && !(ref && plan.building_codes.includes(ref))) {
+        const left = plan.building_codes[0];
+        hideTip();
+        floorsOpen = false;
+        planId = null;
+        if (!ref) {
+          const shape = campus!.buildings.find((item) => item.ref === left);
+          if (shape) focusBox(shape.box, false);
+          return;
+        }
+      }
+      if (!ref) return;
+      // The picked floor's plan, if the building has one; else the building
+      // on the campus (leaving a plan of another floor).
+      const onFloor =
+        level == null ? undefined : own.find((item) => item.floor === level);
+      if (onFloor) {
+        if (planId !== onFloor.id) openPlan(onFloor.id);
+        return;
+      }
+      if (level != null && plan) {
+        hideTip();
+        floorsOpen = false;
+        planId = null;
+      }
       const shape = campus!.buildings.find((item) => item.ref === ref);
       if (!plan && shape) focusBox(shape.box);
     });
@@ -679,134 +735,140 @@
             width={plan.view_box[2]}
             height={plan.view_box[3]}
           />
-          {#if plan.lines}
-            <!-- The traced sign itself: corridors, stairs and doors as drawn;
+          {#if planReady}
+            {#if plan.lines}
+              <!-- The traced sign itself: corridors, stairs and doors as drawn;
                  the rooms on top hide its printed numbers. -->
-            <image
-              class="plan-lines"
-              href={plan.lines}
-              x={plan.view_box[0]}
-              y={plan.view_box[1]}
-              width={plan.view_box[2]}
-              height={plan.view_box[3]}
-              preserveAspectRatio="none"
-            />
-          {:else}
-            {#each plan.shapes.filter((shape) => !closed.includes(shape)) as shape, index (index)}
-              <rect
-                class="base {kindClass(shape.kind)}"
-                x={shape.x}
-                y={shape.y}
-                width={shape.w}
-                height={shape.h}
-                stroke-width={planUnit * 1.5}
+              <image
+                class="plan-lines"
+                href={plan.lines}
+                x={plan.view_box[0]}
+                y={plan.view_box[1]}
+                width={plan.view_box[2]}
+                height={plan.view_box[3]}
+                preserveAspectRatio="none"
               />
-              {#if shape.label && shape.kind !== "room" && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+            {:else}
+              {#each plan.shapes.filter((shape) => !closed.includes(shape)) as shape, index (index)}
+                <rect
+                  class="base {kindClass(shape.kind)}"
+                  x={shape.x}
+                  y={shape.y}
+                  width={shape.w}
+                  height={shape.h}
+                  stroke-width={planUnit * 1.5}
+                />
+                {#if shape.label && shape.kind !== "room" && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+                  <text
+                    class="base-label"
+                    x={shape.x + shape.w / 2}
+                    y={shape.y + shape.h / 2}
+                    font-size={planUnit * 9}>{shape.label}</text
+                  >
+                {/if}
+              {/each}
+            {/if}
+            {#each closed as shape, index (index)}
+              <g
+                class="closed"
+                role="button"
+                tabindex="0"
+                aria-label={closedTip(shape.label)}
+                onpointerenter={(event) =>
+                  !dragged &&
+                  showTip(event.currentTarget, closedTip(shape.label), "info")}
+                onpointerleave={(event) => hideTip(event.currentTarget, "info")}
+                onfocus={(event) =>
+                  showTip(event.currentTarget, closedTip(shape.label), "info")}
+                onblur={(event) => hideTip(event.currentTarget, "info")}
+                onkeydown={(event) =>
+                  keyPick(event, () =>
+                    showTip(
+                      event.currentTarget,
+                      closedTip(shape.label),
+                      "info",
+                    ),
+                  )}
+                onclick={(event) =>
+                  !dragged &&
+                  showTip(event.currentTarget, closedTip(shape.label), "info")}
+              >
+                <rect
+                  x={shape.x}
+                  y={shape.y}
+                  width={shape.w}
+                  height={shape.h}
+                  stroke-width={planUnit * 1.5}
+                />
+                {#if shape.label && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+                  <text
+                    x={shape.x + shape.w / 2}
+                    y={shape.y + shape.h / 2}
+                    font-size={planUnit * 9}>{shape.label}</text
+                  >
+                {/if}
+              </g>
+            {/each}
+            {#each drawn as item (item.code)}
+              <g
+                class="room look-{item.look}"
+                class:marked={item.marked}
+                role="button"
+                tabindex="0"
+                aria-label={roomTip(item)}
+                data-marked={item.marked ? "" : undefined}
+                onclick={(event) => pickRoom(item, event.currentTarget)}
+                onkeydown={(event) =>
+                  keyPick(event, () => pickRoom(item, event.currentTarget))}
+                onpointerenter={(event) =>
+                  !dragged &&
+                  !item.marked &&
+                  showTip(event.currentTarget, roomTip(item), "info")}
+                onpointerleave={(event) =>
+                  !item.marked && hideTip(event.currentTarget, "info")}
+              >
+                <polygon
+                  points={item.points}
+                  style:fill={item.marked
+                    ? undefined
+                    : item.look === "busy"
+                      ? `url(#${uid}-busy)`
+                      : item.look === "wait"
+                        ? `url(#${uid}-wait)`
+                        : undefined}
+                  stroke-width={planUnit * (item.marked ? 4 : 2.5)}
+                />
                 <text
-                  class="base-label"
-                  x={shape.x + shape.w / 2}
-                  y={shape.y + shape.h / 2}
-                  font-size={planUnit * 9}>{shape.label}</text
+                  class="number"
+                  x={item.label[0]}
+                  y={item.label[1]}
+                  stroke-width={planUnit * 4}
+                  font-size={planUnit * 15}>{item.number}</text
                 >
-              {/if}
+                {#if item.look !== "none" && item.look !== "plain"}
+                  <circle
+                    class="lamp"
+                    cx={item.lamp[0]}
+                    cy={item.lamp[1]}
+                    r={planUnit * 5}
+                    stroke-width={planUnit * 1.6}
+                  />
+                {/if}
+              </g>
+            {/each}
+            {#each drawn.filter((item) => item.marked) as item (item.code)}
+              <g
+                class="pin"
+                transform="translate({item.label[0]} {item.label[1] -
+                  planUnit * 11}) scale({planUnit})"
+              >
+                <path
+                  d="M0 0C-9-12-12-17-12-23a12 12 0 1 1 24 0c0 6-3 11-12 23z"
+                />
+                <circle cx="0" cy="-23" r="4.5" />
+              </g>
             {/each}
           {/if}
-          {#each closed as shape, index (index)}
-            <g
-              class="closed"
-              role="button"
-              tabindex="0"
-              aria-label={closedTip(shape.label)}
-              onpointerenter={(event) =>
-                !dragged &&
-                showTip(event.currentTarget, closedTip(shape.label), "info")}
-              onpointerleave={(event) => hideTip(event.currentTarget, "info")}
-              onfocus={(event) =>
-                showTip(event.currentTarget, closedTip(shape.label), "info")}
-              onblur={(event) => hideTip(event.currentTarget, "info")}
-              onkeydown={(event) =>
-                keyPick(event, () =>
-                  showTip(event.currentTarget, closedTip(shape.label), "info"),
-                )}
-              onclick={(event) =>
-                !dragged &&
-                showTip(event.currentTarget, closedTip(shape.label), "info")}
-            >
-              <rect
-                x={shape.x}
-                y={shape.y}
-                width={shape.w}
-                height={shape.h}
-                stroke-width={planUnit * 1.5}
-              />
-              {#if shape.label && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
-                <text
-                  x={shape.x + shape.w / 2}
-                  y={shape.y + shape.h / 2}
-                  font-size={planUnit * 9}>{shape.label}</text
-                >
-              {/if}
-            </g>
-          {/each}
-          {#each drawn as item (item.code)}
-            <g
-              class="room look-{item.look}"
-              class:marked={item.marked}
-              role="button"
-              tabindex="0"
-              aria-label={roomTip(item)}
-              data-marked={item.marked ? "" : undefined}
-              onclick={(event) => pickRoom(item, event.currentTarget)}
-              onkeydown={(event) =>
-                keyPick(event, () => pickRoom(item, event.currentTarget))}
-              onpointerenter={(event) =>
-                !dragged &&
-                !item.marked &&
-                showTip(event.currentTarget, roomTip(item), "info")}
-              onpointerleave={(event) =>
-                !item.marked && hideTip(event.currentTarget, "info")}
-            >
-              <polygon
-                points={item.points}
-                style:fill={item.marked
-                  ? undefined
-                  : item.look === "busy"
-                    ? `url(#${uid}-busy)`
-                    : item.look === "wait"
-                      ? `url(#${uid}-wait)`
-                      : undefined}
-                stroke-width={planUnit * (item.marked ? 4 : 2.5)}
-              />
-              <text
-                class="number"
-                x={item.label[0]}
-                y={item.label[1]}
-                stroke-width={planUnit * 4}
-                font-size={planUnit * 15}>{item.number}</text
-              >
-              {#if item.look !== "none" && item.look !== "plain"}
-                <circle
-                  class="lamp"
-                  cx={item.lamp[0]}
-                  cy={item.lamp[1]}
-                  r={planUnit * 5}
-                  stroke-width={planUnit * 1.6}
-                />
-              {/if}
-            </g>
-          {/each}
-          {#each drawn.filter((item) => item.marked) as item (item.code)}
-            <g
-              class="pin"
-              transform="translate({item.label[0]} {item.label[1] -
-                planUnit * 11}) scale({planUnit})"
-            >
-              <path
-                d="M0 0C-9-12-12-17-12-23a12 12 0 1 1 24 0c0 6-3 11-12 23z"
-              />
-              <circle cx="0" cy="-23" r="4.5" />
-            </g>
-          {/each}
         {:else}
           {#each campus.sea as d, index (index)}<path class="sea" {d} />{/each}
           {#each campus.pitches as d, index (index)}<path
@@ -862,7 +924,9 @@
     {/if}
 
     {#if campus && mapState !== "fallback"}
-      {#if plan}
+      {#if plan && !planReady}
+        <span class="plan-loading" role="status">正在載入平面圖…</span>
+      {:else if plan}
         <span class="note">示意平面・依現場門牌為準</span>
       {:else}
         <div class="compass" role="img" aria-label="北方朝上">
@@ -1100,6 +1164,22 @@
   /* floor plan */
   .plan-ground {
     fill: var(--paper);
+  }
+  .plan-loading {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    padding: 6px 12px 7px;
+    background: var(--paper);
+    border: var(--border) solid var(--board);
+    font-size: 13px;
+    animation: plan-wait 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes plan-wait {
+    from {
+      opacity: 0.55;
+    }
   }
   /* Faint enough that the rooms on top read as the things to pick. */
   .plan-lines {
@@ -1585,7 +1665,8 @@
     .bld {
       transition: none;
     }
-    .stale {
+    .stale,
+    .plan-loading {
       animation: none;
     }
   }

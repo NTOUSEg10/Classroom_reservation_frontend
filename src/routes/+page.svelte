@@ -952,6 +952,7 @@
       pending={pendingIds}
       {marked}
       building={buildingRef}
+      floor={floor === "" ? null : Number(floor)}
       onbuilding={pickFromMap}
       onmark={(code) => (marked = code ?? "")}
       stale={queriedPast && !error && !firstLoad}
