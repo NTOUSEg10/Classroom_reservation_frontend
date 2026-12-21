@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { cubicOut } from "svelte/easing";
   import type { Room } from "#lib/types.ts";
@@ -9,25 +9,26 @@
   import { hideTip, showTip } from "#lib/ui/tip.ts";
   import {
     boxOf,
+    type CampusData,
     centroid,
     clampView,
     fitInset,
     fitView,
     floorLabel,
+    type FloorPlan,
+    labelSize,
     lookText,
+    mergeBadges,
     placeOf,
     plansOf,
     refOfRoom,
-    roomNumber,
     roomLook,
+    type RoomLook,
+    roomNumber,
     scaleLength,
+    type View,
     zoomView,
     zoomWithin,
-    mergeBadges,
-    type CampusData,
-    type FloorPlan,
-    type RoomLook,
-    type View,
   } from "./campus";
   import { loadCampus, loadPlans } from "./data";
   import { holdsRoom, rectOf } from "./planEditor";
@@ -198,16 +199,6 @@
   let floorsOpen = $state(false);
   let floorPick = $state<HTMLElement>();
   let floorList = $state<HTMLElement>();
-  // A long list scrolls: open it with the current floor in sight.
-  $effect(() => {
-    const list = floorList;
-    const current = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!list || !current) return;
-    list.scrollTop = Math.max(
-      0,
-      current.offsetTop + current.offsetHeight + 3 - list.clientHeight,
-    );
-  });
   $effect(() => {
     if (!floorsOpen) return;
     const away = (event: PointerEvent) => {
@@ -234,6 +225,52 @@
       easing: cubicOut,
       css: (t: number) => `opacity: ${t}; transform: scaleY(${0.6 + 0.4 * t})`,
     };
+  }
+  // A list too long for the map scrolls without a scrollbar: ▲ / ▼ rows,
+  // in the board's colours, say there is more and step through it.
+  let floorsMore = $state({ any: false, up: false, down: false });
+  function measureFloors() {
+    const list = floorList;
+    if (!list) return;
+    const end = list.scrollHeight - list.clientHeight;
+    floorsMore = {
+      any: end > 1,
+      up: list.scrollTop > 1,
+      down: list.scrollTop < end - 1,
+    };
+  }
+  // Open with the current floor in sight: once the ▲ / ▼ rows are in, as
+  // they take height from the list (all before the list is painted).
+  async function fitFloors() {
+    const list = floorList;
+    if (!list) return;
+    if (!floorsMore.any && list.scrollHeight - list.clientHeight > 1) {
+      floorsMore = { ...floorsMore, any: true };
+      await tick();
+    }
+    const current = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (current)
+      list.scrollTop = Math.max(
+        0,
+        current.offsetTop + current.offsetHeight + 3 - list.clientHeight,
+      );
+    measureFloors();
+  }
+  $effect(() => {
+    if (floorList) untrack(() => void fitFloors());
+  });
+  // A resized map: the list may now fit, or no longer.
+  $effect(() => {
+    void frameH;
+    if (floorList) requestAnimationFrame(measureFloors);
+  });
+  function stepFloors(direction: 1 | -1) {
+    floorList?.scrollBy({
+      top: direction * floorList.clientHeight * 0.75,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
   }
   function pickFloor(id: string) {
     floorsOpen = false;
@@ -508,6 +545,8 @@
     room?: Room;
     lamp: [number, number];
     label: [number, number];
+    /** The number's font size, fitted to the room. */
+    size: number;
   };
   const drawn = $derived.by((): Drawn[] => {
     if (!plan) return [];
@@ -515,6 +554,7 @@
       const room = byCode.get(code);
       const ref = refOfRoom(code, plan.building_codes) ?? "";
       const [x, y, w, h] = boxOf(points);
+      const number = roomNumber(code, ref);
       const look: Drawn["look"] = !inResults
         ? room
           ? "plain"
@@ -526,13 +566,14 @@
           );
       return {
         code,
-        number: roomNumber(code, ref),
+        number,
         points: points.map((p) => p.join(",")).join(" "),
         look,
         marked: code === marked.toUpperCase(),
         room,
         lamp: [x + Math.min(w, h) * 0.18, y + h - Math.min(w, h) * 0.18],
         label: centroid(points),
+        size: labelSize(number, w, h, planUnit * 15),
       };
     });
   });
@@ -758,12 +799,17 @@
                   height={shape.h}
                   stroke-width={planUnit * 1.5}
                 />
-                {#if shape.label && shape.kind !== "room" && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+                {#if shape.label && shape.kind !== "room"}
                   <text
                     class="base-label"
                     x={shape.x + shape.w / 2}
                     y={shape.y + shape.h / 2}
-                    font-size={planUnit * 9}>{shape.label}</text
+                    font-size={labelSize(
+                      shape.label,
+                      shape.w,
+                      shape.h,
+                      planUnit * 9,
+                    )}>{shape.label}</text
                   >
                 {/if}
               {/each}
@@ -800,11 +846,16 @@
                   height={shape.h}
                   stroke-width={planUnit * 1.5}
                 />
-                {#if shape.label && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+                {#if shape.label}
                   <text
                     x={shape.x + shape.w / 2}
                     y={shape.y + shape.h / 2}
-                    font-size={planUnit * 9}>{shape.label}</text
+                    font-size={labelSize(
+                      shape.label,
+                      shape.w,
+                      shape.h,
+                      planUnit * 9,
+                    )}>{shape.label}</text
                   >
                 {/if}
               </g>
@@ -842,8 +893,8 @@
                   class="number"
                   x={item.label[0]}
                   y={item.label[1]}
-                  stroke-width={planUnit * 4}
-                  font-size={planUnit * 15}>{item.number}</text
+                  stroke-width={item.size * (4 / 15)}
+                  font-size={item.size}>{item.number}</text
                 >
                 {#if item.look !== "none" && item.look !== "plain"}
                   <circle
@@ -936,6 +987,20 @@
           </svg>
         </div>
       {/if}
+      {#snippet floorsStep(direction: 1 | -1)}
+        <!-- For the pointer: keyboard focus scrolls the list by itself. -->
+        <button
+          type="button"
+          class="floors-step"
+          tabindex="-1"
+          aria-hidden="true"
+          disabled={direction < 0 ? !floorsMore.up : !floorsMore.down}
+          onclick={() => stepFloors(direction)}
+          ><svg viewBox="0 0 10 6"
+            ><path d={direction < 0 ? "M1 5L5 1L9 5" : "M1 1L5 5L9 1"} /></svg
+          ></button
+        >
+      {/snippet}
       <!-- One row along the bottom, all sitting on the same line. -->
       <div class="bottom" inert={stale}>
         {#if plan && planFloors.length > 1}
@@ -944,22 +1009,33 @@
               <div
                 class="floors"
                 id="plan-floors"
-                bind:this={floorList}
                 transition:floorsGrow
                 role="group"
                 aria-label="樓層"
                 style:max-height="{Math.max(120, frameH - 120)}px"
               >
-                {#each planFloors as item (item.floor)}
-                  <button
-                    type="button"
-                    aria-pressed={item.id === plan.id}
-                    disabled={!item.id}
-                    title={item.id ? undefined : "這層還沒有平面圖"}
-                    onclick={() => item.id && pickFloor(item.id)}
-                    >{floorLabel(item.floor)}</button
-                  >
-                {/each}
+                {#if floorsMore.any}
+                  {@render floorsStep(-1)}
+                {/if}
+                <div
+                  class="floor-list"
+                  bind:this={floorList}
+                  onscroll={measureFloors}
+                >
+                  {#each planFloors as item (item.floor)}
+                    <button
+                      type="button"
+                      aria-pressed={item.id === plan.id}
+                      disabled={!item.id}
+                      title={item.id ? undefined : "這層還沒有平面圖"}
+                      onclick={() => item.id && pickFloor(item.id)}
+                      >{floorLabel(item.floor)}</button
+                    >
+                  {/each}
+                </div>
+                {#if floorsMore.any}
+                  {@render floorsStep(1)}
+                {/if}
               </div>
             {/if}
             <button
@@ -1384,10 +1460,49 @@
     width: 38px;
     box-sizing: border-box;
     padding: 2px;
-    overflow-y: auto;
-    scrollbar-width: thin;
     background: var(--board);
     transform-origin: bottom;
+  }
+  .floor-list {
+    position: relative; /* offsetTop of its buttons, for scrolling to one */
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .floor-list::-webkit-scrollbar {
+    display: none;
+  }
+  .floors .floors-step {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--paper);
+    cursor: pointer;
+  }
+  .floors .floors-step svg {
+    width: 10px;
+    height: 6px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+  }
+  .floors .floors-step:hover:not(:disabled) {
+    background: var(--board-line);
+  }
+  .floors .floors-step:disabled {
+    border: 0;
+    color: var(--board-line);
+    opacity: 1;
+    cursor: default;
   }
   .floors button {
     flex: none;
