@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, json, message } from "#lib/api.ts";
+  import { get } from "svelte/store";
+  import { api, json, message, session } from "#lib/api.ts";
+  import { recall, remember } from "#lib/recall.ts";
+  import { skeletonTimer } from "#lib/skeleton.ts";
   import { closureScope } from "#lib/closureScope.ts";
   import { autoRefresh } from "#lib/refresh.ts";
   import { addDays, dateInput, formatDateTime, taipeiISO } from "#lib/time.ts";
@@ -18,7 +21,6 @@
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import Field from "#lib/ui/Field.svelte";
   import Pager from "#lib/ui/Pager.svelte";
-  import PagerBone from "#lib/ui/PagerBone.svelte";
   import Select from "#lib/ui/Select.svelte";
   import TimeField from "#lib/ui/TimeField.svelte";
   import { clockOf, DAY_END, DAY_START, STEP } from "#lib/ui/slots.ts";
@@ -62,10 +64,14 @@
       (building) => ({ value: building, label: building }),
     ),
   );
-  let history = $state<RoomClosure[]>([]);
+  // The closures seen last show at once while fresh ones come.
+  const KEPT = "admin:closures";
+  const kept = recall<RoomClosure[]>(get(session)?.user.id, KEPT);
+  let history = $state<RoomClosure[]>(kept ?? []);
   let now = $state(Date.now());
   let historyError = $state("");
-  let historyLoading = $state(true);
+  let historyLoading = $state(!kept);
+  const settleHistory = skeletonTimer();
   let creating = $state(false);
   let busy = $state(false);
   let error = $state("");
@@ -162,9 +168,11 @@
     const current = ++generation;
     try {
       const result = await api<Collection<RoomClosure>>("/admin/room-closures");
+      if (historyLoading) await settleHistory();
       if (current === generation) {
         history = result.items;
         historyError = "";
+        remember(get(session)?.user.id, KEPT, result.items);
       }
     } catch (cause) {
       if (current === generation) historyError = message(cause);
@@ -362,10 +370,10 @@
       />
     {/if}
   {:else if historyLoading}
-    <!-- Two rows and the pager while loading; folds to what loads. -->
+    <!-- One row while loading: closer to an empty list or a short one. -->
     <p class="sr-only" role="status">正在載入停借紀錄…</p>
     <ul class="history" aria-hidden="true">
-      {#each [0, 1] as index (index)}
+      {#each [0] as index (index)}
         <li class="history-row">
           <!-- The real row's lines, blank, with a bone on each: the same
                height by construction. -->
@@ -377,7 +385,6 @@
         </li>
       {/each}
     </ul>
-    <PagerBone sizes={false} />
   {:else if !historyError}
     <p class="note" role="status">目前沒有時段停借紀錄。</p>
   {/if}
