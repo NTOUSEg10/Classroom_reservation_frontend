@@ -29,6 +29,7 @@
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import Toast from "#lib/ui/Toast.svelte";
   import FloatingTip from "#lib/ui/FloatingTip.svelte";
+  import { clipTips } from "#lib/ui/clipTip.ts";
   import { dismissToast, showToast, toastMessage } from "#lib/ui/toast.ts";
   import { afterNavigate } from "$app/navigation";
   import { motion } from "#lib/motion.ts";
@@ -94,6 +95,8 @@
   onMount(() => {
     void initialize();
   });
+  // Text cut short with "…" anywhere shows in full on hover.
+  onMount(() => clipTips());
   // 登出 asks first: it also stops push on this device.
   let confirmLogout = $state(false);
   let loggingOut = $state(false);
