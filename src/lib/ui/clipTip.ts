@@ -1,7 +1,7 @@
 // Text cut short with an ellipsis (table cells, lists, menus) shows in full
 // in the hover tip. One listener for the whole page, so a new table needs
-// nothing; text with a tooltip of its own (tooltipIfClipped) keeps it.
-import { hideTip, showTip, tipOn } from "./tip";
+// nothing; text inside an element with a tooltip of its own keeps that one.
+import { hideTip, ownsTip, showTip } from "./tip";
 
 /** What clippedAt needs of an element: enough to fake in a test. */
 export type Box = {
@@ -34,6 +34,19 @@ export function clippedAt<T extends Box>(
   return null;
 }
 
+/**
+ * Whether `node` or an element above it has a tooltip of its own, which
+ * may say more than the clipped text (WeekSchedule: course and times).
+ */
+export function underOwnTip<T extends Box>(
+  node: T | null,
+  owns: (node: T) => boolean,
+) {
+  for (let item = node; item; item = item.parentElement as T | null)
+    if (owns(item)) return true;
+  return false;
+}
+
 /** The clipped text as one line. */
 export const fullText = (node: Box) =>
   (node.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -55,12 +68,10 @@ export function clipTips(doc: Document = document) {
     );
     if (node === anchor) return;
     drop();
-    if (!node) return;
+    if (!node || underOwnTip(node, ownsTip)) return;
     anchor = node;
     timer = setTimeout(() => {
-      // Its own tooltip (tooltipIfClipped) got there first: leave it.
-      if (anchor === node && !tipOn(node, "info"))
-        showTip(node, fullText(node), "info");
+      if (anchor === node) showTip(node, fullText(node), "info");
     }, DELAY);
   };
   const out = (event: PointerEvent) => {

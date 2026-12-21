@@ -268,6 +268,11 @@ export function checks(
   };
 }
 
+// Elements with a tooltip of their own: the page-wide clipped-text tip
+// (clipTip) leaves them and everything inside them alone.
+const owners = new WeakSet<Element>();
+export const ownsTip = (node: Element) => owners.has(node);
+
 /**
  * Our hover/focus tip in place of a title attribute. Mouse hover waits a
  * moment like a title does; keyboard focus shows it at once.
@@ -279,6 +284,8 @@ export function tooltip(
 ) {
   let current = text;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const own = () => (current ? owners.add(node) : owners.delete(node));
+  own();
   const show = () => {
     if (current && shouldShow()) showTip(node, current, "info");
     else hideTip(node, "info");
@@ -307,11 +314,13 @@ export function tooltip(
   return {
     update(next: string | undefined) {
       current = next;
+      own();
       if (tipOn(node, "info")) show();
     },
     destroy() {
       clearTimeout(timer);
       hideTip(node, "info");
+      owners.delete(node);
       node.removeEventListener("pointerenter", enter);
       node.removeEventListener("pointerleave", leave);
       node.removeEventListener("focus", focus);

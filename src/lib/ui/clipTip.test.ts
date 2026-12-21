@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clippedAt, fullText, type Box } from "./clipTip";
+import { clippedAt, fullText, underOwnTip, type Box } from "./clipTip";
 
 type Node = Box & { overflow: string; parentElement: Node | null };
 const node = (
@@ -47,6 +47,24 @@ describe("clippedAt", () => {
       text: "  ",
     });
     expect(clippedAt(empty, overflowOf)).toBeNull();
+  });
+});
+
+describe("underOwnTip", () => {
+  // WeekSchedule: the block's tooltip holds the course and its times;
+  // the clipped course name inside must not replace it with the name alone.
+  it("sees a tooltip on the clipped element or any element above it", () => {
+    const block = node(null);
+    const row = node(block);
+    const name = node(row, { scroll: 180, client: 120, overflow: "ellipsis" });
+    const owners = new Set<Box>([block]);
+    expect(underOwnTip(name, (item) => owners.has(item))).toBe(true);
+    expect(underOwnTip(block, (item) => owners.has(item))).toBe(true);
+  });
+
+  it("is false when nothing on the way up has a tooltip", () => {
+    const cell = node(node(null), { scroll: 180, client: 120 });
+    expect(underOwnTip(cell, () => false)).toBe(false);
   });
 });
 
