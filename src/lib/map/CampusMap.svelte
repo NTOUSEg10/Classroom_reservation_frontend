@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { cubicOut } from "svelte/easing";
   import type { Room } from "#lib/types.ts";
@@ -199,16 +199,6 @@
   let floorsOpen = $state(false);
   let floorPick = $state<HTMLElement>();
   let floorList = $state<HTMLElement>();
-  // A long list scrolls: open it with the current floor in sight.
-  $effect(() => {
-    const list = floorList;
-    const current = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!list || !current) return;
-    list.scrollTop = Math.max(
-      0,
-      current.offsetTop + current.offsetHeight + 3 - list.clientHeight,
-    );
-  });
   $effect(() => {
     if (!floorsOpen) return;
     const away = (event: PointerEvent) => {
@@ -249,6 +239,27 @@
       down: list.scrollTop < end - 1,
     };
   }
+  // Open with the current floor in sight: once the ▲ / ▼ rows are in, as
+  // they take height from the list (all before the list is painted).
+  async function fitFloors() {
+    const list = floorList;
+    if (!list) return;
+    if (!floorsMore.any && list.scrollHeight - list.clientHeight > 1) {
+      floorsMore = { ...floorsMore, any: true };
+      await tick();
+    }
+    const current = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (current)
+      list.scrollTop = Math.max(
+        0,
+        current.offsetTop + current.offsetHeight + 3 - list.clientHeight,
+      );
+    measureFloors();
+  }
+  $effect(() => {
+    if (floorList) untrack(() => void fitFloors());
+  });
+  // A resized map: the list may now fit, or no longer.
   $effect(() => {
     void frameH;
     if (floorList) requestAnimationFrame(measureFloors);
