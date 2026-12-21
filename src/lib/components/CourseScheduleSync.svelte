@@ -1,22 +1,20 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, json, message } from "#lib/api.ts";
+  import {
+    courseSyncReport,
+    type CourseSyncResult,
+  } from "#lib/courseSyncReport.ts";
   import { addDays, dateInput } from "#lib/time.ts";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import Select from "#lib/ui/Select.svelte";
+  import { showToast } from "#lib/ui/toast.ts";
   import CourseExclusions, {
     excludedDateLines,
   } from "./CourseExclusions.svelte";
 
-  type SyncResult = {
-    term: string;
-    slots: number;
-    unmatched_rooms: number;
-    skipped: number;
-    conflicts: number;
-  };
   type TermDates = { first: string; last: string; excluded: string };
 
   const [year, month] = dateInput().split("-").map(Number);
@@ -109,7 +107,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api<SyncResult>(
+      const result = await api<CourseSyncResult>(
         "/admin/rooms/course-schedule/sync",
         {
           method: "POST",
@@ -122,19 +120,9 @@
           signal: AbortSignal.timeout(90_000),
         },
       );
-      report = [
-        `${Number(result.term.slice(0, 3))} 學年　${result.term.at(-1)} 學期已同步 ${result.slots} 筆節次。`,
-        result.unmatched_rooms
-          ? `有 ${result.unmatched_rooms} 個教室代碼尚未對應到教室清單。`
-          : "",
-        result.skipped
-          ? `有 ${result.skipped} 筆原始資料缺少可用的教室或節次。`
-          : "",
-        result.conflicts
-          ? `有 ${result.conflicts} 筆現有借用與課表重疊，請到管理台查看。`
-          : "",
-      ].join("");
+      report = courseSyncReport(result);
       open = false;
+      showToast("課表同步完成，結果顯示在教室列表上方。");
     } catch (cause) {
       error = message(cause);
     } finally {

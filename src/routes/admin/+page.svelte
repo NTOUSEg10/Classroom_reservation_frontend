@@ -285,7 +285,7 @@
     ),
   );
   // The room list pages in the browser: every room is already loaded.
-  let roomLimit = $state(20);
+  let roomLimit = $state(10);
   let syncReport = $state("");
   let roomOffset = $state(0);
   // Kept on a real page when the list shrinks under it.
@@ -1686,7 +1686,16 @@
           />
         </div>
       </div>
-      {#if syncReport}<p class="note" role="status">{syncReport}</p>{/if}
+      {#if syncReport}
+        <div class="sync-report" role="status">
+          <p>{syncReport}</p>
+          <button
+            type="button"
+            aria-label="關閉同步結果"
+            onclick={() => (syncReport = "")}>×</button
+          >
+        </div>
+      {/if}
       {@render roomPager(true)}
       {#if error}
         {@render loadError()}
@@ -2010,6 +2019,39 @@
     margin: 0;
     font-size: 13px;
     color: var(--text-muted);
+  }
+  .sync-report {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px 12px 12px 16px;
+    border: var(--border) solid var(--board);
+    border-left-width: 6px;
+    background: var(--paper);
+  }
+  .sync-report p {
+    flex: 1;
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .sync-report button {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    background: none;
+    color: var(--board);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .sync-report button:hover {
+    background: var(--gold-pale);
+  }
+  .sync-report button:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: -3px;
   }
   /* Pager, table, notes and the pager again, as one block: the pill's
      sticky range ends with the table. */
