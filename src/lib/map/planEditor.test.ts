@@ -3,6 +3,7 @@ import type { FloorPlan } from "./campus";
 import {
   bodyOf,
   boxesOf,
+  boxText,
   defaultCrop,
   doorNumber,
   draftBoxes,
@@ -238,5 +239,22 @@ describe("zoom", () => {
       x: 200,
       y: 150,
     });
+  });
+});
+
+describe("boxText", () => {
+  it("names a stair, a toilet and the like by their kind", () => {
+    expect(boxText({ kind: "wc", code: "" }, ["INS"])).toBe("廁所");
+    expect(boxText({ kind: "stair", code: "" }, ["INS"])).toBe("樓梯");
+    expect(boxText({ kind: "elev", code: "" }, ["INS"])).toBe("電梯");
+    expect(boxText({ kind: "corridor", code: "" }, ["INS"])).toBe("走廊");
+    expect(boxText({ kind: "entry", code: "" }, ["INS"])).toBe("出入口");
+  });
+
+  it("gives a room its door number, and nothing before it has one", () => {
+    expect(boxText({ kind: "room", code: "INS203" }, ["INS"])).toBe("203");
+    expect(boxText({ kind: "space", code: "INS101" }, ["INS"])).toBe("101");
+    expect(boxText({ kind: "room", code: "" }, ["INS"])).toBe("");
+    expect(boxText({ kind: "closed", code: "" }, ["INS"])).toBe("");
   });
 });
