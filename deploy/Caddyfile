@@ -1,0 +1,76 @@
+# Runs behind Cloudflare Tunnel: cloudflared terminates HTTPS and forwards
+# plain HTTP to 127.0.0.1:1357, which Docker maps to this container's :80.
+{
+	auto_https off
+	admin off
+	servers {
+		# The published port is bound to 127.0.0.1, so the only peer is
+		# cloudflared arriving through the Docker bridge gateway (compose.yaml
+		# pins it). Trusting it keeps X-Forwarded-Proto: https and the visitor's IP.
+		trusted_proxies static 172.28.0.1/32
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+(api) {
+	reverse_proxy api:8000 {
+		# Uvicorn trusts only this container and reads the client from the
+		# last X-Forwarded-For entry, so send just the visitor's IP.
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+:80 {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# SvelteKit emits build-specific script hashes in the HTML CSP meta tag.
+		# Framing needs a response header; a second fetch policy would also need every generated hash.
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+	# Floor plan photos: the browser shrinks them first and the API takes up
+	# to 5 MB; the form encoding adds a little.
+	handle /api/admin/floor-plans/photos {
+		request_body {
+			max_size 6MB
+		}
+		import api
+	}
+	handle /api/* {
+		request_body {
+			max_size 3MB
+		}
+		import api
+	}
+	# Build assets: a missing file is a 404, never the HTML fallback, so a
+	# stale page fails loudly instead of loading HTML as a script.
+	handle /_app/* {
+		root * /srv
+		# Only files that exist: a cached 404 would outlive a rollback.
+		@immutable {
+			path /_app/immutable/*
+			file
+		}
+		@missing {
+			path /_app/immutable/*
+			not file
+		}
+		@mutable not path /_app/immutable/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		# Keep Cloudflare from caching a 404 asked for by a page just deployed.
+		header @missing Cache-Control no-store
+		header @mutable Cache-Control no-cache
+		file_server
+	}
+	# Pages: always revalidate, so a new deployment is picked up on reload.
+	handle {
+		root * /srv
+		header Cache-Control no-cache
+		try_files {path} /200.html
+		file_server
+	}
+}

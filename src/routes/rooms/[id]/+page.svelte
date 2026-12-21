@@ -26,6 +26,7 @@
   import DatePicker from "#lib/ui/DatePicker.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
   import Field from "#lib/ui/Field.svelte";
+  import { parseHeadcount } from "#lib/roomFilter.ts";
   import Light from "#lib/ui/Light.svelte";
   import PageTitle from "#lib/ui/PageTitle.svelte";
   import Segmented from "#lib/ui/Segmented.svelte";
@@ -129,6 +130,8 @@
       if (page.url.searchParams.get("by") === "period")
         params.set("by", "period");
     }
+    const people = page.url.searchParams.get("people");
+    if (parseHeadcount(people)) params.set("people", people!);
     return `/?${params}`;
   });
   const lengths = [
@@ -141,6 +144,8 @@
 
   onMount(() => {
     date = page.url.searchParams.get("date") || date;
+    // The head count the search was filtered by, as the starting 借用人數.
+    attendees = parseHeadcount(page.url.searchParams.get("people")) ?? 1;
     // A day already over (old link, late visit) moves to the next open day.
     let moved = false;
     if (date < dateInput() || (date === dateInput() && todayClosed())) {

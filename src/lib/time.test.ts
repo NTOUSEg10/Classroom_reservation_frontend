@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  addMonths,
   dateInput,
   defaultWindow,
   todayClosed,
@@ -108,5 +109,15 @@ describe("查詢頁預設時段跟著現在時間走", () => {
       start: "08:00",
       end: "10:00",
     });
+  });
+});
+
+describe("addMonths", () => {
+  it("keeps the day, or takes the month's last day", () => {
+    expect(addMonths("2026-12-20", -1)).toBe("2026-11-20");
+    expect(addMonths("2026-03-31", -1)).toBe("2026-02-28");
+    expect(addMonths("2024-02-29", 12)).toBe("2025-02-28");
+    expect(addMonths("2026-01-15", -1)).toBe("2025-12-15");
+    expect(addMonths("2025-12-20", 12)).toBe("2026-12-20");
   });
 });

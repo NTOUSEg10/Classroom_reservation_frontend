@@ -121,11 +121,7 @@
   }
 </script>
 
-<Field
-  label="停課日期（選填）"
-  hint="輸入八位數字，會自動補上「-」並換行。"
-  autoGrow={false}
->
+<Field label="停課日期（選填）" hint="輸入八位數字，會自動補上「-」並換行。">
   <div
     class="excluded-editor"
     role="group"

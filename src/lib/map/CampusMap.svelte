@@ -17,6 +17,7 @@
     placeOf,
     plansOf,
     refOfRoom,
+    roomNumber,
     roomLook,
     scaleLength,
     zoomView,
@@ -28,6 +29,7 @@
     type View,
   } from "./campus";
   import { loadCampus, loadPlans } from "./data";
+  import { holdsRoom, rectOf } from "./planEditor";
 
   // Overlay sizes (px), kept in step with the CSS below.
   const CONTROL_W = 38; // zoom buttons and compass, border included
@@ -468,7 +470,7 @@
           );
       return {
         code,
-        number: code.slice(ref.length),
+        number: roomNumber(code, ref),
         points: points.map((p) => p.join(",")).join(" "),
         look,
         marked: code === marked.toUpperCase(),
@@ -496,6 +498,26 @@
   }
   const kindClass = (kind: string) =>
     kind === "room" || kind === "space" ? "space" : kind;
+  // Rooms not lent out: marked closed, or drawn without a room code.
+  // Drawn over the line art, named on hover or tap.
+  const closed = $derived.by(() => {
+    if (!plan) return [];
+    const placed = plan.rooms.map((room) => rectOf(room.points));
+    return plan.shapes.filter(
+      (shape) =>
+        shape.kind === "closed" ||
+        (holdsRoom(shape.kind) &&
+          !placed.some(
+            (rect) =>
+              Math.abs(rect.x - shape.x) < 1 &&
+              Math.abs(rect.y - shape.y) < 1 &&
+              Math.abs(rect.w - shape.w) < 1 &&
+              Math.abs(rect.h - shape.h) < 1,
+          )),
+    );
+  });
+  const closedTip = (label: string) =>
+    `${label.trim() || "這個空間"}・不開放借用`;
 
   // ---- pan and zoom ----
   const pointers = new Map<number, { x: number; y: number }>();
@@ -651,28 +673,80 @@
         {#if plan}
           <rect
             class="plan-ground"
+            class:lined={!!plan.lines}
             x={plan.view_box[0]}
             y={plan.view_box[1]}
             width={plan.view_box[2]}
             height={plan.view_box[3]}
           />
-          {#each plan.shapes as shape, index (index)}
-            <rect
-              class="base {kindClass(shape.kind)}"
-              x={shape.x}
-              y={shape.y}
-              width={shape.w}
-              height={shape.h}
-              stroke-width={planUnit * 1.5}
+          {#if plan.lines}
+            <!-- The traced sign itself: corridors, stairs and doors as drawn;
+                 the rooms on top hide its printed numbers. -->
+            <image
+              class="plan-lines"
+              href={plan.lines}
+              x={plan.view_box[0]}
+              y={plan.view_box[1]}
+              width={plan.view_box[2]}
+              height={plan.view_box[3]}
+              preserveAspectRatio="none"
             />
-            {#if shape.label && shape.kind !== "room" && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
-              <text
-                class="base-label"
-                x={shape.x + shape.w / 2}
-                y={shape.y + shape.h / 2}
-                font-size={planUnit * 9}>{shape.label}</text
-              >
-            {/if}
+          {:else}
+            {#each plan.shapes.filter((shape) => !closed.includes(shape)) as shape, index (index)}
+              <rect
+                class="base {kindClass(shape.kind)}"
+                x={shape.x}
+                y={shape.y}
+                width={shape.w}
+                height={shape.h}
+                stroke-width={planUnit * 1.5}
+              />
+              {#if shape.label && shape.kind !== "room" && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+                <text
+                  class="base-label"
+                  x={shape.x + shape.w / 2}
+                  y={shape.y + shape.h / 2}
+                  font-size={planUnit * 9}>{shape.label}</text
+                >
+              {/if}
+            {/each}
+          {/if}
+          {#each closed as shape, index (index)}
+            <g
+              class="closed"
+              role="button"
+              tabindex="0"
+              aria-label={closedTip(shape.label)}
+              onpointerenter={(event) =>
+                !dragged &&
+                showTip(event.currentTarget, closedTip(shape.label), "info")}
+              onpointerleave={(event) => hideTip(event.currentTarget, "info")}
+              onfocus={(event) =>
+                showTip(event.currentTarget, closedTip(shape.label), "info")}
+              onblur={(event) => hideTip(event.currentTarget, "info")}
+              onkeydown={(event) =>
+                keyPick(event, () =>
+                  showTip(event.currentTarget, closedTip(shape.label), "info"),
+                )}
+              onclick={(event) =>
+                !dragged &&
+                showTip(event.currentTarget, closedTip(shape.label), "info")}
+            >
+              <rect
+                x={shape.x}
+                y={shape.y}
+                width={shape.w}
+                height={shape.h}
+                stroke-width={planUnit * 1.5}
+              />
+              {#if shape.label && shape.label.length * 9 < (shape.w / planUnit) * 0.9}
+                <text
+                  x={shape.x + shape.w / 2}
+                  y={shape.y + shape.h / 2}
+                  font-size={planUnit * 9}>{shape.label}</text
+                >
+              {/if}
+            </g>
           {/each}
           {#each drawn as item (item.code)}
             <g
@@ -894,6 +968,7 @@
       <li><i class="lg busy"></i>已占用</li>
       <li><i class="lg wait"></i>審核中</li>
       <li><i class="lg nomatch"></i>不符條件</li>
+      {#if closed.length}<li><i class="lg closed"></i>不開放</li>{/if}
       <li><i class="lg mark"></i>標示中</li>
     </ul>
   {/if}
@@ -1025,6 +1100,34 @@
   /* floor plan */
   .plan-ground {
     fill: var(--paper);
+  }
+  /* Faint enough that the rooms on top read as the things to pick. */
+  .plan-lines {
+    opacity: 0.42;
+    pointer-events: none;
+  }
+  .plan-ground.lined {
+    fill: var(--sand);
+  }
+  .closed {
+    cursor: help;
+    outline: none;
+  }
+  .closed rect {
+    fill: var(--line);
+    stroke: var(--line-strong);
+    stroke-dasharray: 4 3;
+  }
+  .closed:hover rect,
+  .closed:focus-visible rect {
+    stroke: var(--gold-line);
+    stroke-dasharray: none;
+  }
+  .closed text {
+    fill: var(--text-muted);
+    text-anchor: middle;
+    dominant-baseline: middle;
+    pointer-events: none;
   }
   .base {
     stroke: var(--line-strong);
@@ -1408,7 +1511,7 @@
     flex-wrap: wrap;
     min-height: 42px;
     box-sizing: border-box;
-    gap: 6px 14px;
+    gap: 6px 10px;
     margin: 0;
     padding: 10px 12px;
     border-top: var(--border) solid var(--board);
@@ -1446,6 +1549,10 @@
   .lg.nomatch {
     background: #ececea;
     border-color: var(--line-strong);
+  }
+  .lg.closed {
+    background: var(--line);
+    border: 1.5px dashed var(--line-strong);
   }
   .lg.mark {
     background: var(--gold);

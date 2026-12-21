@@ -14,7 +14,11 @@
     refreshIdentity,
     updateProfile,
   } from "#lib/api.ts";
-  import type { Eligibility, Profile } from "#lib/types.ts";
+  import type {
+    AcademicAffiliation,
+    Eligibility,
+    Profile,
+  } from "#lib/types.ts";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
@@ -25,6 +29,15 @@
   import { showToast } from "#lib/ui/toast.ts";
   import PushSwitch from "#lib/ui/PushSwitch.svelte";
   import Select from "#lib/ui/Select.svelte";
+
+  interface AffiliationFields {
+    department: string;
+    program: string;
+    year?: number;
+    className: string;
+    departmentError: string;
+    programError: string;
+  }
 
   const departmentSearchKeywords: Record<string, string> = {
     資訊工程學系: "資工 資工系",
@@ -37,19 +50,15 @@
   let eligibility = $state<Eligibility | null>(null);
   let name = $state("");
   let phone = $state("");
-  let department = $state("");
+  let registrationAffiliation = $state(emptyAffiliation());
   let institutionalId = $state("");
 
   let originalProfile = $state<Profile | null>(null);
   let editedName = $state("");
   let editedPhone = $state("");
-  let editedDepartment = $state("");
-  let editedProgram = $state("");
-  let editedYear = $state<number>();
-  let editedClass = $state("");
+  let editedAffiliation = $state(emptyAffiliation());
   let savingProfile = $state(false);
   let profileEditError = $state("");
-  let studyProgramError = $state("");
   const editingProfile = $derived(
     originalProfile !== null && originalProfile.id === $profile?.id,
   );
@@ -63,35 +72,14 @@
       keywords: departmentSearchKeywords[department],
     })),
   );
-  const programs = $derived(
-    departments.includes(editedDepartment)
-      ? $config?.department_programs?.[editedDepartment]
-      : undefined,
-  );
   const staffProgram = $derived($config?.staff_program);
-  const studyProgramOptions = $derived(
-    [...(programs ?? []), ...(staffProgram ? [staffProgram] : [])].map(
-      (program) => ({
-        value: program,
-        label: program,
-      }),
-    ),
-  );
-  const hasStudyYear = $derived(
-    !!editedProgram && editedProgram !== staffProgram,
-  );
-  const validStudyYear = $derived(
-    editedYear !== undefined &&
-      Number.isInteger(editedYear) &&
-      editedYear >= 1 &&
-      editedYear <= 32767,
-  );
   const affiliationChanged = $derived(
     originalProfile !== null &&
-      (editedDepartment !== originalProfile.department ||
-        editedProgram !== (originalProfile.study_program ?? "") ||
-        editedYear !== (originalProfile.study_year ?? undefined) ||
-        editedClass.trim() !== (originalProfile.class_name ?? "")),
+      (editedAffiliation.department !== originalProfile.department ||
+        editedAffiliation.program !== (originalProfile.study_program ?? "") ||
+        editedAffiliation.year !== (originalProfile.study_year ?? undefined) ||
+        editedAffiliation.className.trim() !==
+          (originalProfile.class_name ?? "")),
   );
   const profileChanged = $derived(
     nameChanged || phoneChanged || affiliationChanged,
@@ -125,6 +113,9 @@
     }
   }
   async function register() {
+    if (busy) return;
+    const affiliation = readAffiliation(registrationAffiliation);
+    if (!affiliation) return;
     busy = true;
     try {
       await api("/auth/register", {
@@ -132,7 +123,7 @@
         body: json({
           name: name.trim(),
           phone: phone.trim(),
-          department: department.trim(),
+          affiliation,
           institutional_id: institutionalId.trim(),
         }),
       });
@@ -144,57 +135,79 @@
       busy = false;
     }
   }
+  function emptyAffiliation(): AffiliationFields {
+    return {
+      department: "",
+      program: "",
+      year: undefined,
+      className: "",
+      departmentError: "",
+      programError: "",
+    };
+  }
+
+  function changeDepartment(fields: AffiliationFields, department: string) {
+    if (department === fields.department) return;
+    Object.assign(fields, emptyAffiliation(), { department });
+  }
+
+  function changeStudyProgram(fields: AffiliationFields, program: string) {
+    if (program === fields.program) return;
+    fields.program = program;
+    fields.programError = "";
+    fields.year = undefined;
+    fields.className = "";
+  }
+
+  function readAffiliation(
+    fields: AffiliationFields,
+  ): AcademicAffiliation | undefined {
+    if (!fields.department) {
+      fields.departmentError = "請選擇系所／單位";
+      return;
+    }
+    if (!fields.program) {
+      fields.programError = "請選擇學制";
+      return;
+    }
+    const isStudent = fields.program !== staffProgram;
+    return {
+      department: fields.department,
+      program: fields.program,
+      year: isStudent ? (fields.year ?? null) : null,
+      class_name: isStudent ? fields.className.trim() || null : null,
+    };
+  }
+
   function startProfileEdit() {
     if (!$profile) return;
     originalProfile = $profile;
     editedName = $profile.name;
     editedPhone = $profile.phone;
-    editedDepartment = $profile.department;
-    editedProgram = $profile.study_program ?? "";
-    editedYear = $profile.study_year ?? undefined;
-    editedClass = $profile.class_name ?? "";
+    editedAffiliation = {
+      ...emptyAffiliation(),
+      department: $profile.department,
+      program: $profile.study_program ?? "",
+      year: $profile.study_year ?? undefined,
+      className: $profile.class_name ?? "",
+    };
     profileEditError = "";
-  }
-
-  function resetStudyYear() {
-    editedYear = undefined;
-    editedClass = "";
-  }
-
-  function resetStudyProgram() {
-    studyProgramError = "";
-    editedProgram = "";
-    resetStudyYear();
-  }
-
-  function changeDepartment(department: string) {
-    if (department === editedDepartment) return;
-    editedDepartment = department;
-    resetStudyProgram();
-  }
-
-  function changeStudyProgram(program: string) {
-    if (program === editedProgram) return;
-    editedProgram = program;
-    studyProgramError = "";
-    resetStudyYear();
   }
 
   function closeProfileEdit() {
     originalProfile = null;
     editedName = "";
     editedPhone = "";
-    editedDepartment = "";
-    resetStudyProgram();
+    editedAffiliation = emptyAffiliation();
     profileEditError = "";
   }
 
   async function saveProfile() {
     if (!editingProfile || savingProfile || !profileChanged) return;
-    if (affiliationChanged && !editedProgram) {
-      studyProgramError = "請選擇學制";
-      return;
-    }
+    const affiliation = affiliationChanged
+      ? readAffiliation(editedAffiliation)
+      : undefined;
+    if (affiliationChanged && !affiliation) return;
     const owner = $session?.user.id;
     savingProfile = true;
     profileEditError = "";
@@ -202,14 +215,7 @@
       const saved = await updateProfile({
         name: nameChanged ? editedName.trim() : undefined,
         phone: phoneChanged ? editedPhone.trim() : undefined,
-        affiliation: affiliationChanged
-          ? {
-              department: editedDepartment,
-              program: editedProgram,
-              year: hasStudyYear ? (editedYear ?? null) : null,
-              class_name: hasStudyYear ? editedClass.trim() || null : null,
-            }
-          : undefined,
+        affiliation,
       });
       if (saved) {
         closeProfileEdit();
@@ -240,6 +246,76 @@
 </script>
 
 <svelte:head><title>帳號與基本資料 | 海大教室借用平台</title></svelte:head>
+
+{#snippet affiliationFields(
+  fields: AffiliationFields,
+  disabled: boolean,
+  yearRequired: boolean,
+  pairSelectors = false,
+)}
+  {@const programs = departments.includes(fields.department)
+    ? $config?.department_programs?.[fields.department]
+    : undefined}
+  {@const programOptions = [
+    ...(programs ?? []),
+    ...(staffProgram ? [staffProgram] : []),
+  ].map((program) => ({ value: program, label: program }))}
+  <div class={pairSelectors ? "pair" : "affiliation-selects"}>
+    <Select
+      label="系所／單位"
+      options={departmentOptions}
+      value={fields.department}
+      placeholder={fields.department
+        ? fields.department + "（原有資料）"
+        : "請選擇系所／單位"}
+      disabled={disabled || !departmentOptions.length}
+      searchable
+      visibleRows={5}
+      searchPlaceholder="搜尋系所名稱，例如 資訊或資工"
+      error={fields.departmentError}
+      onchange={(department) => changeDepartment(fields, department)}
+    />
+    <Select
+      label="學制"
+      options={programOptions}
+      value={fields.program}
+      placeholder={programs ? "請選擇學制" : "請先選擇系所／單位"}
+      disabled={disabled || !programs}
+      error={fields.programError}
+      onchange={(program) => changeStudyProgram(fields, program)}
+    />
+  </div>
+  {#if fields.program && fields.program !== staffProgram}
+    {@const validYear =
+      fields.year !== undefined &&
+      Number.isInteger(fields.year) &&
+      fields.year >= 1 &&
+      fields.year <= 32767}
+    <div class="pair">
+      <Field label="年級" hint="填寫實際年級，延畢可填 5 以上。">
+        <input
+          type="number"
+          inputmode="numeric"
+          bind:value={fields.year}
+          min="1"
+          max="32767"
+          step="1"
+          placeholder="例如 5"
+          {disabled}
+          required={yearRequired}
+        />
+      </Field>
+      <Field label="班級（選填）">
+        <input
+          bind:value={fields.className}
+          maxlength="40"
+          placeholder="例如 甲班"
+          disabled={disabled || !validYear}
+        />
+      </Field>
+    </div>
+  {/if}
+{/snippet}
 
 <PageTitle eyebrow="ACCOUNT・帳號" title="帳號與基本資料" />
 
@@ -273,19 +349,19 @@
             void register();
           }}
         >
-          <Field
-            label="學校 Google 信箱"
-            hint="信箱來自 Google 登入，無法在此修改。"
-          >
-            <input
-              type="email"
-              value={$identity.email}
-              readonly
-              disabled
-              autocomplete="email"
-            />
-          </Field>
           <div class="pair">
+            <Field
+              label="學校 Google 信箱"
+              hint="信箱來自 Google 登入，無法在此修改。"
+            >
+              <input
+                type="email"
+                value={$identity.email}
+                readonly
+                disabled
+                autocomplete="email"
+              />
+            </Field>
             <Field label="姓名">
               <input
                 autocomplete="name"
@@ -295,6 +371,8 @@
                 required
               />
             </Field>
+          </div>
+          <div class="pair">
             <Field label="校園證號" hint="學生或教職員證號，6–16 位英數字。">
               <input
                 autocomplete="off"
@@ -306,8 +384,6 @@
                 required
               />
             </Field>
-          </div>
-          <div class="pair">
             <Field label="聯絡電話">
               <input
                 type="tel"
@@ -320,16 +396,8 @@
                 required
               />
             </Field>
-            <Field label="系所 / 單位">
-              <input
-                autocomplete="organization"
-                bind:value={department}
-                minlength="1"
-                maxlength="100"
-                required
-              />
-            </Field>
           </div>
+          {@render affiliationFields(registrationAffiliation, busy, true, true)}
           <div>
             <Button variant="primary" size="lg" type="submit" disabled={busy}
               >{busy ? "正在儲存…" : "完成資料並啟用借用 →"}</Button
@@ -508,53 +576,11 @@
           />
         </Field>
       </div>
-      <Select
-        label="系所／單位"
-        options={departmentOptions}
-        value={editedDepartment}
-        placeholder={editedDepartment
-          ? editedDepartment + "（原有資料）"
-          : "請選擇系所／單位"}
-        disabled={savingProfile || !departmentOptions.length}
-        searchable
-        visibleRows={5}
-        searchPlaceholder="搜尋系所名稱，例如 資訊或資工"
-        onchange={changeDepartment}
-      />
-      <Select
-        label="學制"
-        options={studyProgramOptions}
-        value={editedProgram}
-        placeholder={programs ? "請選擇學制" : "請先選擇系所／單位"}
-        disabled={savingProfile || !programs}
-        error={studyProgramError}
-        onchange={changeStudyProgram}
-      />
-      {#if hasStudyYear}
-        <div class="pair">
-          <Field label="年級" hint="填寫實際年級，延畢可填 5 以上。">
-            <input
-              type="number"
-              inputmode="numeric"
-              bind:value={editedYear}
-              min="1"
-              max="32767"
-              step="1"
-              placeholder="例如 5"
-              disabled={savingProfile}
-              required={affiliationChanged}
-            />
-          </Field>
-          <Field label="班級（選填）">
-            <input
-              bind:value={editedClass}
-              maxlength="40"
-              placeholder="例如 甲班"
-              disabled={savingProfile || !validStudyYear}
-            />
-          </Field>
-        </div>
-      {/if}
+      {@render affiliationFields(
+        editedAffiliation,
+        savingProfile,
+        affiliationChanged,
+      )}
       {#if profileEditError}
         <p class="profile-error" role="alert">{profileEditError}</p>
       {/if}
@@ -612,7 +638,8 @@
     margin: 0;
     color: var(--text-soft);
   }
-  .form {
+  .form,
+  .affiliation-selects {
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -636,7 +663,7 @@
   }
   .pair {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px;
   }
   .facts {

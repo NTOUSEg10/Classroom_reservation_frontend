@@ -1,0 +1,12 @@
+.git
+.github
+.impeccable
+.local
+.svelte-kit
+node_modules
+build
+reports
+test-results
+playwright-report
+.env
+.env.*

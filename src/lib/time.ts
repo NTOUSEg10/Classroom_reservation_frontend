@@ -65,6 +65,14 @@ export function addDays(date: string, days: number) {
     new Date(new Date(`${date}T12:00:00+08:00`).getTime() + days * 86_400_000),
   );
 }
+/** The same day `months` on, or the month's last day if it has no such day. */
+export function addMonths(date: string, months: number) {
+  const [year, month, day] = date.split("-").map(Number);
+  const index = year * 12 + month - 1 + months;
+  const target = { year: Math.floor(index / 12), month: (index % 12) + 1 };
+  const last = new Date(Date.UTC(target.year, target.month, 0)).getUTCDate();
+  return `${String(target.year).padStart(4, "0")}-${String(target.month).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
 
 const OPEN = 8 * 60;
 const CLOSE = 22 * 60;

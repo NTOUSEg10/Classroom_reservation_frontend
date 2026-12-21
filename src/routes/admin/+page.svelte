@@ -48,7 +48,9 @@
     type Problem,
   } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
+  import { skeletonTimer } from "#lib/skeleton.ts";
   import Tabs from "#lib/ui/Tabs.svelte";
+  import FloorPlans from "#lib/map/FloorPlans.svelte";
   import UpdatePill from "#lib/ui/UpdatePill.svelte";
   import PagerBone from "#lib/ui/PagerBone.svelte";
   import { fitRows, skeletonRows, turnPage } from "#lib/ui/paging.ts";
@@ -68,6 +70,7 @@
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
   import RoomClosures from "#lib/components/RoomClosures.svelte";
+  import RoomCreate from "#lib/components/RoomCreate.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
   import { matches } from "#lib/ui/buildings.ts";
   import {
@@ -89,9 +92,9 @@
   } from "#lib/ui/reservationInfo.ts";
   import { shortDate } from "#lib/ui/dates.ts";
 
-  type Tab = "pending" | "keys" | "records" | "users" | "violations" | "maps";
+  type Tab =
+    "pending" | "keys" | "records" | "users" | "violations" | "maps" | "plans";
   type ManagedRoom = Room & {
-    has_map: boolean;
     outstanding_reservations: number;
   };
 
@@ -117,8 +120,10 @@
     "users",
     "violations",
     "maps",
+    "plans",
   ];
   let tab = $state<Tab>(tabFrom(page.url, TAB_IDS, "pending"));
+  let floorPlans = $state<ReturnType<typeof FloorPlans>>();
   let roomFilters = $state(savedReservationRoomFilters());
   let buildings = $state<string[]>([]);
   let batchPickerOpen = $state(false);
@@ -208,10 +213,9 @@
           ],
   );
   const roomColumns: Column[] = [
-    { label: "教室", width: "32%" },
-    { label: "借用狀態", width: "21%" },
-    { label: "圖資", width: "15%" },
-    { label: "操作", width: "32%" },
+    { label: "教室", width: "44%" },
+    { label: "借用狀態", width: "28%" },
+    { label: "操作", width: "28%" },
   ];
 
   // A row shows the purpose and the newest reply; the detail sheet
@@ -281,6 +285,23 @@
         matches(managedRoomFilters.roomQuery, room.name, room.code),
     ),
   );
+  // The room list pages in the browser: every room is already loaded.
+  let roomLimit = $state(10);
+  let syncReport = $state("");
+  let roomOffset = $state(0);
+  // Kept on a real page when the list shrinks under it.
+  const roomPageOffset = $derived(
+    Math.min(
+      roomOffset,
+      Math.max(
+        0,
+        Math.floor((filteredManagedRooms.length - 1) / roomLimit) * roomLimit,
+      ),
+    ),
+  );
+  const pagedManagedRooms = $derived(
+    filteredManagedRooms.slice(roomPageOffset, roomPageOffset + roomLimit),
+  );
   let recordTotal = $state(0);
   let userTotal = $state(0);
   let violationTotal = $state(0);
@@ -344,10 +365,6 @@
       }
     }, 250);
   }
-  let mapRoom = $state("");
-  let mapOpen = $state(false);
-  let file = $state<File | null>(null);
-  let mapError = $state("");
   let confirm = $state<Confirm | null>(null);
   let confirmOpen = $state(false);
   // The open dialog's problem: floated on its confirm button.
@@ -389,7 +406,6 @@
     (record.conflicts ?? []).filter((c) => c.status !== "pending");
   const waitingConflicts = (record: Reservation) =>
     (record.conflicts ?? []).filter((c) => c.status === "pending");
-  const mapRoomInfo = $derived(rooms.find((room) => room.id === mapRoom));
   const rejectReasons = [
     "該時段已核准其他借用",
     "借用人數超過教室容量",
@@ -421,6 +437,7 @@
     { id: "users", label: "使用者" },
     { id: "violations", label: "違規紀錄" },
     { id: "maps", label: "教室管理" },
+    { id: "plans", label: "平面圖" },
   ]);
   const statusOptions = [
     { value: "", label: "所有狀態" },
@@ -487,10 +504,7 @@
   });
   $effect(() => {
     if ($profile?.role === "admin") void load();
-    else {
-      loading = !$ready;
-      mapOpen = false;
-    }
+    else loading = !$ready;
   });
 
   // A handled row slides out and the rest close up. Rows swapped as a whole
@@ -520,6 +534,7 @@
       return { key, kept };
     });
     if (!quiet) loading = !kept;
+    const settle = skeletonTimer();
     filtering = filterChange;
     filterError = "";
     error = "";
@@ -541,6 +556,7 @@
         $session?.user.id === owner &&
         $profile?.role === "admin";
       const snapshot = await fetchTab(filterChange ? 0 : recordOffset);
+      if (loading) await settle();
       if (!valid()) return;
       remember(owner, key, snapshot);
       if (filterChange) recordOffset = 0;
@@ -566,7 +582,7 @@
       ? `admin:users:${limit}:${userOffset}`
       : tab === "violations"
         ? `admin:violations:${limit}:${violationOffset}`
-        : tab === "maps"
+        : tab === "maps" || tab === "plans"
           ? "admin:rooms"
           : `admin:${tab}:${tab === "records" ? filterStatus : tab === "keys" ? `${keyScope}:${keyState}` : reviewCheck}:${limit}:${offset}:${JSON.stringify(roomFilters)}`;
   // The open tab's rows, from the server, at the current page.
@@ -657,7 +673,7 @@
       loading ||
       filtering ||
       filterError ||
-      (error && tab !== "maps") ||
+      (error && tab !== "maps" && tab !== "plans") ||
       busy
     )
       return;
@@ -951,37 +967,6 @@
     }
   }
 
-  function editRoomMap(room: ManagedRoom) {
-    mapRoom = room.id;
-    file = null;
-    mapError = "";
-    mapOpen = true;
-  }
-
-  async function uploadMap() {
-    if (!file || !mapRoomInfo || busy) return;
-    if (
-      !["image/png", "image/webp"].includes(file.type) ||
-      file.size > 2 * 1024 * 1024
-    ) {
-      mapError = "請上傳 2 MB 以內的 PNG 或 WebP 圖檔。";
-      return;
-    }
-    busy = "map";
-    mapError = "";
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      await api(`/admin/rooms/${mapRoom}/map`, { method: "POST", body: form });
-      await load(true);
-      mapOpen = false;
-      showToast("教室圖資已更新。");
-    } catch (cause) {
-      mapError = message(cause);
-    } finally {
-      busy = "";
-    }
-  }
   function runConfirm() {
     if (!confirm) return;
     if (confirm.kind === "status")
@@ -1069,6 +1054,24 @@
     onpage={goPage}
   />
 {/snippet}
+<!-- 教室管理: page size and turns above the room table, turns again
+     at its lower right. -->
+{#snippet roomPager(top: boolean)}
+  <Pager
+    label={top ? "教室列表分頁" : "教室列表分頁（表格下方）"}
+    sizes={top ? PAGE_SIZES : undefined}
+    onsize={(size) => {
+      roomLimit = size;
+      roomOffset = 0;
+    }}
+    offset={roomPageOffset}
+    limit={roomLimit}
+    total={filteredManagedRooms.length}
+    unit="間"
+    disabled={!filteredManagedRooms.length}
+    onpage={(delta) => (roomOffset = roomPageOffset + delta * roomLimit)}
+  />
+{/snippet}
 {#snippet pagerFoot(note: string)}
   <div class="foot">
     {#if note}<p class="note">{note}</p>{/if}
@@ -1134,7 +1137,23 @@
         >{/snippet}
     </EmptyState>
   {:else}
-    <Tabs label="管理項目" {tabs} bind:value={tab} onchange={changeTab} />
+    <Tabs
+      label="管理項目"
+      {tabs}
+      bind:value={
+        () => tab,
+        (next) => {
+          // An unsaved floor plan asks before its tab goes away.
+          const go = () => {
+            tab = next;
+            changeTab();
+          };
+          if (tab === "plans" && next !== tab && floorPlans)
+            floorPlans.leave(go);
+          else go();
+        }
+      }
+    />
 
     {#if listsRecords(tab)}
       <div class="reservation-toolbar" class:with-batch={tab === "pending"}>
@@ -1573,7 +1592,7 @@
           >
             <textarea
               bind:value={violationReason}
-              rows="2"
+              rows="3"
               maxlength="500"
               required
               placeholder="例如：未依時歸還鑰匙"></textarea>
@@ -1681,15 +1700,40 @@
           body="新增的違規及結案情況會保存在這裡。"
         />
       {/if}
+    {:else if tab === "plans"}
+      <FloorPlans bind:this={floorPlans} {rooms} />
     {:else if tab === "maps"}
-      <CourseScheduleSync />
       <RoomClosures {rooms} />
-      <ReservationRoomFilterForm
-        filters={managedRoomFilters}
-        buildings={managedRoomBuildings}
-        disabled={!rooms.length}
-        onapply={(filters) => (managedRoomFilters = filters)}
-      />
+      <div class="room-toolbar">
+        <ReservationRoomFilterForm
+          filters={managedRoomFilters}
+          buildings={managedRoomBuildings}
+          disabled={!rooms.length}
+          onapply={(filters) => {
+            managedRoomFilters = filters;
+            roomOffset = 0;
+          }}
+        />
+        <div class="room-actions">
+          <CourseScheduleSync bind:report={syncReport} />
+          <RoomCreate
+            {rooms}
+            disabled={loading && !rooms.length}
+            oncreated={() => load(true)}
+          />
+        </div>
+      </div>
+      {#if syncReport}
+        <div class="sync-report" role="status">
+          <p>{syncReport}</p>
+          <button
+            type="button"
+            aria-label="關閉同步結果"
+            onclick={() => (syncReport = "")}>×</button
+          >
+        </div>
+      {/if}
+      {@render roomPager(true)}
       {#if error}
         {@render loadError()}
       {:else if loading && !rooms.length}
@@ -1709,7 +1753,7 @@
           <table class="room-table" aria-label="教室管理列表">
             {@render tableHead(roomColumns)}
             <tbody use:motion={{ kind: "results", key: tab }}>
-              {#each filteredManagedRooms as room (room.id)}
+              {#each pagedManagedRooms as room (room.id)}
                 <tr data-motion="item">
                   <th scope="row">
                     <b class="line">{room.name}</b>
@@ -1725,11 +1769,6 @@
                     </span>
                   </td>
                   <td>
-                    <span class="line"
-                      >{room.has_map ? "已設定" : "未設定"}</span
-                    >
-                  </td>
-                  <td>
                     <div class="line box actions">
                       <Button
                         size="sm"
@@ -1738,12 +1777,6 @@
                         onclick={() => ask({ kind: "room-availability", room })}
                         >{room.active ? "暫停借用" : "恢復借用"}</Button
                       >
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy !== ""}
-                        onclick={() => editRoomMap(room)}>編輯圖資</Button
-                      >
                     </div>
                   </td>
                 </tr>
@@ -1751,6 +1784,7 @@
             </tbody>
           </table>
         </div>
+        <div class="foot">{@render roomPager(false)}</div>
       {/if}
     {/if}
   {/if}
@@ -1958,52 +1992,6 @@
   {/if}
 </ConfirmModal>
 
-<ConfirmModal
-  bind:open={mapOpen}
-  eyebrow="MAP・教室圖資"
-  title="編輯教室圖資"
-  confirmLabel={mapRoomInfo?.has_map ? "確認替換" : "上傳圖資"}
-  confirmVariant="board"
-  confirmDisabled={!file || !mapRoomInfo}
-  busy={busy === "map"}
-  cancelLabel="返回"
-  onconfirm={uploadMap}
->
-  {#snippet summary()}
-    <p class="sum"><b>{mapRoomInfo?.code}・{mapRoomInfo?.name}</b></p>
-  {/snippet}
-  {#if mapOpen && mapRoomInfo}
-    {#if mapRoomInfo.map_url}
-      <img
-        class="map-preview"
-        src={mapRoomInfo.map_url}
-        alt={`${mapRoomInfo.name}目前的教室圖資`}
-      />
-    {/if}
-    <Field
-      label="教室圖資"
-      hint="使用經校方確認的平面圖。限 PNG 或 WebP、2 MB 以內。"
-    >
-      <input
-        class="map-file"
-        type="file"
-        accept="image/png,image/webp"
-        disabled={busy === "map"}
-        onchange={(event) => {
-          file = event.currentTarget.files?.[0] ?? null;
-          mapError = "";
-        }}
-      />
-    </Field>
-    {#if mapRoomInfo.has_map}
-      <p class="modal-note">確認後會替換目前的教室圖資。</p>
-    {/if}
-    {#if mapError}
-      <p class="note alarm" role="alert">{mapError}</p>
-    {/if}
-  {/if}
-</ConfirmModal>
-
 {#if batchPickerOpen}
   <BatchReviewPicker
     filters={roomFilters}
@@ -2021,6 +2009,24 @@
   }
   .batch-action {
     white-space: nowrap;
+  }
+  /* 教室管理: filters and the two actions on one row, wrapping as the
+     width runs out; the pages go on the line under it. */
+  .room-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px 16px;
+  }
+  .room-toolbar > :global(.room-filters) {
+    flex: 0 1 auto;
+  }
+  .room-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
   }
   .table-surface {
     position: relative;
@@ -2050,6 +2056,39 @@
     margin: 0;
     font-size: 13px;
     color: var(--text-muted);
+  }
+  .sync-report {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px 12px 12px 16px;
+    border: var(--border) solid var(--board);
+    border-left-width: 6px;
+    background: var(--paper);
+  }
+  .sync-report p {
+    flex: 1;
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .sync-report button {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    background: none;
+    color: var(--board);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .sync-report button:hover {
+    background: var(--gold-pale);
+  }
+  .sync-report button:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: -3px;
   }
   /* Pager, table, notes and the pager again, as one block: the pill's
      sticky range ends with the table. */
@@ -2243,20 +2282,6 @@
     padding: 22px 24px;
     background: var(--paper);
     border: var(--border) solid var(--board);
-  }
-  .map-preview {
-    align-self: flex-start;
-    max-width: 100%;
-    max-height: 220px;
-    object-fit: contain;
-    border: 1px solid var(--line);
-  }
-  .map-file::file-selector-button {
-    margin-inline-end: 10px;
-    padding: 4px 10px;
-    background: var(--board);
-    color: var(--paper);
-    font-weight: 700;
   }
   .card-head {
     display: flex;

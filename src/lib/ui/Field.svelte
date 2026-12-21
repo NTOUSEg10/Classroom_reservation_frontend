@@ -7,7 +7,6 @@
     label,
     hint,
     figure = false,
-    autoGrow = true,
     count,
     children,
   }: {
@@ -15,33 +14,13 @@
     hint?: string;
     /** Use the condensed figure face for numeric inputs. */
     figure?: boolean;
-    autoGrow?: boolean;
     /** Characters typed so far against the limit, shown as x/max. */
     count?: { length: number; max: number };
     children: Snippet;
   } = $props();
-
-  // A textarea grows with its text (no drag handle), up to its max-height.
-  function grow(field: HTMLLabelElement) {
-    $effect(() => {
-      if (!autoGrow) return;
-      const area = field.querySelector("textarea");
-      if (!area) return;
-      const fit = () => {
-        area.style.height = "auto";
-        area.style.height = `${area.scrollHeight + 3}px`;
-      };
-      fit();
-      area.addEventListener("input", fit);
-      return () => {
-        area.removeEventListener("input", fit);
-        area.style.height = "";
-      };
-    });
-  }
 </script>
 
-<label class="field" class:figure-input={figure} use:grow>
+<label class="field" class:figure-input={figure}>
   <span class="field-label">{label}</span>
   {@render children()}
   {#if hint || count}
@@ -87,11 +66,11 @@
       border-color var(--duration-fast) var(--ease-out),
       background var(--duration-fast) var(--ease-out);
   }
-  /* Grows with its text (grow above). */
+  /* Every text area is three lines tall and scrolls past that. */
   .field :global(textarea) {
+    height: calc(3 * 1.5em + 19px);
     resize: none;
     overflow-y: auto;
-    max-height: 240px;
   }
   .field :global(:is(input, select, textarea):focus) {
     outline: none;

@@ -16,11 +16,8 @@ export interface Room {
   equipment: string[];
   latitude?: number;
   longitude?: number;
-  map_x?: number;
-  map_y?: number;
   location_text: string;
   location_verified: boolean;
-  map_url?: string | null;
   active: boolean;
   available?: boolean;
 }
@@ -137,6 +134,9 @@ export type RoomClosureRoom = Pick<
 export type RoomClosure = RoomClosureBlock & {
   rooms: RoomClosureRoom[];
   cancelled_count: number;
+  /** How the rooms were chosen; null on batches from before it was kept. */
+  scope: "all" | "building" | "rooms" | null;
+  scope_building: string | null;
 };
 
 export type RoomSchedule = Collection<Reservation> & {

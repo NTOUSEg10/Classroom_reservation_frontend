@@ -68,8 +68,8 @@ body::-webkit-scrollbar-thumb:hover {
   background: var(--board-muted);
 }
 /* Skeletons stay unseen for their first 200ms (DESIGN.md: a load quicker
-   than that shows none), but already take their room, so nothing shifts
-   when they do show. Reduced motion drops animations: shown at once. */
+   than that shows none; #lib/skeleton.ts keeps a shown one up 400ms more),
+   but already take their room, so nothing shifts when they do show. Reduced motion drops animations: shown at once. */
 @keyframes late {
   from {
     opacity: 0;
