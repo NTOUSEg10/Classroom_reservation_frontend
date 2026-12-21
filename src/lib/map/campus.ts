@@ -66,6 +66,18 @@ export function refOfRoom(code: string, refs: Iterable<string>) {
 export const roomNumber = (code: string, ref: string) =>
   code.slice(ref.length).replace(/^-/, "");
 
+/**
+ * Font size for a label set inside a w × h box: `most` where it fits, else
+ * as large as fits, so a narrow room still shows its number (larger on
+ * zoom). Widths are estimated: CJK a full em, the rest (condensed figures)
+ * a little over half.
+ */
+export function labelSize(text: string, w: number, h: number, most: number) {
+  let ems = 0;
+  for (const char of text) ems += /[\u2e80-\uffff]/.test(char) ? 1 : 0.56;
+  return Math.min(most, (w * 0.86) / Math.max(ems, 1), h * 0.6);
+}
+
 /** Plan and corners of a room, if it has been placed on one. */
 export function placeOf(plans: FloorPlan[], code: string) {
   const upper = code.toUpperCase();

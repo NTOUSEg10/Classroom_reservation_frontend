@@ -3,6 +3,7 @@ import {
   clampView,
   fitInset,
   fitView,
+  labelSize,
   mergeBadges,
   placeOf,
   plansOf,
@@ -178,5 +179,26 @@ describe("fitInset", () => {
     const tight = fitInset([0, 0, 100, 100], 200, 200, {});
     const loose = fitInset([0, 0, 100, 100], 200, 200, {}, 0.1);
     expect(loose.w).toBeCloseTo(tight.w * 1.2);
+  });
+});
+
+describe("labelSize", () => {
+  it("keeps the usual size where the label fits", () => {
+    expect(labelSize("401", 170, 141, 30)).toBe(30);
+  });
+
+  it("shrinks to fit a narrow room rather than drop the label", () => {
+    // 402 on ECG 4F: 53 wide; at 30 the number would spill out.
+    const size = labelSize("402", 53, 142, 30);
+    expect(size).toBeLessThan(30);
+    expect(size * 3 * 0.56).toBeLessThanOrEqual(53 * 0.86 + 1e-9);
+  });
+
+  it("fits a short, wide room by its height", () => {
+    expect(labelSize("413", 300, 20, 30)).toBeCloseTo(12);
+  });
+
+  it("gives Chinese a full em per character", () => {
+    expect(labelSize("廁所", 50, 100, 30)).toBeCloseTo(21.5);
   });
 });
