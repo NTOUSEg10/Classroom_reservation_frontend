@@ -1,14 +1,13 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { api, ApiError, json, message } from "#lib/api.ts";
   import { floorLabel } from "#lib/floor.ts";
   import type { Room } from "#lib/types.ts";
+  import Bone from "#lib/ui/Bone.svelte";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import Field from "#lib/ui/Field.svelte";
   import Hint from "#lib/ui/Hint.svelte";
-  import Segmented from "#lib/ui/Segmented.svelte";
   import Select from "#lib/ui/Select.svelte";
   import { showToast } from "#lib/ui/toast.ts";
   import type { FloorPlan, Point } from "./campus";
@@ -17,7 +16,7 @@
     bodyOf,
     boxesOf,
     defaultCrop,
-    doorNumber,
+    boxText,
     draftBoxes,
     holdsRoom,
     KINDS,
@@ -113,12 +112,6 @@
     h: imageSize[1],
   });
   const zoom = $derived(bounds[2] / view.w);
-  // A saved plan's photo turns out bigger than its crop: show all of it.
-  $effect(() => {
-    const [width, height] = imageSize;
-    if (untrack(() => zoom) <= 1.001)
-      view = { x: 0, y: 0, w: width, h: height };
-  });
   function zoomBy(factor: number, at?: Point) {
     view = zoomView(
       view,
@@ -239,8 +232,14 @@
   );
   let svg = $state<SVGSVGElement>();
   let canvasWidth = $state(0);
-  // Plan units per screen pixel: handles and text keep their screen size.
-  const unit = $derived(canvasWidth ? view.w / canvasWidth : 1);
+  let canvasHeight = $state(0);
+  // Plan units per screen pixel (the photo fits the canvas, either way
+  // round): handles and text keep their screen size.
+  const perPixel = (rect: Rect) =>
+    canvasWidth && canvasHeight
+      ? Math.max(rect.w / canvasWidth, rect.h / canvasHeight)
+      : 1;
+  const unit = $derived(perPixel(view));
 
   type Drag =
     | { mode: "draw"; from: Point; to: Point }
@@ -334,7 +333,7 @@
       const dx = event.clientX - current.from[0];
       const dy = event.clientY - current.from[1];
       if (Math.abs(dx) + Math.abs(dy) > 3) current.moved = true;
-      const scale = current.start.w / Math.max(canvasWidth, 1);
+      const scale = perPixel(current.start);
       view = panView(current.start, bounds, -dx * scale, -dy * scale);
       return;
     }
@@ -445,12 +444,13 @@
     if (index < 0) return;
     remember();
     const box = { ...boxes[index], ...change };
-    // A room's label is its door number unless someone typed another.
+    // The text follows the kind and the room unless someone typed another.
+    const before = boxText(boxes[index], codes);
     if (
-      change.code !== undefined &&
-      (!box.label || box.label === doorNumber(boxes[index].code, codes))
+      (change.code !== undefined || change.kind !== undefined) &&
+      (!box.label || box.label === before)
     )
-      box.label = change.code ? doorNumber(change.code, codes) : "";
+      box.label = boxText(box, codes);
     boxes[index] = box;
   }
 
@@ -508,19 +508,34 @@
         photoUrl = result.url;
         linesUrl = result.lines_url;
       })
-      .catch(() =>
-        showToast("找不到這張平面圖的照片，可以直接編輯框。", "error"),
-      );
+      .catch(() => {
+        photoReady = true;
+        showToast("找不到這張平面圖的照片，可以直接編輯框。", "error");
+      });
   });
+  // The canvas waits for the photo, so boxes do not jump when it arrives.
+  // svelte-ignore state_referenced_locally
+  let photoReady = $state(!photo);
   // A saved plan learns the whole photo's size from the photo itself.
   $effect(() => {
-    if (upload || !photoUrl) return;
+    if (!photoUrl) return;
     const image = new Image();
-    image.onload = () =>
-      (imageSize = [
-        Math.max(image.naturalWidth, imageSize[0]),
-        Math.max(image.naturalHeight, imageSize[1]),
-      ]);
+    image.onerror = () => (photoReady = true);
+    image.onload = () => {
+      photoReady = true;
+      if (upload) return;
+      const [width, height] = imageSize;
+      const next: [number, number] = [
+        Math.max(image.naturalWidth, width),
+        Math.max(image.naturalHeight, height),
+      ];
+      // Until now the crop stood in for the photo: if the whole of that was
+      // in view, show the whole photo now (zoom alone would read it as 120%).
+      const whole =
+        view.x === 0 && view.y === 0 && view.w === width && view.h === height;
+      imageSize = next;
+      if (whole) view = { x: 0, y: 0, w: next[0], h: next[1] };
+    };
     image.src = photoUrl;
   });
   function startCrop(event: PointerEvent, corner: Corner) {
@@ -590,11 +605,31 @@
 
   const kindLabel = (kind: string) =>
     KINDS.find((item) => item.value === kind)?.label ?? kind;
-  const tools = [
-    { value: "select" as const, label: "選取・移動" },
-    { value: "draw" as const, label: "畫框" },
-    { value: "grab" as const, label: "點一下抓房間" },
-    { value: "crop" as const, label: "裁切範圍" },
+  // Icons on a 24-unit grid, stroked.
+  const tools: { value: Tool; label: string; icon: string }[] = [
+    { value: "select", label: "選取", icon: "M6 3l13 7.5-5.5 1.6L11 18z" },
+    { value: "draw", label: "畫框", icon: "M3 8h12v12H3z M19 2v7 M15.5 5.5h7" },
+    {
+      value: "grab",
+      label: "自動抓房",
+      icon: "M10 10l9 3.6-3.8 1.4L13.6 19z M4 9a5 5 0 0 1 5-5 M4 4l1.5 1.5",
+    },
+    { value: "crop", label: "裁切", icon: "M6 2v16h16 M2 6h16v16" },
+  ];
+  const tips = $derived(
+    {
+      select: "點框選取，拖曳移動，拖四個角調整大小。",
+      draw: "在圖上拖曳畫出一個框。",
+      grab: photo
+        ? "點房間裡面，自動框出牆圍起來的範圍。"
+        : "這張平面圖沒有照片，無法自動抓房間。",
+      crop: "首頁只顯示框內的範圍：拖曳框內移動、拖四個角調整，把圖例和標題欄留在外面。",
+    }[tool],
+  );
+  const underlays = [
+    { value: "photo" as const, label: "照片" },
+    { value: "lines" as const, label: "線稿" },
+    { value: "none" as const, label: "無" },
   ];
 </script>
 
@@ -664,23 +699,51 @@
 
   <div class="work">
     <div class="canvas">
-      <div class="toolbar">
-        <Segmented label="工具" options={tools} bind:value={tool} />
+      <div class="rail" role="group" aria-label="工具">
+        {#each tools as item (item.value)}
+          <button
+            type="button"
+            class:on={tool === item.value}
+            aria-pressed={tool === item.value}
+            onclick={() => (tool = item.value)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"
+              ><path d={item.icon} /></svg
+            >
+            <span>{item.label}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="bar">
+        <div class="group">
+          <button
+            type="button"
+            disabled={!undoable}
+            title="Ctrl＋Z"
+            onclick={undo}
+            ><svg viewBox="0 0 24 24" aria-hidden="true"
+              ><path d="M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg
+            >復原</button
+          >
+        </div>
         {#if photo}
-          <Segmented
-            label="底圖"
-            options={[
-              { value: "photo" as const, label: "照片" },
-              { value: "lines" as const, label: "線稿" },
-              { value: "none" as const, label: "無" },
-            ]}
-            bind:value={underlay}
-          />
+          <div class="group" role="group" aria-label="底圖">
+            {#each underlays as item (item.value)}
+              <button
+                type="button"
+                class:on={underlay === item.value}
+                aria-pressed={underlay === item.value}
+                onclick={() => (underlay = item.value)}>{item.label}</button
+              >
+            {/each}
+          </div>
         {/if}
-        <Button size="sm" variant="ghost" disabled={!undoable} onclick={undo}
-          >復原</Button
+        <div
+          class="group zoom"
+          role="group"
+          aria-label="縮放"
+          title="滾輪縮放；拖曳空白處平移（畫框、抓房間時按住空白鍵或滑鼠中鍵拖）"
         >
-        <div class="zoom" role="group" aria-label="縮放">
           <button
             type="button"
             aria-label="縮小"
@@ -694,220 +757,222 @@
             disabled={zoom >= MAX_ZOOM - 0.001}
             onclick={() => zoomBy(1.5)}>＋</button
           >
-          <button
-            type="button"
-            class="fit"
-            disabled={zoom <= 1.001}
-            onclick={fitView}>符合畫面</button
+          <button type="button" disabled={zoom <= 1.001} onclick={fitView}
+            >符合畫面</button
           >
         </div>
       </div>
-      <div
-        class="stage tool-{tool}"
-        class:busy={grabbing}
-        bind:clientWidth={canvasWidth}
-      >
-        <!-- An application widget: it takes focus and handles its own keys. -->
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <svg
-          bind:this={svg}
-          viewBox="{view.x} {view.y} {view.w} {view.h}"
-          role="application"
-          tabindex="0"
-          aria-label="平面圖畫布：Tab 選框，方向鍵移動、Alt＋方向鍵調整大小、Delete 刪除、Ctrl＋Z 復原；＋／－縮放、0 符合畫面，按住空白鍵拖曳平移"
-          class:panning={spaceDown || drag?.mode === "pan"}
-          onkeydown={keydown}
-          onkeyup={(event) => event.key === " " && (spaceDown = false)}
-          onblur={() => (spaceDown = false)}
-          onwheel={wheel}
-          onpointerdown={startCanvas}
-          onpointermove={moveCanvas}
-          onpointerup={endCanvas}
-          onpointercancel={() => (drag = null)}
+      <div class="stage tool-{tool}" class:busy={grabbing}>
+        {#if !photoReady}
+          <div class="loading" role="status" aria-busy="true">
+            <Bone h={0} />
+            <span>載入平面圖照片…</span>
+          </div>
+        {/if}
+        <div
+          class="paper"
+          class:waiting={!photoReady}
+          bind:clientWidth={canvasWidth}
+          bind:clientHeight={canvasHeight}
         >
-          <rect
-            class="ground"
-            x={bounds[0]}
-            y={bounds[1]}
-            width={bounds[2]}
-            height={bounds[3]}
-          />
-          {#if underlayUrl}
-            <image
-              href={underlayUrl}
+          <!-- An application widget: it takes focus and handles its own keys. -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+          <svg
+            bind:this={svg}
+            viewBox="{view.x} {view.y} {view.w} {view.h}"
+            role="application"
+            tabindex="0"
+            aria-label="平面圖畫布：Tab 選框，方向鍵移動、Alt＋方向鍵調整大小、Delete 刪除、Ctrl＋Z 復原；＋／－縮放、0 符合畫面，按住空白鍵拖曳平移"
+            class:panning={spaceDown || drag?.mode === "pan"}
+            onkeydown={keydown}
+            onkeyup={(event) => event.key === " " && (spaceDown = false)}
+            onblur={() => (spaceDown = false)}
+            onwheel={wheel}
+            onpointerdown={startCanvas}
+            onpointermove={moveCanvas}
+            onpointerup={endCanvas}
+            onpointercancel={() => (drag = null)}
+          >
+            <rect
+              class="ground"
               x={bounds[0]}
               y={bounds[1]}
               width={bounds[2]}
               height={bounds[3]}
-              opacity="0.75"
             />
-          {/if}
-          {#each boxes as box (box.key)}
-            <g
-              class="box {box.kind}"
-              class:named={!!box.code}
-              class:needs-code={box.kind === "room" && !box.code}
-              class:selected={box.key === selectedKey}
-              role="button"
-              tabindex={tool === "select" ? 0 : -1}
-              aria-label="{kindLabel(box.kind)} {box.code ||
-                box.label ||
-                '未命名'}"
-              aria-pressed={box.key === selectedKey}
-              onfocus={() => (selectedKey = box.key)}
-              onpointerdown={(event) => startBox(event, box)}
-            >
-              <rect
-                x={box.x}
-                y={box.y}
-                width={box.w}
-                height={box.h}
-                stroke-width={unit * (box.key === selectedKey ? 3 : 2)}
+            {#if underlayUrl}
+              <image
+                href={underlayUrl}
+                x={bounds[0]}
+                y={bounds[1]}
+                width={bounds[2]}
+                height={bounds[3]}
+                opacity="0.75"
               />
-              {#if box.label || box.code}
-                <text
-                  x={box.x + box.w / 2}
-                  y={box.y + box.h / 2}
-                  font-size={Math.min(unit * 14, box.h * 0.4)}
-                  stroke-width={unit * 3}>{box.label || box.code}</text
-                >
-              {/if}
-            </g>
-          {/each}
-          {#if selected && tool === "select"}
-            {#each [["nw", selected.x, selected.y], ["ne", selected.x + selected.w, selected.y], ["se", selected.x + selected.w, selected.y + selected.h], ["sw", selected.x, selected.y + selected.h]] as [corner, cx, cy] (corner)}
-              <!-- Keyboard: Alt + arrows resize the selected box. -->
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <rect
-                class="handle {corner}"
-                x={Number(cx) - unit * 6}
-                y={Number(cy) - unit * 6}
-                width={unit * 12}
-                height={unit * 12}
-                stroke-width={unit * 2}
-                onpointerdown={(event) =>
-                  startCorner(event, selected, corner as Corner)}
-              />
+            {/if}
+            {#each boxes as box (box.key)}
+              <g
+                class="box {box.kind}"
+                class:named={!!box.code}
+                class:needs-code={box.kind === "room" && !box.code}
+                class:selected={box.key === selectedKey}
+                role="button"
+                tabindex={tool === "select" ? 0 : -1}
+                aria-label="{kindLabel(box.kind)} {box.code ||
+                  box.label ||
+                  '未命名'}"
+                aria-pressed={box.key === selectedKey}
+                onfocus={() => (selectedKey = box.key)}
+                onpointerdown={(event) => startBox(event, box)}
+              >
+                <rect
+                  x={box.x}
+                  y={box.y}
+                  width={box.w}
+                  height={box.h}
+                  stroke-width={unit * (box.key === selectedKey ? 3 : 2)}
+                />
+                {#if box.label || box.code}
+                  <text
+                    x={box.x + box.w / 2}
+                    y={box.y + box.h / 2}
+                    font-size={Math.min(unit * 14, box.h * 0.4)}
+                    stroke-width={unit * 3}>{box.label || box.code}</text
+                  >
+                {/if}
+              </g>
             {/each}
-          {/if}
-          <!-- Outside the crop is left off the homepage: dim it. -->
-          <path
-            class="outside"
-            fill-rule="evenodd"
-            d="M0 0H{bounds[2]}V{bounds[3]}H0Z M{crop.x} {crop.y}h{crop.w}v{crop.h}h{-crop.w}Z"
-          />
-          <rect
-            class="crop"
-            class:active={tool === "crop"}
-            x={crop.x}
-            y={crop.y}
-            width={crop.w}
-            height={crop.h}
-            stroke-width={unit * 2}
-          />
-          {#if tool === "crop"}
-            {#each [["nw", crop.x, crop.y], ["ne", crop.x + crop.w, crop.y], ["se", crop.x + crop.w, crop.y + crop.h], ["sw", crop.x, crop.y + crop.h]] as [corner, cx, cy] (corner)}
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <rect
-                class="handle {corner}"
-                x={Number(cx) - unit * 7}
-                y={Number(cy) - unit * 7}
-                width={unit * 14}
-                height={unit * 14}
-                stroke-width={unit * 2}
-                onpointerdown={(event) => startCrop(event, corner as Corner)}
-              />
-            {/each}
-          {/if}
-          {#if drag?.mode === "draw"}
-            {@const rect = spanRect(drag.from, drag.to, bounds)}
+            {#if selected && tool === "select"}
+              {#each [["nw", selected.x, selected.y], ["ne", selected.x + selected.w, selected.y], ["se", selected.x + selected.w, selected.y + selected.h], ["sw", selected.x, selected.y + selected.h]] as [corner, cx, cy] (corner)}
+                <!-- Keyboard: Alt + arrows resize the selected box. -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <rect
+                  class="handle {corner}"
+                  x={Number(cx) - unit * 6}
+                  y={Number(cy) - unit * 6}
+                  width={unit * 12}
+                  height={unit * 12}
+                  stroke-width={unit * 2}
+                  onpointerdown={(event) =>
+                    startCorner(event, selected, corner as Corner)}
+                />
+              {/each}
+            {/if}
+            <!-- Outside the crop is left off the homepage: dim it. -->
+            <path
+              class="outside"
+              fill-rule="evenodd"
+              d="M0 0H{bounds[2]}V{bounds[3]}H0Z M{crop.x} {crop.y}h{crop.w}v{crop.h}h{-crop.w}Z"
+            />
             <rect
-              class="drawing"
-              x={rect.x}
-              y={rect.y}
-              width={rect.w}
-              height={rect.h}
+              class="crop"
+              class:active={tool === "crop"}
+              x={crop.x}
+              y={crop.y}
+              width={crop.w}
+              height={crop.h}
               stroke-width={unit * 2}
             />
-          {/if}
-        </svg>
+            {#if tool === "crop"}
+              {#each [["nw", crop.x, crop.y], ["ne", crop.x + crop.w, crop.y], ["se", crop.x + crop.w, crop.y + crop.h], ["sw", crop.x, crop.y + crop.h]] as [corner, cx, cy] (corner)}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <rect
+                  class="handle {corner}"
+                  x={Number(cx) - unit * 7}
+                  y={Number(cy) - unit * 7}
+                  width={unit * 14}
+                  height={unit * 14}
+                  stroke-width={unit * 2}
+                  onpointerdown={(event) => startCrop(event, corner as Corner)}
+                />
+              {/each}
+            {/if}
+            {#if drag?.mode === "draw"}
+              {@const rect = spanRect(drag.from, drag.to, bounds)}
+              <rect
+                class="drawing"
+                x={rect.x}
+                y={rect.y}
+                width={rect.w}
+                height={rect.h}
+                stroke-width={unit * 2}
+              />
+            {/if}
+          </svg>
+        </div>
       </div>
-      <p class="note">
-        滾輪或右上角按鈕縮放；拖曳空白處平移（畫框、抓房間時按住空白鍵或用滑鼠中鍵拖）。
-      </p>
-      <p class="note">
-        {#if tool === "crop"}
-          首頁只顯示框內的範圍：拖曳框內移動，拖四個角調整。把圖例、標題欄留在外面。
-        {:else if tool === "draw"}
-          在圖上拖曳畫出一個框。
-        {:else if tool === "grab"}
-          {photo
-            ? "點房間裡面，自動框出牆圍起來的範圍。"
-            : "這張平面圖沒有照片，無法自動抓房間。"}
-        {:else}
-          點框選取，拖曳移動，拖四個角調整大小。
-        {/if}
-      </p>
+      <p class="note tip">{tips}</p>
     </div>
 
-    <aside class="inspector">
-      {#if selected}
-        <h3>
-          {kindLabel(selected.kind)}{selected.code ? `・${selected.code}` : ""}
-        </h3>
-        <Select
-          label="種類"
-          options={KINDS}
-          value={selected.kind}
-          onchange={(kind) =>
-            edit(holdsRoom(kind) ? { kind } : { kind, code: "" })}
-        />
-        {#if holdsRoom(selected.kind)}
+    <div class="side">
+      <aside class="inspector">
+        {#if selected}
+          <h3>
+            {kindLabel(selected.kind)}{selected.code
+              ? `・${selected.code}`
+              : ""}
+          </h3>
           <Select
-            label="對應教室"
-            options={codeOptions(selected.code)}
-            value={selected.code}
-            searchable
-            emptyText={codes.length ? "這些系館沒有其他教室" : "請先選擇系館"}
-            onchange={(code) => edit({ code })}
+            label="種類"
+            options={KINDS}
+            value={selected.kind}
+            onchange={(kind) =>
+              edit(holdsRoom(kind) ? { kind } : { kind, code: "" })}
           />
+          {#if holdsRoom(selected.kind)}
+            <Select
+              label="對應教室"
+              options={codeOptions(selected.code)}
+              value={selected.code}
+              searchable
+              emptyText={codes.length ? "這些系館沒有其他教室" : "請先選擇系館"}
+              onchange={(code) => edit({ code })}
+            />
+          {/if}
+          <Field label="圖上文字">
+            <input
+              value={selected.label}
+              maxlength="40"
+              onchange={(event) => edit({ label: event.currentTarget.value })}
+            />
+          </Field>
+          <div class="actions">
+            <Button
+              size="sm"
+              variant="danger"
+              onclick={() => remove(selected.key)}>刪除這個框</Button
+            >
+          </div>
+        {:else}
+          <h3>{boxes.length} 個框</h3>
+          <dl class="count">
+            <div>
+              <dt>已對應教室</dt>
+              <dd>{placed.size}</dd>
+            </div>
+            {#if unnamed}<div>
+                <dt>教室框待對應</dt>
+                <dd>{unnamed}</dd>
+              </div>{/if}
+          </dl>
+          <Hint>自動框是草稿：刪多補漏，再對應教室。</Hint>
+          <details class="more">
+            <summary>說明</summary>
+            <p>
+              沒對應教室的教室框、種類設成「不開放借用」的框，首頁會顯示成灰色的不開放借用空間。廁所、大廳常要手動補框；走廊、樓梯看底圖線稿就好，可以不框。
+            </p>
+          </details>
         {/if}
-        <Field label="圖上文字">
-          <input
-            value={selected.label}
-            maxlength="40"
-            onchange={(event) => edit({ label: event.currentTarget.value })}
-          />
-        </Field>
-        <div class="actions">
-          <Button
-            size="sm"
-            variant="danger"
-            onclick={() => remove(selected.key)}>刪除這個框</Button
-          >
-        </div>
-      {:else}
-        <h3>{boxes.length} 個框</h3>
-        <p class="count">
-          已對應 <b>{placed.size}</b> 間教室{#if unnamed}・<span class="alarm"
-              >{unnamed} 個教室框還沒對應</span
-            >{/if}
-        </p>
-        <Hint>
-          自動框出的只是草稿：請刪掉多的、補上漏的（廁所、大廳常需手動），再逐一選擇對應的教室代碼。沒對應代碼的教室框、和種類設成「不開放借用」的框，首頁會顯示成灰色的不開放借用空間；走廊、樓梯等直接看底圖線稿，不必框。
-        </Hint>
-      {/if}
-    </aside>
+      </aside>
+      <footer>
+        {#if error}<p class="note alarm" role="alert">{error}</p>{/if}
+        <Button variant="ghost" disabled={busy} onclick={cancel}>取消</Button>
+        <Button variant="board" disabled={busy} onclick={save}
+          >{busy ? "儲存中…" : "儲存平面圖"}</Button
+        >
+      </footer>
+    </div>
   </div>
-
-  <footer>
-    {#if error}<p class="note alarm" role="alert">{error}</p>{/if}
-    <span class="spacer"></span>
-    <Button variant="ghost" disabled={busy} onclick={cancel}>取消</Button>
-    <Button variant="board" disabled={busy} onclick={save}
-      >{busy ? "儲存中…" : "儲存平面圖"}</Button
-    >
-  </footer>
 </section>
 
 <ConfirmModal
@@ -980,19 +1045,78 @@
   }
   .work {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 16px;
-    align-items: start;
+    grid-template-columns: 72px minmax(0, 1fr) 300px;
+    grid-template-areas:
+      ". bar side"
+      "rail stage side"
+      ". tip .";
+    gap: 8px 12px;
   }
   .canvas {
-    display: grid;
-    gap: 8px;
+    display: contents;
   }
-  .toolbar {
+  /* The buttons sit level with the canvas's bottom edge. */
+  .side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-left: 4px;
+  }
+  .rail {
+    grid-area: rail;
+    display: flex;
+    flex-direction: column;
+    align-self: start;
+    border: var(--border) solid var(--board);
+    background: var(--paper);
+  }
+  .rail button {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 10px 2px 8px;
+    border: 0;
+    background: none;
+    color: var(--board);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .rail button + button {
+    border-top: 1px solid var(--line);
+  }
+  .rail svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rail button:hover:not(.on) {
+    background: var(--gold-pale);
+  }
+  .rail button.on {
+    background: var(--board);
+    color: var(--paper);
+    box-shadow: inset 4px 0 0 var(--gold);
+  }
+  .rail button:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: -3px;
+  }
+  .bar {
+    grid-area: bar;
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: 8px 12px;
     align-items: center;
+  }
+  .tip {
+    grid-area: tip;
   }
   .toggle {
     display: inline-flex;
@@ -1001,8 +1125,10 @@
     font-size: 14px;
   }
   .stage {
+    position: relative;
+    grid-area: stage;
     border: var(--border) solid var(--board);
-    background: var(--paper);
+    background: var(--sand);
     touch-action: none;
     user-select: none;
   }
@@ -1024,36 +1150,57 @@
   .stage svg.panning:active {
     cursor: grabbing;
   }
-  .zoom {
+  /* One height for everything above the canvas. */
+  .group {
     display: inline-flex;
     align-items: stretch;
-    margin-left: auto;
+    height: 36px;
     border: var(--border) solid var(--board);
     background: var(--paper);
   }
-  .zoom button {
+  .zoom {
+    margin-left: auto;
+  }
+  .group button {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
     min-width: 36px;
-    min-height: 34px;
+    padding: 0 12px;
     border: 0;
     background: none;
     color: var(--board);
-    font-size: 18px;
+    font: inherit;
+    font-size: 14px;
     font-weight: 700;
     cursor: pointer;
   }
-  .zoom button.fit {
-    padding: 0 10px;
-    border-left: var(--border) solid var(--board);
-    font-size: 14px;
+  .group button + button,
+  .group output + button {
+    border-left: 1px solid var(--line);
   }
-  .zoom button:hover:not(:disabled) {
+  .group button.on {
+    background: var(--board);
+    color: var(--paper);
+  }
+  .group button:hover:not(:disabled, .on) {
     background: var(--gold-pale);
   }
-  .zoom button:focus-visible {
+  .group button:focus-visible {
     outline: 3px solid var(--gold-line);
     outline-offset: -3px;
   }
-  .zoom button:disabled {
+  .group svg {
+    width: 16px;
+    height: 16px;
+    margin-right: 4px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .group button:disabled {
     color: var(--text-muted);
     cursor: not-allowed;
   }
@@ -1062,13 +1209,39 @@
     place-items: center;
     min-width: 52px;
     font-family: var(--font-figure);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
   }
-  svg {
+  /* A fixed height (the window, less the bars), whatever the photo's shape:
+     nothing jumps when the photo arrives. The photo is centred in it. */
+  .paper {
+    height: clamp(360px, calc(100dvh - 220px), 960px);
+  }
+  .paper.waiting {
+    visibility: hidden;
+  }
+  .loading {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+  }
+  .loading :global(.bone) {
+    position: absolute;
+    inset: 0;
+    height: 100% !important;
+  }
+  .loading span {
+    position: relative;
+    color: var(--text-muted);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .paper svg {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
   }
   .ground {
     fill: var(--sand);
@@ -1172,7 +1345,31 @@
     font-size: 18px;
   }
   .count {
+    display: grid;
+    gap: 4px;
     margin: 0;
+  }
+  .count div {
+    display: flex;
+    justify-content: space-between;
+  }
+  .count dd {
+    margin: 0;
+    font-family: var(--font-figure);
+    font-weight: 700;
+  }
+  .more {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .more summary {
+    color: var(--board);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .more p {
+    margin: 6px 0 0;
+    line-height: 1.6;
   }
   .actions {
     display: flex;
@@ -1182,10 +1379,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    justify-content: flex-end;
     align-items: center;
+    margin-top: auto;
   }
-  .spacer {
-    flex: 1;
+  footer .alarm {
+    flex-basis: 100%;
   }
   .note {
     margin: 0;
@@ -1198,15 +1397,39 @@
   .narrow {
     display: none;
   }
+  @media (max-width: 960px) {
+    .meta {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .work {
+      grid-template-columns: 72px minmax(0, 1fr);
+      grid-template-areas:
+        ". bar"
+        "rail stage"
+        ". tip"
+        "side side";
+    }
+    .side {
+      margin-left: 0;
+    }
+  }
   @media (max-width: 640px) {
     .narrow {
       display: block;
     }
-  }
-  @media (max-width: 960px) {
-    .meta,
     .work {
       grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "rail" "bar" "stage" "tip" "side";
+    }
+    .rail {
+      flex-direction: row;
+    }
+    .rail button {
+      flex: 1;
+    }
+    .rail button + button {
+      border-top: 0;
+      border-left: 1px solid var(--line);
     }
   }
 </style>

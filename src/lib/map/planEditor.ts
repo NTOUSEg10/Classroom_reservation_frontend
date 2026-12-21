@@ -163,6 +163,28 @@ export function doorNumber(code: string, buildingCodes: string[]) {
   return ref ? code.slice(ref.length).replace(/^-/, "") : code;
 }
 
+/** Kinds whose box says what it is: a stair is marked 樓梯 on the plan. */
+const NAMED: Partial<Record<ShapeKind, string>> = {
+  wc: "廁所",
+  stair: "樓梯",
+  elev: "電梯",
+  corridor: "走廊",
+  entry: "出入口",
+};
+
+/**
+ * The text a box gets unless someone typed another: its kind's name, or for
+ * a room the door number of the room it stands for.
+ */
+export function boxText(
+  box: Pick<Box, "kind" | "code">,
+  buildingCodes: string[],
+) {
+  return (
+    NAMED[box.kind] ?? (box.code ? doorNumber(box.code, buildingCodes) : "")
+  );
+}
+
 const MIN_SIDE = 8;
 
 /** A box dragged out from one point to another, kept inside the plan. */
