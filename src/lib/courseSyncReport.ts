@@ -1,3 +1,10 @@
+import { refOfRoom } from "#lib/map/campus.ts";
+import {
+  OFFICIAL_CODES,
+  buildingOptions,
+  floorFromNumber,
+} from "#lib/ui/buildings.ts";
+
 export type CourseSyncResult = {
   term: string;
   slots: number;
@@ -10,33 +17,67 @@ export type CourseSyncResult = {
   conflicts: number;
 };
 
-// Codes listed by name before the rest are only counted.
-export const LISTED_CODES = 30;
+/** 1152 → 115 學年度第 2 學期 */
+export function termLabel(term: string) {
+  return `${Number(term.slice(0, 3))} 學年度第 ${term.at(-1)} 學期`;
+}
 
-/** What a course sync did, as the line shown under the admin toolbar. */
-export function courseSyncReport(result: CourseSyncResult) {
-  const term = `${Number(result.term.slice(0, 3))} 學年　${result.term.at(-1)} 學期`;
-  const changes =
-    result.added || result.removed
-      ? `新增 ${result.added} 筆、移除 ${result.removed} 筆、不變 ${result.unchanged} 筆。`
-      : "與上次同步相同，沒有異動。";
-  const codes = result.unmatched_codes.slice(0, LISTED_CODES);
-  const more = result.unmatched_rooms - codes.length;
-  const unmatched = result.unmatched_rooms
-    ? `課表上有 ${result.unmatched_rooms} 個教室代碼不在教室清單裡：${codes
-        .map((item) => `${item.code}（${item.slots} 節）`)
-        .join(
-          "、",
-        )}${more > 0 ? `，另有 ${more} 個` : ""}。這些課不會擋任何教室的借用；若其中有清單裡的教室只是代碼寫法不同，請把代碼改成一致，否則那間教室上課時也能被借走。`
-    : "";
-  return [
-    `${term}已同步 ${result.slots} 筆節次：${changes}`,
-    unmatched,
-    result.skipped
-      ? `有 ${result.skipped} 筆原始資料缺少可用的教室或節次。`
-      : "",
-    result.conflicts
-      ? `有 ${result.conflicts} 筆現有借用與課表重疊，請到管理台查看。`
-      : "",
-  ].join("");
+/** A course's room code the room list lacks, as a room to add. */
+export type MissingRoom = {
+  code: string;
+  slots: number;
+  /** The building its code reads as, if any. */
+  building?: string;
+  /** The code after the building's: GH1111 → 111, LIB2F → 2F. */
+  number: string;
+  floor: number;
+  /** The floor was read off the number, not assumed. */
+  floorKnown: boolean;
+};
+
+type Placed = { code: string; building: string };
+
+/**
+ * The codes no room carries, read as rooms: the building from the code's
+ * prefix (the room list's own codes, then the campus map's), the floor from
+ * the number after it. Codes already in the list are left out, so the list
+ * shrinks as rooms are added.
+ */
+export function missingRooms(
+  codes: CourseSyncResult["unmatched_codes"],
+  rooms: Placed[],
+  campusNames: Record<string, string> = {},
+): MissingRoom[] {
+  const taken = new Set(rooms.map((room) => room.code.trim().toUpperCase()));
+  const byRef = new Map<string, string>();
+  for (const option of buildingOptions(rooms))
+    if (option.hint && !byRef.has(option.hint))
+      byRef.set(option.hint, option.value);
+  for (const [ref, name] of Object.entries(campusNames))
+    if (!byRef.has(ref)) byRef.set(ref, name);
+  const refs = new Set([...OFFICIAL_CODES, ...byRef.keys()]);
+  return codes
+    .filter((item) => !taken.has(item.code.trim().toUpperCase()))
+    .map((item) => {
+      const code = item.code.trim().toUpperCase();
+      const ref = refOfRoom(code, refs);
+      const building = ref ? byRef.get(ref) : undefined;
+      const number = ref && building ? code.slice(ref.length) : code;
+      const floor = floorOf(number);
+      return {
+        code,
+        slots: item.slots,
+        building,
+        number,
+        floor: floor ?? 1,
+        floorKnown: floor !== undefined,
+      };
+    });
+}
+
+/** 813 → 8, B18 → B1, 2F → 2. */
+function floorOf(number: string) {
+  const named = /^(B?)(\d{1,2})F$/i.exec(number);
+  if (named) return (named[1] ? -1 : 1) * Number(named[2]) || undefined;
+  return floorFromNumber(number);
 }

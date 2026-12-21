@@ -1,59 +1,75 @@
 import { describe, expect, it } from "vitest";
-import {
-  LISTED_CODES,
-  courseSyncReport,
-  type CourseSyncResult,
-} from "./courseSyncReport";
+import { missingRooms, termLabel } from "./courseSyncReport";
 
-const result = (changes: Partial<CourseSyncResult> = {}): CourseSyncResult => ({
-  term: "1152",
-  slots: 4,
-  added: 2,
-  removed: 2,
-  unchanged: 2,
-  unmatched_rooms: 0,
-  unmatched_codes: [],
-  skipped: 0,
-  conflicts: 0,
-  ...changes,
+const rooms = [
+  { code: "GH1101", building: "綜合一館" },
+  { code: "GH1102", building: "綜合一館" },
+  { code: "ECG301", building: "電資暨綜合教學大樓" },
+  { code: "INS201", building: "資訊工程學系館" },
+  { code: "SPF101", building: "延平技術大樓" },
+];
+const codes = (...items: string[]) =>
+  items.map((code, index) => ({ code, slots: index + 1 }));
+
+describe("termLabel", () => {
+  it("reads the term code", () => {
+    expect(termLabel("1152")).toBe("115 學年度第 2 學期");
+  });
 });
 
-describe("courseSyncReport", () => {
-  it("tells what the sync changed", () => {
-    expect(courseSyncReport(result())).toBe(
-      "115 學年　2 學期已同步 4 筆節次：新增 2 筆、移除 2 筆、不變 2 筆。",
-    );
+describe("missingRooms", () => {
+  it("reads the building and floor off the code", () => {
+    expect(missingRooms(codes("GH1111", "ECG813"), rooms)).toEqual([
+      {
+        code: "GH1111",
+        slots: 1,
+        building: "綜合一館",
+        number: "111",
+        floor: 1,
+        floorKnown: true,
+      },
+      {
+        code: "ECG813",
+        slots: 2,
+        building: "電資暨綜合教學大樓",
+        number: "813",
+        floor: 8,
+        floorKnown: true,
+      },
+    ]);
   });
 
-  it("says so when a resync changed nothing", () => {
+  it("reads basements and floors written out", () => {
+    const [basement, written] = missingRooms(codes("INSB18", "INS2F"), rooms);
+    expect(basement).toMatchObject({ number: "B18", floor: -1 });
+    expect(written).toMatchObject({ number: "2F", floor: 2 });
+  });
+
+  it("knows a building by the room list's own codes", () => {
+    expect(missingRooms(codes("SPF007"), rooms)[0]).toMatchObject({
+      building: "延平技術大樓",
+      number: "007",
+      floor: 1,
+      floorKnown: false,
+    });
+  });
+
+  it("falls back on the campus map's name", () => {
     expect(
-      courseSyncReport(result({ added: 0, removed: 0, unchanged: 4 })),
-    ).toContain("與上次同步相同，沒有異動。");
+      missingRooms(codes("NAV703"), rooms, { NAV: "商船大樓" })[0],
+    ).toMatchObject({ building: "商船大樓", number: "703", floor: 7 });
   });
 
-  it("names the codes no room carries", () => {
-    const report = courseSyncReport(
-      result({
-        unmatched_rooms: 2,
-        unmatched_codes: [
-          { code: "ZZZ999", slots: 2 },
-          { code: "YYY888", slots: 1 },
-        ],
-      }),
-    );
-    expect(report).toContain("課表上有 2 個教室代碼不在教室清單裡");
-    expect(report).toContain("ZZZ999（2 節）、YYY888（1 節）。");
+  it("leaves the building open when the code names none", () => {
+    expect(missingRooms(codes("104B", "TEC207"), rooms)).toMatchObject([
+      { code: "104B", building: undefined, number: "104B", floor: 1 },
+      { code: "TEC207", building: undefined, number: "TEC207" },
+    ]);
   });
 
-  it("counts the codes past the listed ones", () => {
-    const codes = Array.from({ length: LISTED_CODES + 3 }, (_, index) => ({
-      code: `C${index}`,
-      slots: 1,
-    }));
-    const report = courseSyncReport(
-      result({ unmatched_rooms: codes.length, unmatched_codes: codes }),
-    );
-    expect(report).toContain(`C${LISTED_CODES - 1}（1 節），另有 3 個。`);
-    expect(report).not.toContain(`C${LISTED_CODES}（`);
+  it("drops codes the list now has", () => {
+    expect(
+      missingRooms(codes("GH1111", "gh1102"), rooms).map((room) => room.code),
+    ).toEqual(["GH1111"]);
   });
 });
