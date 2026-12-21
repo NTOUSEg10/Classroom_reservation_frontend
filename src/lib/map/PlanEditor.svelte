@@ -235,6 +235,8 @@
     const ref = codes[0] ?? "";
     return {
       building: ref && nameOf(ref) !== ref ? nameOf(ref) : undefined,
+      // The plan's own code, as its other rooms (EE2 + 109 → EE2109).
+      prefix: ref || undefined,
       number: box.label.trim(),
       floor,
     };

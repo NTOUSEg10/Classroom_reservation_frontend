@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  OFFICIAL_CODES,
   buildingCode,
   buildingOptions,
   floorFromNumber,
@@ -14,6 +16,24 @@ describe("buildingCode", () => {
   });
   it("falls back to the commonest room-code prefix", () => {
     expect(buildingCode("工學院", ["ENG-201", "eng-305", "LAB-1"])).toBe("ENG");
+  });
+  it("uses the official code a room code starts with, not its letters", () => {
+    expect(buildingCode("電機二館", ["EE2207", "EE2109"])).toBe("EE2");
+    expect(roomCodeFor(buildingCode("電機二館", ["EE2207"]), "109")).toBe(
+      "EE2109",
+    );
+  });
+  it("knows every official code on the campus map", () => {
+    const campus = JSON.parse(
+      readFileSync(
+        new URL("../../../static/map/campus.json", import.meta.url),
+        "utf8",
+      ),
+    ) as { buildings: { ref: string | null }[] };
+    const refs = campus.buildings.flatMap((item) =>
+      item.ref ? [item.ref] : [],
+    );
+    expect([...OFFICIAL_CODES].sort()).toEqual([...new Set(refs)].sort());
   });
   it("gives nothing when rooms carry no prefix", () => {
     expect(buildingCode("新館", ["101", "102"])).toBeUndefined();

@@ -26,6 +26,8 @@
   /** What the form starts with, e.g. from a box on a floor plan. */
   export type RoomDraft = {
     building?: string;
+    /** The building code to put before the number, e.g. the plan's own. */
+    prefix?: string;
     /** The number on the door (109); the code and name follow from it. */
     number: string;
     floor: number;
@@ -82,8 +84,11 @@
   let codeTyped = false;
   let nameTyped = false;
   let floorSet = false;
+  // The draft's code prefix holds until another building is picked.
+  let draftPrefix: string | undefined;
   function follow() {
-    const prefix = buildings.find((item) => item.value === building)?.hint;
+    const prefix =
+      draftPrefix ?? buildings.find((item) => item.value === building)?.hint;
     if (!codeTyped) code = roomCodeFor(prefix, number);
     if (!nameTyped)
       name = building && number.trim() ? `${building} ${number.trim()}` : "";
@@ -110,6 +115,7 @@
     floor = start?.floor ?? 1;
     // A plan's floor is known: the number does not override it.
     floorSet = start !== undefined;
+    draftPrefix = start?.prefix || undefined;
     codeTyped = false;
     nameTyped = false;
     follow();
@@ -213,6 +219,7 @@
             onchange={() => {
               const trigger = buildingBox?.querySelector("button");
               if (trigger) hideTip(trigger);
+              draftPrefix = undefined;
               follow();
             }}
           />
