@@ -344,6 +344,7 @@
     if (!campus || !frameW) return;
     untrack(() => {
       if (!code) {
+        pointPending = false;
         hideTip();
         return;
       }
@@ -355,6 +356,16 @@
         const shape = campus!.buildings.find((item) => item.ref === ref);
         if (shape) focusBox(shape.box);
       }
+      pointPending = true;
+    });
+  });
+  // The tip points at the marked room once it is drawn: on a plan, that
+  // waits for the line art.
+  let pointPending = $state(false);
+  $effect(() => {
+    if (!pointPending || !planReady) return;
+    untrack(() => {
+      pointPending = false;
       void pointAtMarked();
     });
   });
