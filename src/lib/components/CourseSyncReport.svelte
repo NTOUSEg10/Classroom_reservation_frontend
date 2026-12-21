@@ -25,8 +25,8 @@
     result: CourseSyncResult;
     rooms: Pick<Room, "code" | "building">[];
     onclose: () => void;
-    /** After rooms were added: the page reloads its list. */
-    oncreated: () => void | Promise<void>;
+    /** The rooms just added: the page lists them at once, then reloads. */
+    oncreated: (created: Room[]) => void;
   } = $props();
 
   // Buildings the room list has no room in yet, by their campus map name.
@@ -43,9 +43,11 @@
       })
       .catch(() => {});
   });
-  // Shrinks as the rooms are added and the list reloads.
+  // Shrinks as rooms are added: those added here count at once, even if
+  // the page's reload fails.
+  let added = $state<Pick<Room, "code" | "building">[]>([]);
   const missing = $derived(
-    missingRooms(result.unmatched_codes, rooms, campusNames),
+    missingRooms(result.unmatched_codes, [...rooms, ...added], campusNames),
   );
   const missingSlots = $derived(
     missing.reduce((sum, room) => sum + room.slots, 0),
@@ -66,6 +68,15 @@
   );
   const picked = $derived(rows.filter((row) => row.add));
   const unplaced = $derived(picked.filter((row) => !row.building).length);
+  // Floors go by − / ＋ and skip 0, as in 新增教室.
+  const LOWEST_FLOOR = -20;
+  const HIGHEST_FLOOR = 100;
+  function stepFloor(row: Row, delta: 1 | -1) {
+    let next = row.floor + delta;
+    if (next === 0) next += delta;
+    row.floor = Math.min(HIGHEST_FLOOR, Math.max(LOWEST_FLOOR, next));
+    row.floorKnown = true;
+  }
   function start() {
     rows = missing.map((room) => ({ ...room, add: !!room.building }));
     error = "";
@@ -78,9 +89,10 @@
     done = 0;
     const failed: string[] = [];
     const kept = new Set<string>();
+    const created: Room[] = [];
     for (const row of picked) {
       try {
-        await api<Room>("/admin/rooms", {
+        const room = await api<Room>("/admin/rooms", {
           method: "POST",
           body: json({
             code: row.code,
@@ -93,25 +105,23 @@
             active: true,
           }),
         });
+        created.push(room);
+        added = [...added, room];
       } catch (cause) {
         failed.push(`${row.code}：${message(cause)}`);
         kept.add(row.code);
       }
       done += 1;
     }
-    const added = picked.length - failed.length;
-    try {
-      if (added) await oncreated();
-    } finally {
-      busy = false;
-    }
+    busy = false;
+    if (created.length) oncreated(created);
     if (failed.length) {
       error = `有 ${failed.length} 間沒有加入：${failed.join("；")}`;
       rows = rows.filter((row) => !row.add || kept.has(row.code));
     } else open = false;
-    if (added)
+    if (created.length)
       showToast(
-        `已加入 ${added} 間教室，課表上這些教室的課會照常擋借用。容量與設備可在列表補上。`,
+        `已加入 ${created.length} 間教室，課表上這些教室的課會照常擋借用。容量與設備可在列表補上。`,
       );
   }
 </script>
@@ -213,7 +223,7 @@
   onconfirm={add}
 >
   <p class="lead">
-    系館與樓層由代碼推定，可先調整再加入；名稱為「系館
+    系館與樓層由代碼推定，可用選單與 − ＋ 調整後再加入；名稱為「系館
     號碼」，容量、設備與位置說明之後可在列表補上。
   </p>
   <div class="table-wrap">
@@ -253,8 +263,22 @@
               />
             </td>
             <td class="floor">
-              {floorLabel(row.floor)}{#if !row.floorKnown}<small>（推定）</small
-                >{/if}
+              <div class="floor-control">
+                <button
+                  type="button"
+                  aria-label="{row.code} 往下一層"
+                  disabled={busy || row.floor <= LOWEST_FLOOR}
+                  onclick={() => stepFloor(row, -1)}>−</button
+                >
+                <output aria-live="polite">{floorLabel(row.floor)}</output>
+                <button
+                  type="button"
+                  aria-label="{row.code} 往上一層"
+                  disabled={busy || row.floor >= HIGHEST_FLOOR}
+                  onclick={() => stepFloor(row, 1)}>＋</button
+                >
+              </div>
+              {#if !row.floorKnown}<small>號碼看不出樓層，請確認</small>{/if}
             </td>
             <td class="num">{row.slots}</td>
           </tr>
@@ -452,13 +476,50 @@
   }
   .floor {
     white-space: nowrap;
-    font-family: var(--font-figure);
-    font-size: 17px;
   }
   .floor small {
-    font-family: var(--font-body);
+    display: block;
+    margin-top: 2px;
     font-size: 12px;
+    color: var(--gold-text);
+  }
+  .floor-control {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .floor-control output {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    border-bottom: 3px solid var(--board);
+    background: var(--sand);
+    font-family: var(--font-figure);
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .floor-control button {
+    width: 32px;
+    height: 32px;
+    border: 2px solid var(--board);
+    background: var(--paper);
+    color: var(--board);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .floor-control button:hover:not(:disabled) {
+    background: var(--gold-pale);
+  }
+  .floor-control button:focus-visible {
+    outline: 3px solid var(--gold-line);
+    outline-offset: 1px;
+  }
+  .floor-control button:disabled {
+    border-style: dashed;
     color: var(--text-muted);
+    cursor: not-allowed;
   }
   .num {
     text-align: right;

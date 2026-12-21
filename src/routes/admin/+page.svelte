@@ -1747,7 +1747,21 @@
           result={syncResult}
           {rooms}
           onclose={() => (syncResult = null)}
-          oncreated={() => load(true)}
+          oncreated={(created) => {
+            // Listed at once, so a failed reload cannot bring them back as
+            // missing; then synced.
+            const fresh = created.filter(
+              (room) => !rooms.some((item) => item.code === room.code),
+            );
+            rooms = [
+              ...rooms,
+              ...fresh.map((room) => ({
+                ...room,
+                outstanding_reservations: 0,
+              })),
+            ];
+            void load(true);
+          }}
         />
       {/if}
       {@render roomPager(true)}
