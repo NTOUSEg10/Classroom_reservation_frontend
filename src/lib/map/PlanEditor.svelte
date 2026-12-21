@@ -4,6 +4,9 @@
   import { floorLabel } from "#lib/floor.ts";
   import type { Room } from "#lib/types.ts";
   import Bone from "#lib/ui/Bone.svelte";
+  import RoomCreate, {
+    type RoomDraft,
+  } from "#lib/components/RoomCreate.svelte";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import Field from "#lib/ui/Field.svelte";
@@ -46,7 +49,10 @@
     /** Suggested view box around the building, if its walls were found. */
     crop: [number, number, number, number] | null;
   }
-  type RoomChoice = Pick<Room, "code" | "name" | "building" | "floor">;
+  type RoomChoice = Pick<
+    Room,
+    "code" | "name" | "building" | "floor" | "equipment"
+  >;
 
   let {
     plan,
@@ -145,10 +151,17 @@
   // svelte-ignore state_referenced_locally
   const id = plan?.id;
 
+  // Rooms added from this editor join the list until the page reloads it.
+  let created = $state<RoomChoice[]>([]);
+  const allRooms = $derived([
+    ...rooms,
+    ...created.filter((room) => !rooms.some((item) => item.code === room.code)),
+  ]);
+
   // Buildings are the first three letters of their room codes (INS203).
   const buildings = $derived.by(() => {
     const names = new Map<string, Map<string, number>>();
-    for (const room of rooms) {
+    for (const room of allRooms) {
       const ref = room.code.slice(0, 3).toUpperCase();
       if (!/^[A-Z0-9]{3}$/.test(ref)) continue;
       const counts = names.get(ref) ?? new Map<string, number>();
@@ -188,7 +201,7 @@
 
   // ----- rooms that can go on this plan -----
   const placeable = $derived(
-    rooms
+    allRooms
       .filter((room) =>
         codes.some(
           (ref) =>
@@ -205,6 +218,29 @@
   const placed = $derived(
     new Set(boxes.filter((box) => box.code).map((box) => box.code)),
   );
+  // The buildings are picked already: 電資暨綜合教學大樓 109 → 109.
+  const roomTail = (room: RoomChoice) =>
+    room.building && room.name.startsWith(room.building)
+      ? room.name.slice(room.building.length).trim()
+      : room.name;
+  // A room made for a box with none: its code from the building and the
+  // text on the box (ECG + 109 → ECG109), named and placed like the plan.
+  function roomDraft(box: Box): RoomDraft {
+    const ref = codes[0] ?? "";
+    const text = box.label.trim();
+    const bare = text.replace(/\s+/g, "").toUpperCase();
+    const building = ref && nameOf(ref) !== ref ? nameOf(ref) : undefined;
+    return {
+      code: !bare
+        ? ""
+        : codes.some((item) => bare.startsWith(item))
+          ? bare
+          : ref + bare,
+      name: text && building ? `${building} ${text}` : text,
+      building,
+      floor,
+    };
+  }
   function codeOptions(current: string) {
     return [
       { value: "", label: "不對應教室" },
@@ -213,7 +249,10 @@
         .map((room) => ({
           value: room.code,
           label: room.code,
-          hint: `${room.name}・${floorLabel(room.floor)}`,
+          hint: [roomTail(room), floorLabel(room.floor)]
+            .filter(Boolean)
+            .join("・"),
+          keywords: room.name,
         })),
     ];
   }
@@ -928,6 +967,24 @@
               emptyText={codes.length ? "這些系館沒有其他教室" : "請先選擇系館"}
               onchange={(code) => edit({ code })}
             />
+            {#if !selected.code}
+              {@const key = selected.key}
+              <div class="add-room">
+                <span class="note">選單裡沒有這間？</span>
+                <RoomCreate
+                  rooms={allRooms}
+                  label="新增這間教室"
+                  size="sm"
+                  variant="secondary"
+                  draft={() => roomDraft(selected)}
+                  oncreated={(room) => {
+                    created = [...created, room];
+                    selectedKey = key;
+                    edit({ code: room.code });
+                  }}
+                />
+              </div>
+            {/if}
           {/if}
           <Field label="圖上文字">
             <input
@@ -1357,6 +1414,14 @@
     margin: 0;
     font-family: var(--font-figure);
     font-weight: 700;
+  }
+  .add-room {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: -4px;
   }
   .more {
     font-size: 13px;

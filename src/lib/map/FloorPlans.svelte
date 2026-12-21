@@ -17,7 +17,10 @@
   import PlanEditor, { type Upload } from "./PlanEditor.svelte";
   import { shrinkPhoto } from "./photo";
 
-  type RoomChoice = Pick<Room, "code" | "name" | "building" | "floor">;
+  type RoomChoice = Pick<
+    Room,
+    "code" | "name" | "building" | "floor" | "equipment"
+  >;
   let { rooms }: { rooms: RoomChoice[] } = $props();
 
   let plans = $state<FloorPlan[]>([]);

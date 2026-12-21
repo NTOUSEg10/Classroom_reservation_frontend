@@ -18,13 +18,31 @@
   // Same limits as the backend (RoomCreate) and the CSV import.
   const CODE_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,39}";
 
+  /** What the form starts with, e.g. from a box on a floor plan. */
+  export type RoomDraft = {
+    code: string;
+    name: string;
+    building?: string;
+    floor: number;
+  };
+
   let {
     rooms,
     disabled = false,
+    label = "新增教室",
+    size,
+    variant = "board",
+    draft,
     oncreated,
   }: {
     rooms: RoomChoice[];
     disabled?: boolean;
+    /** The button's text. */
+    label?: string;
+    size?: "sm";
+    variant?: "board" | "secondary";
+    /** Asked on each open, so it follows what is on screen then. */
+    draft?: () => RoomDraft;
     oncreated: (room: Room) => void | Promise<void>;
   } = $props();
 
@@ -70,10 +88,13 @@
   );
 
   function start() {
-    code = "";
-    name = "";
-    building = undefined;
-    floor = 1;
+    const start = draft?.();
+    code = start?.code ?? "";
+    name = start?.name ?? "";
+    building = buildings.some((item) => item.value === start?.building)
+      ? start?.building
+      : undefined;
+    floor = start?.floor ?? 1;
     capacity = null;
     picked = [];
     locationText = "";
@@ -133,8 +154,8 @@
 </script>
 
 <div class="room-create">
-  <Button variant="board" disabled={disabled || busy} onclick={start}
-    >新增教室</Button
+  <Button {variant} {size} disabled={disabled || busy} onclick={start}
+    >{label}</Button
   >
 </div>
 
@@ -253,13 +274,13 @@
         </div>
       </div>
       <Field
-        label="位置說明"
+        label="位置說明（選填）"
+        hint="系館與樓層會自動顯示，這裡寫怎麼走。"
         count={{ length: locationText.length, max: 1000 }}
       >
         <textarea
           bind:value={locationText}
           rows="3"
-          required
           maxlength="1000"
           placeholder="例如：資工系館二樓，電梯出來右轉第二間。"
           disabled={busy}></textarea>
@@ -275,7 +296,9 @@
           bind:value={active}
         />
       </div>
-      <p class="note">新增後，可到「平面圖」頁把教室標在平面圖上。</p>
+      {#if !draft}
+        <p class="note">新增後，可到「平面圖」頁把教室標在平面圖上。</p>
+      {/if}
       {#if error}<p class="note alarm" role="alert">{error}</p>{/if}
     </form>
   {/if}

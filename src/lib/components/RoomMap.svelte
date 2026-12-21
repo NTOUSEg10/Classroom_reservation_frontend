@@ -10,10 +10,8 @@
   </div>
   <div class="map-caption">
     <strong>{room.building}・{room.floor} 樓</strong>
-    <p>{room.location_text}</p>
-    {#if !room.location_verified}<small
-        >示範位置，尚未經校方確認。請向系所確認實際位置。</small
-      >{/if}{#if room.latitude != null && room.longitude != null}<small
+    {#if room.location_text.trim()}<p>{room.location_text}</p>{/if}
+    {#if room.latitude != null && room.longitude != null}<small
         >座標 {room.latitude.toFixed(6)}, {room.longitude.toFixed(6)}</small
       >{/if}
   </div>
