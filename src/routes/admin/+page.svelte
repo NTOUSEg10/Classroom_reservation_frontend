@@ -48,6 +48,7 @@
     type Problem,
   } from "#lib/ui/tip.ts";
   import { recall, remember } from "#lib/recall.ts";
+  import { skeletonTimer } from "#lib/skeleton.ts";
   import Tabs from "#lib/ui/Tabs.svelte";
   import FloorPlans from "#lib/map/FloorPlans.svelte";
   import UpdatePill from "#lib/ui/UpdatePill.svelte";
@@ -509,6 +510,7 @@
       return { key, kept };
     });
     if (!quiet) loading = !kept;
+    const settle = skeletonTimer();
     filtering = filterChange;
     filterError = "";
     error = "";
@@ -529,6 +531,7 @@
         $session?.user.id === owner &&
         $profile?.role === "admin";
       const snapshot = await fetchTab(filterChange ? 0 : recordOffset);
+      if (loading) await settle();
       if (!valid()) return;
       remember(owner, key, snapshot);
       if (filterChange) recordOffset = 0;

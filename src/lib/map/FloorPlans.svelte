@@ -1,11 +1,14 @@
 <script lang="ts">
-  import { api, message } from "#lib/api.ts";
+  import { get } from "svelte/store";
+  import { api, message, session } from "#lib/api.ts";
+  import { recall, remember } from "#lib/recall.ts";
+  import { skeletonTimer } from "#lib/skeleton.ts";
   import { floorLabel } from "#lib/floor.ts";
   import type { Collection, Room } from "#lib/types.ts";
+  import Bone from "#lib/ui/Bone.svelte";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import EmptyState from "#lib/ui/EmptyState.svelte";
-  import LoadingShape from "#lib/ui/LoadingShape.svelte";
   import Pager from "#lib/ui/Pager.svelte";
   import Select from "#lib/ui/Select.svelte";
   import { showToast } from "#lib/ui/toast.ts";
@@ -87,19 +90,40 @@
     else next();
   }
 
+  // The list seen last shows at once while a fresh one comes.
+  const KEPT = "admin:plans";
+  function keep() {
+    remember(get(session)?.user.id, KEPT, plans);
+  }
+  // Only the latest read may land: a plan saved or deleted reads again
+  // (an earlier read may predate the change), and a list closed drops its
+  // read, so an old answer never puts the old list back on screen or in
+  // what is kept.
+  let generation = 0;
   async function load() {
-    loading = true;
+    const current = ++generation;
+    const kept = recall<FloorPlan[]>(get(session)?.user.id, KEPT);
+    if (kept) plans = kept;
+    loading = !kept;
     error = "";
+    const settle = skeletonTimer();
     try {
-      plans = (await api<Collection<FloorPlan>>("/floor-plans")).items;
+      const items = (await api<Collection<FloorPlan>>("/floor-plans")).items;
+      if (loading) await settle();
+      if (current !== generation) return;
+      plans = items;
+      keep();
     } catch (cause) {
-      error = message(cause);
+      if (current !== generation) return;
+      if (kept) showToast(message(cause), "error");
+      else error = message(cause);
     } finally {
-      loading = false;
+      if (current === generation) loading = false;
     }
   }
   $effect(() => {
     void load();
+    return () => generation++;
   });
 
   // 上傳平面圖: tips and a photo picked in a dialog; 確定 sends it, and
@@ -145,7 +169,9 @@
       (a, b) => a.id.localeCompare(b.id),
     );
     editing = null;
+    keep();
     forgetPlans();
+    void load();
   }
 
   async function remove() {
@@ -158,7 +184,9 @@
       if (!plans.some((item) => item.building_codes.includes(building)))
         building = "";
       removing = null;
+      keep();
       forgetPlans();
+      void load();
     } catch (cause) {
       showToast(message(cause), "error");
     } finally {
@@ -228,7 +256,26 @@
         {#snippet actions()}<Button onclick={load}>重新載入</Button>{/snippet}
       </EmptyState>
     {:else if loading}
-      <LoadingShape kind="table" count={2} label="正在載入平面圖" />
+      <!-- The list's own rows, with placeholders where the text will be. -->
+      <ul
+        class="list"
+        role="status"
+        aria-label="正在載入平面圖"
+        aria-busy="true"
+      >
+        {#each [150, 110, 130] as width (width)}
+          <li>
+            <div class="what">
+              <span class="line"><Bone w={width} h={16} /></span>
+              <span class="line sub"><Bone w={width + 120} h={13} /></span>
+            </div>
+            <div class="actions">
+              <Bone w={58} h={36} />
+              <Bone w={58} h={36} />
+            </div>
+          </li>
+        {/each}
+      </ul>
     {:else if !plans.length}
       <EmptyState
         icon="list"
@@ -397,5 +444,11 @@
   .actions {
     display: flex;
     gap: 8px;
+  }
+  /* A placeholder as tall as the line of text it stands for. */
+  .line {
+    display: flex;
+    align-items: center;
+    height: 1lh;
   }
 </style>
