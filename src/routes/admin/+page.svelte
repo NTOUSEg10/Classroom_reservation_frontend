@@ -412,15 +412,33 @@
     "借用事由不明確，請補充後重新申請",
     "該時段教室另有安排",
   ];
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "pending", label: "借用審核" },
+  // A red dot on 借用審核 while an immediate request waits (15 minutes to
+  // review it), seen from every tab; checked with each refresh round.
+  let immediateWaiting = $state(false);
+  async function checkImmediate() {
+    if ($profile?.role !== "admin") return;
+    try {
+      const result = await api<Collection<Reservation>>(
+        "/reservations?status=pending&mode=immediate&limit=1",
+      );
+      immediateWaiting = (result.total ?? result.items.length) > 0;
+    } catch {
+      // Keep the last answer; the next round tries again.
+    }
+  }
+  const tabs: { id: Tab; label: string; alert?: string }[] = $derived([
+    {
+      id: "pending",
+      label: "借用審核",
+      alert: immediateWaiting ? "有即時借用待審核" : undefined,
+    },
     { id: "keys", label: "鑰匙" },
     { id: "records", label: "借用紀錄" },
     { id: "users", label: "使用者" },
     { id: "violations", label: "違規紀錄" },
     { id: "maps", label: "教室管理" },
     { id: "plans", label: "平面圖" },
-  ];
+  ]);
   const statusOptions = [
     { value: "", label: "所有狀態" },
     { value: "pending", label: "審核中" },
@@ -455,16 +473,22 @@
     return [];
   }
   // Unreviewed past this the server refuses approval and its worker cancels
-  // the request: a scheduled one at its start, an immediate one at its end.
+  // the request: a scheduled one at its start, an immediate one 15 minutes
+  // after (the server's review_deadline).
+  const IMMEDIATE_REVIEW_MS = 15 * 60_000;
   const isExpired = (record: Reservation, at: number) =>
     record.status === "pending" &&
-    ((record.mode === "scheduled" && Date.parse(record.starts_at) <= at) ||
+    (Date.parse(record.starts_at) +
+      (record.mode === "immediate" ? IMMEDIATE_REVIEW_MS : 0) <=
+      at ||
       Date.parse(record.ends_at) <= at);
   /** Why an action cannot be taken now (shown on its disabled button). */
   function blockedReason(record: Reservation, action: Action, at: number) {
     if (action.next === "checked_out") return handOverBlock(record, at);
     if (action.next === "approved" && isExpired(record, at))
-      return "借用已開始，無法核准；系統會自動取消";
+      return record.mode === "immediate"
+        ? "即時借用開始已逾 15 分鐘，無法核准；系統會自動取消"
+        : "借用已開始，無法核准；系統會自動取消";
     return undefined;
   }
   // Lamps and the hand-over button follow the clock, not only the data.
@@ -525,6 +549,7 @@
         $profile?.role !== "admin"
       )
         return;
+      void checkImmediate();
       const valid = () =>
         active &&
         current === generation &&
@@ -642,6 +667,7 @@
   // Background rounds refresh rooms directly. On paged tabs, changes
   // that would move rows wait behind the update pill.
   async function refresh() {
+    void checkImmediate();
     if (
       !active ||
       loading ||
@@ -1236,7 +1262,11 @@
                     <tr
                       data-motion="item"
                       class="clickable"
-                      class:urgent={tab === "pending" && record.urgent}
+                      class:urgent={tab === "pending" &&
+                        record.urgent &&
+                        record.mode !== "immediate"}
+                      class:immediate={tab === "pending" &&
+                        record.mode === "immediate"}
                       out:leaveRow
                       animate:flip={closeRows()}
                       onclick={() => showDetail(record)}
@@ -1267,9 +1297,13 @@
                         <span class="sub"
                           >{shortDate(
                             day(record.starts_at),
-                          )}{#if tab === "pending" && record.urgent}<span
+                          )}{#if tab === "pending" && record.mode === "immediate"}<span
+                              class="immediate-chip"
+                              use:tooltip={"開始後 15 分鐘內未核准會自動取消"}
+                              >即時</span
+                            >{:else if tab === "pending" && record.urgent}<span
                               class="urgent-chip"
-                              use:tooltip={"下一個上班日結束前開始"}>急</span
+                              use:tooltip={"下一個上班日結束前開始"}>近期</span
                             >{/if}</span
                         >
                       </td>
@@ -1369,7 +1403,7 @@
           </div>
           {@render pagerFoot(
             tab === "pending"
-              ? "標「急」的（下一個上班日結束前開始）排在前面；急件與一般各自依登記時間，先到先審。點一列可比較重疊的申請。"
+              ? "「即時」借用排最前面（開始後 15 分鐘內未核准會自動取消），其次是「近期」（下一個上班日結束前開始）；同一類依登記時間，先到先審。點一列可比較重疊的申請。"
               : tab === "keys"
                 ? keyScope === "today"
                   ? "依借用開始時間排序。「今天」列出今天開始的借用與所有尚未歸還的鑰匙。"
@@ -2328,9 +2362,24 @@
     color: var(--lamp-busy-text);
     font-weight: 700;
   }
-  /* Urgent requests: an orange edge and a 急 chip, no extra row. */
+  /* Urgent requests: an orange edge and a 近期 chip, no extra row;
+     immediate ones the same in red. */
   tr.urgent > th:first-child {
     box-shadow: inset 4px 0 0 var(--lamp-wait);
+  }
+  tr.immediate > th:first-child {
+    box-shadow: inset 4px 0 0 var(--lamp-busy);
+  }
+  .immediate-chip {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: var(--radius);
+    background: var(--lamp-busy-halo);
+    color: var(--lamp-busy-text);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 18px;
   }
   .urgent-chip {
     display: inline-block;

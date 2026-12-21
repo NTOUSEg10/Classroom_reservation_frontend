@@ -9,7 +9,9 @@
     onchange,
     end,
   }: {
-    tabs: { id: T; label: string; count?: number }[];
+    /** alert: a red dot at the tab's top right; the text is for screen
+     * readers only. */
+    tabs: { id: T; label: string; count?: number; alert?: string }[];
     value: T;
     label: string;
     onchange?: (value: T) => void;
@@ -100,6 +102,8 @@
         onkeydown={(event) => keydown(event, index)}
         >{tab.label}{#if tab.count !== undefined}<span class="count figure"
             >{tab.count}</span
+          >{/if}{#if tab.alert}<span class="alert" role="status"
+            ><span class="sr-only">{tab.alert}</span></span
           >{/if}</button
       >
     {/each}
@@ -172,6 +176,16 @@
   }
   .count {
     font-size: 17px;
+  }
+  .alert {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--lamp-busy);
+    box-shadow: 0 0 0 2px var(--paper);
   }
   .on .count {
     color: var(--gold);
