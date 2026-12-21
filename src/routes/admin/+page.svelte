@@ -1674,7 +1674,16 @@
         />
       {/if}
     {:else if tab === "plans"}
-      <FloorPlans bind:this={floorPlans} {rooms} />
+      <FloorPlans
+        bind:this={floorPlans}
+        {rooms}
+        onroomcreated={(room) => {
+          // Listed at once, so reopening the editor offers it; then synced.
+          if (!rooms.some((item) => item.code === room.code))
+            rooms = [...rooms, { ...room, outstanding_reservations: 0 }];
+          void load(true);
+        }}
+      />
     {:else if tab === "maps"}
       <RoomClosures {rooms} />
       <div class="room-toolbar">

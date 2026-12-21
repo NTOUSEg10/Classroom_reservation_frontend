@@ -21,7 +21,14 @@
     Room,
     "code" | "name" | "building" | "floor" | "equipment"
   >;
-  let { rooms }: { rooms: RoomChoice[] } = $props();
+  let {
+    rooms,
+    onroomcreated,
+  }: {
+    rooms: RoomChoice[];
+    /** A room added from the plan editor. */
+    onroomcreated?: (room: Room) => void;
+  } = $props();
 
   let plans = $state<FloorPlan[]>([]);
   let loading = $state(true);
@@ -235,6 +242,7 @@
       others={plans.filter((plan) => plan.id !== editing?.plan?.id)}
       onsaved={saved}
       oncancel={() => (editing = null)}
+      {onroomcreated}
     />
   {:else}
     <div class="head">

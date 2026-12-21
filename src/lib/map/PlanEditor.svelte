@@ -61,6 +61,7 @@
     others,
     onsaved,
     oncancel,
+    onroomcreated,
   }: {
     /** The plan being edited, or none for a new one from `upload`. */
     plan?: FloorPlan;
@@ -70,6 +71,8 @@
     others: FloorPlan[];
     onsaved: (plan: FloorPlan) => void;
     oncancel: () => void;
+    /** A room added from this editor, for the page's own room list. */
+    onroomcreated?: (room: Room) => void;
   } = $props();
 
   // ----- the plan's own fields -----
@@ -974,6 +977,7 @@
                   draft={() => roomDraft(selected)}
                   oncreated={(room) => {
                     created = [...created, room];
+                    onroomcreated?.(room);
                     selectedKey = key;
                     edit({ code: room.code });
                   }}
