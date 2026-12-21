@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from "svelte";
   import Icon from "#lib/components/Icon.svelte";
+  import { buildingOptions } from "./buildings";
   import Button from "./Button.svelte";
   import Select from "./Select.svelte";
   import type { ReservationRoomFilters } from "./reservationRoomFilters";
@@ -8,6 +9,7 @@
   let {
     filters,
     buildings,
+    rooms = [],
     disabled = false,
     controls,
     extraActive = false,
@@ -16,6 +18,8 @@
   }: {
     filters: ReservationRoomFilters;
     buildings: string[];
+    /** Rooms to read each building's code from (ECG109 → ECG). */
+    rooms?: { building: string; code: string }[];
     disabled?: boolean;
     controls?: Snippet;
     extraActive?: boolean;
@@ -29,9 +33,7 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   const options = $derived([
     { value: "", label: "所有系館" },
-    ...[...new Set([...buildings, filters.building].filter(Boolean))].map(
-      (value) => ({ value, label: value }),
-    ),
+    ...buildingOptions(rooms, [...buildings, filters.building]),
   ]);
 
   function apply(query: string) {
@@ -72,7 +74,7 @@
     <Select
       label="系館"
       searchable
-      searchPlaceholder="搜尋系館"
+      searchPlaceholder="搜尋系館或代號"
       {options}
       bind:value={building}
       onchange={() => apply(filters.roomQuery)}

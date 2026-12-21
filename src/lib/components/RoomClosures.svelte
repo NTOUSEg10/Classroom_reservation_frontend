@@ -5,6 +5,7 @@
   import { recall, remember } from "#lib/recall.ts";
   import { skeletonTimer } from "#lib/skeleton.ts";
   import { closureScope } from "#lib/closureScope.ts";
+  import { buildingOptions } from "#lib/ui/buildings.ts";
   import { autoRefresh } from "#lib/refresh.ts";
   import { addDays, dateInput, formatDateTime, taipeiISO } from "#lib/time.ts";
   import {
@@ -59,11 +60,7 @@
     { value: "rooms", label: "指定教室" },
   ];
   const activeRooms = $derived(rooms.filter((room) => room.active));
-  const buildings = $derived(
-    [...new Set(activeRooms.map((room) => room.building).filter(Boolean))].map(
-      (building) => ({ value: building, label: building }),
-    ),
-  );
+  const buildings = $derived(buildingOptions(activeRooms));
   // The closures seen last show at once while fresh ones come.
   const KEPT = "admin:closures";
   const kept = recall<RoomClosure[]>(get(session)?.user.id, KEPT);

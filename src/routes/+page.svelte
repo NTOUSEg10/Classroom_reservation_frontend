@@ -38,7 +38,7 @@
   } from "#lib/ui/slots.ts";
   import TimeRange from "#lib/ui/TimeRange.svelte";
   import PeriodPicker from "#lib/ui/PeriodPicker.svelte";
-  import { buildingCode } from "#lib/ui/buildings.ts";
+  import { buildingOptions } from "#lib/ui/buildings.ts";
   import CampusMap from "#lib/map/CampusMap.svelte";
   import { refOfRoom } from "#lib/map/campus.ts";
   import { loadCampus } from "#lib/map/data.ts";
@@ -120,18 +120,9 @@
   const earliest = $derived(
     isToday && now - 5 <= DAY_END - MIN_LENGTH ? now - 5 : DAY_START,
   );
-  const buildings = $derived([
-    ...new Set(allRooms.map((room) => room.building)),
-  ]);
-  const buildingOptions = $derived([
+  const buildingChoices = $derived([
     { value: "", label: "全部系館" },
-    ...buildings.map((item) => {
-      const code = buildingCode(
-        item,
-        allRooms.filter((room) => room.building === item).map((r) => r.code),
-      );
-      return { value: item, label: item, hint: code, keywords: code };
-    }),
+    ...buildingOptions(allRooms),
   ]);
   const floorOptions = $derived([
     { value: "", label: "全部樓層" },
@@ -734,7 +725,7 @@
       <span class="eyebrow">BUILDING・系館</span>
       <Select
         label="系館"
-        options={buildingOptions}
+        options={buildingChoices}
         bind:value={building}
         searchable
         searchPlaceholder="中文名稱或代號，如 INS"

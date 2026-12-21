@@ -28,3 +28,43 @@ export function matches(query: string, ...texts: (string | undefined)[]) {
   if (!needle) return true;
   return texts.some((text) => text?.toLowerCase().includes(needle));
 }
+
+type Placed = { building: string; code: string };
+
+/**
+ * 系館 menus: the Chinese name, with its code beside it and searchable.
+ * `names` adds buildings known without their rooms (their code, if any,
+ * comes from the known codes).
+ */
+export function buildingOptions(rooms: Placed[], names: string[] = []) {
+  const codes = new Map<string, string[]>();
+  for (const name of names) if (name) codes.set(name, []);
+  for (const room of rooms) {
+    if (!room.building) continue;
+    codes.set(room.building, [...(codes.get(room.building) ?? []), room.code]);
+  }
+  return [...codes]
+    .sort((a, b) => a[0].localeCompare(b[0], "zh-Hant"))
+    .map(([name, roomCodes]) => {
+      const code = buildingCode(name, roomCodes);
+      return { value: name, label: name, hint: code, keywords: code };
+    });
+}
+
+/** A room's code from its building's code and its number: ECG + 109. */
+export function roomCodeFor(prefix: string | undefined, number: string) {
+  const bare = number.replace(/\s+/g, "").toUpperCase();
+  if (!bare || !prefix || bare.startsWith(prefix.toUpperCase())) return bare;
+  return prefix.toUpperCase() + bare;
+}
+
+/** The floor a room number reads as: 109 → 1, 1203 → 12, B01 → -1. */
+export function floorFromNumber(number: string): number | undefined {
+  const bare = number.trim().toUpperCase();
+  const basement = /^B(\d)/.exec(bare);
+  // B01 is room 01 on B1F; B203, room 03 on B2F.
+  if (basement) return -(Number(basement[1]) || 1);
+  const digits = /^(\d+)\d{2}[A-Z]?$/.exec(bare);
+  const floor = digits ? Number(digits[1]) : 0;
+  return floor >= 1 && floor <= 100 ? floor : undefined;
+}

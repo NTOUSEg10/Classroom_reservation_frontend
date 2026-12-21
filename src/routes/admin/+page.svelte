@@ -126,6 +126,8 @@
   let floorPlans = $state<ReturnType<typeof FloorPlans>>();
   let roomFilters = $state(savedReservationRoomFilters());
   let buildings = $state<string[]>([]);
+  // Open rooms, for each building's code beside its name in the filter.
+  let buildingRooms = $state<{ building: string; code: string }[]>([]);
   let batchPickerOpen = $state(false);
   function applyRoomFilters(filters: ReservationRoomFilters) {
     roomFilters = filters;
@@ -166,10 +168,14 @@
     try {
       await initialize();
       if (!active || $profile?.role !== "admin") return;
-      const result = await api<{ items: string[] }>(
-        "/admin/reservations/buildings",
-      );
-      if (active) buildings = result.items;
+      const [result, open] = await Promise.all([
+        api<{ items: string[] }>("/admin/reservations/buildings"),
+        api<Collection<Room>>("/rooms").catch(() => ({ items: [] })),
+      ]);
+      if (active) {
+        buildings = result.items;
+        buildingRooms = open.items;
+      }
     } catch (cause) {
       if (active) showToast(message(cause), "error");
     }
@@ -1134,6 +1140,7 @@
         <ReservationRoomFilterForm
           filters={roomFilters}
           {buildings}
+          rooms={buildingRooms}
           extraActive={tab === "records"
             ? !!filterStatus
             : tab === "keys"
@@ -1674,6 +1681,7 @@
         <ReservationRoomFilterForm
           filters={managedRoomFilters}
           buildings={managedRoomBuildings}
+          {rooms}
           disabled={!rooms.length}
           onapply={(filters) => {
             managedRoomFilters = filters;

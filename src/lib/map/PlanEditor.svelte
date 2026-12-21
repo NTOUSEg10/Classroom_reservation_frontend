@@ -168,17 +168,20 @@
       counts.set(room.building, (counts.get(room.building) ?? 0) + 1);
       names.set(ref, counts);
     }
-    return [...names]
-      .map(([ref, counts]) => ({
-        value: ref,
-        label: ref,
-        hint: [...counts].sort((a, b) => b[1] - a[1])[0][0],
-        keywords: [...counts.keys()].join(" "),
-      }))
-      .sort((a, b) => a.value.localeCompare(b.value));
+    return (
+      [...names]
+        // As every 系館 menu: the Chinese name, its code beside it.
+        .map(([ref, counts]) => ({
+          value: ref,
+          label: [...counts].sort((a, b) => b[1] - a[1])[0][0],
+          hint: ref,
+          keywords: [ref, ...counts.keys()].join(" "),
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, "zh-Hant"))
+    );
   });
   const nameOf = (ref: string) =>
-    buildings.find((item) => item.value === ref)?.hint ?? ref;
+    buildings.find((item) => item.value === ref)?.label ?? ref;
   const autoLabel = $derived(
     codes.length
       ? `${[...new Set(codes.map(nameOf))].join("／")} ${floorLabel(floor)}`
@@ -223,21 +226,13 @@
     room.building && room.name.startsWith(room.building)
       ? room.name.slice(room.building.length).trim()
       : room.name;
-  // A room made for a box with none: its code from the building and the
-  // text on the box (ECG + 109 → ECG109), named and placed like the plan.
+  // A room made for a box with none: the building of the plan and the
+  // text on the box as its number (ECG + 109 → ECG109), on the plan's floor.
   function roomDraft(box: Box): RoomDraft {
     const ref = codes[0] ?? "";
-    const text = box.label.trim();
-    const bare = text.replace(/\s+/g, "").toUpperCase();
-    const building = ref && nameOf(ref) !== ref ? nameOf(ref) : undefined;
     return {
-      code: !bare
-        ? ""
-        : codes.some((item) => bare.startsWith(item))
-          ? bare
-          : ref + bare,
-      name: text && building ? `${building} ${text}` : text,
-      building,
+      building: ref && nameOf(ref) !== ref ? nameOf(ref) : undefined,
+      number: box.label.trim(),
       floor,
     };
   }
