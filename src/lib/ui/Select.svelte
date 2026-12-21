@@ -313,7 +313,8 @@
                 >
                 <span class="text">
                   <span class="option-label">{option.label}</span>
-                  {#if option.hint}<span class="option-hint">{option.hint}</span
+                  {#if option.hint}<span class="option-hint" title={option.hint}
+                      >{option.hint}</span
                     >{/if}
                 </span>
               </li>
@@ -536,12 +537,19 @@
     min-width: 0;
     white-space: nowrap;
   }
+  /* The label is what is picked: it keeps its width, and the hint gives
+     way (ellipsis) when the list is narrow. */
   .option-label {
+    flex: none;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .option-hint {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     margin-left: auto;
     font-family: var(--font-figure);
     letter-spacing: 0.04em;

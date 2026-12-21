@@ -17,8 +17,18 @@
   import PlanEditor, { type Upload } from "./PlanEditor.svelte";
   import { shrinkPhoto } from "./photo";
 
-  type RoomChoice = Pick<Room, "code" | "name" | "building" | "floor">;
-  let { rooms }: { rooms: RoomChoice[] } = $props();
+  type RoomChoice = Pick<
+    Room,
+    "code" | "name" | "building" | "floor" | "equipment"
+  >;
+  let {
+    rooms,
+    onroomcreated,
+  }: {
+    rooms: RoomChoice[];
+    /** A room added from the plan editor. */
+    onroomcreated?: (room: Room) => void;
+  } = $props();
 
   let plans = $state<FloorPlan[]>([]);
   let loading = $state(true);
@@ -232,6 +242,7 @@
       others={plans.filter((plan) => plan.id !== editing?.plan?.id)}
       onsaved={saved}
       oncancel={() => (editing = null)}
+      {onroomcreated}
     />
   {:else}
     <div class="head">

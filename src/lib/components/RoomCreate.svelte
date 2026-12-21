@@ -11,6 +11,11 @@
   import Select from "#lib/ui/Select.svelte";
   import Stepper from "#lib/ui/Stepper.svelte";
   import ToggleChip from "#lib/ui/ToggleChip.svelte";
+  import {
+    buildingOptions,
+    floorFromNumber,
+    roomCodeFor,
+  } from "#lib/ui/buildings.ts";
   import { checks, hideTip, type Problem } from "#lib/ui/tip.ts";
   import { showToast } from "#lib/ui/toast.ts";
 
@@ -18,23 +23,39 @@
   // Same limits as the backend (RoomCreate) and the CSV import.
   const CODE_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,39}";
 
+  /** What the form starts with, e.g. from a box on a floor plan. */
+  export type RoomDraft = {
+    building?: string;
+    /** The building code to put before the number, e.g. the plan's own. */
+    prefix?: string;
+    /** The number on the door (109); the code and name follow from it. */
+    number: string;
+    floor: number;
+  };
+
   let {
     rooms,
     disabled = false,
+    label = "新增教室",
+    size,
+    variant = "board",
+    draft,
     oncreated,
   }: {
     rooms: RoomChoice[];
     disabled?: boolean;
+    /** The button's text. */
+    label?: string;
+    size?: "sm";
+    variant?: "board" | "secondary";
+    /** Asked on each open, so it follows what is on screen then. */
+    draft?: () => RoomDraft;
     oncreated: (room: Room) => void | Promise<void>;
   } = $props();
 
   const formId = `room-create-${Math.random().toString(36).slice(2, 9)}`;
   // Only buildings that already have rooms: a new building needs its map first.
-  const buildings = $derived(
-    [...new Set(rooms.map((room) => room.building))]
-      .sort((a, b) => a.localeCompare(b, "zh-Hant"))
-      .map((item) => ({ value: item, label: item })),
-  );
+  const buildings = $derived(buildingOptions(rooms));
   // The usual equipment first (what the search filters on), then the other
   // tags rooms already carry, most common first.
   const knownEquipment = $derived.by(() => {
@@ -54,10 +75,26 @@
   let open = $state(false);
   let busy = $state(false);
   let error = $state("");
+  let number = $state("");
   let code = $state("");
   let name = $state("");
   let building = $state<string>();
   let floor = $state(1);
+  // Code, name and floor follow the building and number until typed over.
+  let codeTyped = false;
+  let nameTyped = false;
+  let floorSet = false;
+  // The draft's code prefix holds until another building is picked.
+  let draftPrefix: string | undefined;
+  function follow() {
+    const prefix =
+      draftPrefix ?? buildings.find((item) => item.value === building)?.hint;
+    if (!codeTyped) code = roomCodeFor(prefix, number);
+    if (!nameTyped)
+      name = building && number.trim() ? `${building} ${number.trim()}` : "";
+    const read = floorFromNumber(number);
+    if (!floorSet && read !== undefined) floor = read;
+  }
   let capacity = $state<number | null>(null);
   let picked = $state<string[]>([]);
   let locationText = $state("");
@@ -70,10 +107,18 @@
   );
 
   function start() {
-    code = "";
-    name = "";
-    building = undefined;
-    floor = 1;
+    const start = draft?.();
+    number = start?.number ?? "";
+    building = buildings.some((item) => item.value === start?.building)
+      ? start?.building
+      : undefined;
+    floor = start?.floor ?? 1;
+    // A plan's floor is known: the number does not override it.
+    floorSet = start !== undefined;
+    draftPrefix = start?.prefix || undefined;
+    codeTyped = false;
+    nameTyped = false;
+    follow();
     capacity = null;
     picked = [];
     locationText = "";
@@ -89,6 +134,7 @@
     let next = floor + delta;
     if (next === 0) next += delta;
     floor = Math.min(HIGHEST_FLOOR, Math.max(LOWEST_FLOOR, next));
+    floorSet = true;
   }
 
   function problems(): Problem[] {
@@ -133,8 +179,8 @@
 </script>
 
 <div class="room-create">
-  <Button variant="board" disabled={disabled || busy} onclick={start}
-    >新增教室</Button
+  <Button {variant} {size} disabled={disabled || busy} onclick={start}
+    >{label}</Button
   >
 </div>
 
@@ -160,30 +206,6 @@
       }}
     >
       <div class="row">
-        <Field label="教室代碼" hint="英數字開頭，可含 . _ -，存成大寫。">
-          <input
-            bind:this={codeField}
-            bind:value={code}
-            required
-            maxlength="40"
-            pattern={CODE_PATTERN}
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="例如 INS203"
-            disabled={busy}
-          />
-        </Field>
-        <Field label="教室名稱">
-          <input
-            bind:value={name}
-            required
-            maxlength="100"
-            placeholder="例如 資工系館 203"
-            disabled={busy}
-          />
-        </Field>
-      </div>
-      <div class="row">
         <div bind:this={buildingBox}>
           <Select
             label="系館"
@@ -191,15 +213,57 @@
             bind:value={building}
             placeholder="選擇系館"
             searchable
-            searchPlaceholder="搜尋系館"
-            menuMinWidth={240}
+            searchPlaceholder="搜尋系館或代號"
+            menuMinWidth={280}
             disabled={busy}
             onchange={() => {
               const trigger = buildingBox?.querySelector("button");
               if (trigger) hideTip(trigger);
+              draftPrefix = undefined;
+              follow();
             }}
           />
         </div>
+        <Field label="教室號碼" hint="門牌上的號碼，例如 109、B01。">
+          <input
+            bind:value={number}
+            oninput={(event) => {
+              number = event.currentTarget.value;
+              follow();
+            }}
+            maxlength="20"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="例如 109"
+            disabled={busy}
+          />
+        </Field>
+      </div>
+      <div class="row">
+        <Field label="教室代碼" hint="依系館與號碼帶入，可修改；存成大寫。">
+          <input
+            bind:this={codeField}
+            bind:value={code}
+            oninput={() => (codeTyped = true)}
+            required
+            maxlength="40"
+            pattern={CODE_PATTERN}
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="例如 ECG109"
+            disabled={busy}
+          />
+        </Field>
+        <Field label="教室名稱" hint="依系館與號碼帶入，可修改。">
+          <input
+            bind:value={name}
+            oninput={() => (nameTyped = true)}
+            required
+            maxlength="100"
+            placeholder="例如 電資暨綜合教學大樓 109"
+            disabled={busy}
+          />
+        </Field>
       </div>
       <div class="numbers">
         <!-- Not a Field: its <label> would pass clicks to the − button. -->
@@ -253,13 +317,13 @@
         </div>
       </div>
       <Field
-        label="位置說明"
+        label="位置說明（選填）"
+        hint="系館與樓層會自動顯示，這裡寫怎麼走。"
         count={{ length: locationText.length, max: 1000 }}
       >
         <textarea
           bind:value={locationText}
           rows="3"
-          required
           maxlength="1000"
           placeholder="例如：資工系館二樓，電梯出來右轉第二間。"
           disabled={busy}></textarea>
@@ -275,7 +339,9 @@
           bind:value={active}
         />
       </div>
-      <p class="note">新增後，可到「平面圖」頁把教室標在平面圖上。</p>
+      {#if !draft}
+        <p class="note">新增後，可到「平面圖」頁把教室標在平面圖上。</p>
+      {/if}
       {#if error}<p class="note alarm" role="alert">{error}</p>{/if}
     </form>
   {/if}
