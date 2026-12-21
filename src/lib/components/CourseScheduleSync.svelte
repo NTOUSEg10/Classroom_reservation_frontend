@@ -1,15 +1,13 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { api, json, message } from "#lib/api.ts";
   import {
     courseSyncReport,
     type CourseSyncResult,
   } from "#lib/courseSyncReport.ts";
-  import { addDays, dateInput } from "#lib/time.ts";
+  import { addDays } from "#lib/time.ts";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
   import DatePicker from "#lib/ui/DatePicker.svelte";
-  import Select from "#lib/ui/Select.svelte";
   import { showToast } from "#lib/ui/toast.ts";
   import CourseExclusions, {
     excludedDateLines,
@@ -17,19 +15,6 @@
 
   type TermDates = { first: string; last: string; excluded: string };
 
-  const [year, month] = dateInput().split("-").map(Number);
-  const latestYear = year - 1911 - (month < 7 ? 1 : 0);
-  const academicYears = Array.from({ length: latestYear - 80 }, (_, index) => {
-    const value = String(latestYear - index);
-    return { value, label: value };
-  });
-  let academicYear = $state(String(latestYear));
-  let semester = $state(month === 7 || (month >= 8 && month < 11) ? "1" : "2");
-  const semesters = [
-    { value: "1", label: "第 1 學期" },
-    { value: "2", label: "第 2 學期" },
-  ];
-  const term = $derived(academicYear.padStart(3, "0") + semester);
   // Published NTOU calendars, from the first class through the last exam day.
   // https://academic.ntou.edu.tw/p/412-1005-834.php?Lang=zh-tw
   const calendarDefaults: Partial<Record<string, TermDates>> = {
@@ -58,8 +43,11 @@
         "2027-02-28\n2027-03-01\n2027-04-02\n2027-04-04\n2027-04-05\n2027-04-06\n2027-04-07\n2027-04-30\n2027-05-01\n2027-06-09",
     },
   };
-  const drafts = new Map<string, TermDates>();
-  let activeTerm = "";
+  let term = $state("");
+  let loadingTerm = $state(false);
+  let termError = $state("");
+  const academicYear = $derived(Number(term.slice(0, 3)));
+  const semester = $derived(term.at(-1));
   let first = $state("");
   let last = $state("");
   let excluded = $state("");
@@ -69,7 +57,7 @@
   // What the last sync did, for the page to show under its toolbar.
   let { report = $bindable("") }: { report?: string } = $props();
   const teachingYear = $derived(
-    Number(academicYear) + 1911 + (semester === "2" ? 1 : 0),
+    academicYear + 1911 + (semester === "2" ? 1 : 0),
   );
   const yearStart = $derived(`${teachingYear}-01-01`);
   const yearEnd = $derived(`${teachingYear}-12-31`);
@@ -78,28 +66,51 @@
     excludedLines.some((line) => line.problem),
   );
 
-  $effect(() => {
-    const selected = term;
-    untrack(() => {
-      if (activeTerm) drafts.set(activeTerm, { first, last, excluded });
-      activeTerm = selected;
-      const dates = drafts.get(selected) ?? calendarDefaults[selected];
-      if (dates) {
-        ({ first, last, excluded } = dates);
-      } else {
-        const anchor =
-          String(teachingYear) + (semester === "2" ? "-02-15" : "-09-01");
-        const weekday = new Date(anchor + "T00:00:00Z").getUTCDay();
-        first = addDays(anchor, (8 - weekday) % 7);
-        last = addDays(first, 15 * 7 + 4);
-        excluded = "";
-      }
-      error = "";
-    });
-  });
+  function applyTerm(published: string) {
+    if (published === term) return;
+    term = published;
+    const dates = calendarDefaults[term];
+    if (dates) {
+      ({ first, last, excluded } = dates);
+      return;
+    }
+    const anchor =
+      String(teachingYear) + (semester === "2" ? "-02-15" : "-09-01");
+    const weekday = new Date(anchor + "T00:00:00Z").getUTCDay();
+    first = addDays(anchor, (8 - weekday) % 7);
+    last = addDays(first, 15 * 7 + 4);
+    excluded = "";
+  }
+
+  async function loadTerm() {
+    if (loadingTerm) return;
+    loadingTerm = true;
+    termError = "";
+    error = "";
+    try {
+      const published = await api<{ term: string }>(
+        "/admin/rooms/course-schedule/term",
+        { signal: AbortSignal.timeout(30_000) },
+      );
+      applyTerm(published.term);
+    } catch (cause) {
+      termError = message(cause);
+    } finally {
+      loadingTerm = false;
+    }
+  }
 
   async function sync() {
-    if (busy || !first || !last || invalidExclusions) return;
+    if (
+      busy ||
+      loadingTerm ||
+      termError ||
+      !term ||
+      !first ||
+      !last ||
+      invalidExclusions
+    )
+      return;
     if (first > last) {
       error = "請確認上課起迄日期。";
       return;
@@ -117,7 +128,7 @@
             last_day: last,
             excluded_dates: excludedLines.flatMap((line) => line.dates),
           }),
-          signal: AbortSignal.timeout(90_000),
+          signal: AbortSignal.timeout(100_000),
         },
       );
       report = courseSyncReport(result);
@@ -135,8 +146,8 @@
   <Button
     variant="board"
     onclick={() => {
-      error = "";
       open = true;
+      void loadTerm();
     }}>同步課表</Button
   >
 </div>
@@ -146,25 +157,29 @@
   title="同步海大課表"
   confirmLabel="開始同步"
   confirmVariant="board"
-  confirmDisabled={!first || !last || invalidExclusions}
+  confirmDisabled={loadingTerm ||
+    !!termError ||
+    !term ||
+    !first ||
+    !last ||
+    invalidExclusions}
   {busy}
   footerStatus={busy ? "正在從海大查詢並同步課表…" : undefined}
   onconfirm={sync}
 >
   <div class="course-fields">
-    <Select
-      label="學年度"
-      options={academicYears}
-      bind:value={academicYear}
-      disabled={busy}
-    />
-    <Select
-      label="學期"
-      options={semesters}
-      bind:value={semester}
-      disabled={busy}
-    />
-    {#if open}
+    {#if loadingTerm}
+      <p class="full date-note" role="status">正在查詢海大目前公開的學期…</p>
+    {:else if termError}
+      <div class="full term-field">
+        <p class="sync-error" role="alert">{termError}</p>
+        <Button size="sm" onclick={loadTerm}>重新查詢學期</Button>
+      </div>
+    {:else if open && term}
+      <div class="full term-field">
+        <span class="field-label">海大目前公開學期</span>
+        <strong>{academicYear} 學年度第 {semester} 學期</strong>
+      </div>
       {#key term}
         <div class="course-dates">
           <DatePicker
@@ -222,6 +237,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 12px;
+  }
+  .term-field {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
   }
   .date-note {
     margin: 0;
