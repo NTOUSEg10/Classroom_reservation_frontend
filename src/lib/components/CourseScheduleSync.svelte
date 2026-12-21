@@ -1,9 +1,6 @@
 <script lang="ts">
   import { api, json, message } from "#lib/api.ts";
-  import {
-    courseSyncReport,
-    type CourseSyncResult,
-  } from "#lib/courseSyncReport.ts";
+  import type { CourseSyncResult } from "#lib/courseSyncReport.ts";
   import { addDays } from "#lib/time.ts";
   import Button from "#lib/ui/Button.svelte";
   import ConfirmModal from "#lib/ui/ConfirmModal.svelte";
@@ -55,7 +52,8 @@
   let busy = $state(false);
   let error = $state("");
   // What the last sync did, for the page to show under its toolbar.
-  let { report = $bindable("") }: { report?: string } = $props();
+  let { result = $bindable(null) }: { result?: CourseSyncResult | null } =
+    $props();
   const teachingYear = $derived(
     academicYear + 1911 + (semester === "2" ? 1 : 0),
   );
@@ -118,7 +116,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api<CourseSyncResult>(
+      result = await api<CourseSyncResult>(
         "/admin/rooms/course-schedule/sync",
         {
           method: "POST",
@@ -131,7 +129,6 @@
           signal: AbortSignal.timeout(100_000),
         },
       );
-      report = courseSyncReport(result);
       open = false;
       showToast("課表同步完成，結果顯示在教室列表上方。");
     } catch (cause) {

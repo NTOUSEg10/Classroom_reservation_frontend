@@ -69,6 +69,8 @@
   import ReviewBoard from "#lib/ui/ReviewBoard.svelte";
   import BatchReviewPicker from "#lib/ui/BatchReviewPicker.svelte";
   import CourseScheduleSync from "#lib/components/CourseScheduleSync.svelte";
+  import CourseSyncReport from "#lib/components/CourseSyncReport.svelte";
+  import type { CourseSyncResult } from "#lib/courseSyncReport.ts";
   import RoomClosures from "#lib/components/RoomClosures.svelte";
   import RoomCreate from "#lib/components/RoomCreate.svelte";
   import ReservationRoomFilterForm from "#lib/ui/ReservationRoomFilterForm.svelte";
@@ -293,7 +295,7 @@
   );
   // The room list pages in the browser: every room is already loaded.
   let roomLimit = $state(10);
-  let syncReport = $state("");
+  let syncResult = $state<CourseSyncResult | null>(null);
   let roomOffset = $state(0);
   // Kept on a real page when the list shrinks under it.
   const roomPageOffset = $derived(
@@ -1732,7 +1734,7 @@
           }}
         />
         <div class="room-actions">
-          <CourseScheduleSync bind:report={syncReport} />
+          <CourseScheduleSync bind:result={syncResult} />
           <RoomCreate
             {rooms}
             disabled={loading && !rooms.length}
@@ -1740,15 +1742,27 @@
           />
         </div>
       </div>
-      {#if syncReport}
-        <div class="sync-report" role="status">
-          <p>{syncReport}</p>
-          <button
-            type="button"
-            aria-label="關閉同步結果"
-            onclick={() => (syncReport = "")}>×</button
-          >
-        </div>
+      {#if syncResult}
+        <CourseSyncReport
+          result={syncResult}
+          {rooms}
+          onclose={() => (syncResult = null)}
+          oncreated={(created) => {
+            // Listed at once, so a failed reload cannot bring them back as
+            // missing; then synced.
+            const fresh = created.filter(
+              (room) => !rooms.some((item) => item.code === room.code),
+            );
+            rooms = [
+              ...rooms,
+              ...fresh.map((room) => ({
+                ...room,
+                outstanding_reservations: 0,
+              })),
+            ];
+            void load(true);
+          }}
+        />
       {/if}
       {@render roomPager(true)}
       {#if error}
@@ -2073,39 +2087,6 @@
     margin: 0;
     font-size: 13px;
     color: var(--text-muted);
-  }
-  .sync-report {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 12px 12px 12px 16px;
-    border: var(--border) solid var(--board);
-    border-left-width: 6px;
-    background: var(--paper);
-  }
-  .sync-report p {
-    flex: 1;
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.6;
-  }
-  .sync-report button {
-    flex: none;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    background: none;
-    color: var(--board);
-    font-size: 22px;
-    line-height: 1;
-    cursor: pointer;
-  }
-  .sync-report button:hover {
-    background: var(--gold-pale);
-  }
-  .sync-report button:focus-visible {
-    outline: 3px solid var(--gold-line);
-    outline-offset: -3px;
   }
   /* Pager, table, notes and the pager again, as one block: the pill's
      sticky range ends with the table. */
