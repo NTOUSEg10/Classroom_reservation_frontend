@@ -55,8 +55,14 @@
 			path /_app/immutable/*
 			file
 		}
+		@missing {
+			path /_app/immutable/*
+			not file
+		}
 		@mutable not path /_app/immutable/*
 		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		# Keep Cloudflare from caching a 404 asked for by a page just deployed.
+		header @missing Cache-Control no-store
 		header @mutable Cache-Control no-cache
 		file_server
 	}
