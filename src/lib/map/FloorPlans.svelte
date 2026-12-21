@@ -95,7 +95,13 @@
   function keep() {
     remember(get(session)?.user.id, KEPT, plans);
   }
+  // Only the latest read may land: a plan saved or deleted reads again
+  // (an earlier read may predate the change), and a list closed drops its
+  // read, so an old answer never puts the old list back on screen or in
+  // what is kept.
+  let generation = 0;
   async function load() {
+    const current = ++generation;
     const kept = recall<FloorPlan[]>(get(session)?.user.id, KEPT);
     if (kept) plans = kept;
     loading = !kept;
@@ -104,17 +110,20 @@
     try {
       const items = (await api<Collection<FloorPlan>>("/floor-plans")).items;
       if (loading) await settle();
+      if (current !== generation) return;
       plans = items;
       keep();
     } catch (cause) {
+      if (current !== generation) return;
       if (kept) showToast(message(cause), "error");
       else error = message(cause);
     } finally {
-      loading = false;
+      if (current === generation) loading = false;
     }
   }
   $effect(() => {
     void load();
+    return () => generation++;
   });
 
   // 上傳平面圖: tips and a photo picked in a dialog; 確定 sends it, and
@@ -162,6 +171,7 @@
     editing = null;
     keep();
     forgetPlans();
+    void load();
   }
 
   async function remove() {
@@ -176,6 +186,7 @@
       removing = null;
       keep();
       forgetPlans();
+      void load();
     } catch (cause) {
       showToast(message(cause), "error");
     } finally {
