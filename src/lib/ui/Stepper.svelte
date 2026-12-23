@@ -83,7 +83,9 @@
     align-items: stretch;
     gap: 6px;
   }
-  .stepper input {
+  /* [type] outranks Field's "input { width: 100% }"; on a tie the stylesheet
+     loaded last would win, and the box would spill over the next field. */
+  .stepper input[type="number"] {
     flex: none;
     width: 88px;
     text-align: center;

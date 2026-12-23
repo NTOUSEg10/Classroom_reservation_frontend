@@ -83,14 +83,21 @@
   --duration-slow: 320ms;
 }
 
+/* Tablet and below: the header's menu moves to a second row (AppHeader
+   switches at the same width). */
+@media (max-width: 960px) {
+  :root {
+    --header-height: 100px;
+  }
+}
+
 /* Phone layout (below 720px; media queries cannot read variables, so every
-   component uses the same literal). Header gets a second row for the menu. */
+   component uses the same literal). */
 @media (max-width: 720px) {
   :root {
     --page-pad-x: 16px;
     --page-pad-top: 20px;
     --title-min-height: 0px;
-    --header-height: 100px;
   }
 }
 

@@ -366,11 +366,6 @@
     flex-wrap: wrap;
     gap: 8px 24px;
   }
-  /* Field's full-width input rule ties with Stepper's own and wins, so the
-     field grew past its column into the next one. Keep it a few digits wide. */
-  .room-form .numbers :global(.stepper input) {
-    width: 88px;
-  }
   /* 未提供 at the 26px figure size would not fit in 88px. */
   .room-form .numbers :global(.stepper input::placeholder) {
     font-size: 18px;

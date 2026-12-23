@@ -155,7 +155,6 @@
     z-index: var(--z-header);
     min-height: var(--header-height);
     display: flex;
-    flex-wrap: wrap;
     align-items: stretch;
     gap: 0 40px;
     padding: 0 var(--page-pad-x);
@@ -213,7 +212,11 @@
     font-size: 12px;
     font-weight: 700;
     line-height: 1.5;
+    white-space: nowrap;
     cursor: pointer;
+  }
+  .offline .short {
+    display: none;
   }
   .offline-note {
     background: var(--paper);
@@ -247,6 +250,7 @@
     display: flex;
     flex-direction: column;
     line-height: 1.1;
+    white-space: nowrap;
   }
   .brand-text strong {
     font-size: 17px;
@@ -259,11 +263,11 @@
     letter-spacing: 0.2em;
     color: var(--board-muted);
   }
-  /* No gap: the four bars join into one rule; each still lights alone. */
+  /* No gap: the four bars join into one rule; each still lights alone.
+     Never wraps: when room runs out the whole menu takes its own row. */
   nav {
-    flex: 1;
+    flex: 1 0 auto;
     display: flex;
-    flex-wrap: wrap;
   }
   .nav-item,
   .account {
@@ -274,6 +278,7 @@
     border-top: 3px solid transparent;
     border-bottom: 3px solid var(--board-rule);
     color: var(--board-muted);
+    white-space: nowrap;
     transition:
       color var(--duration-fast) var(--ease-out),
       border-color var(--duration-fast) var(--ease-out);
@@ -316,6 +321,9 @@
     font-weight: 700;
   }
   .name {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 12px;
     color: var(--board-muted);
   }
@@ -335,6 +343,7 @@
     padding: 8px 14px;
     font: inherit;
     cursor: pointer;
+    white-space: nowrap;
   }
   .login {
     background: var(--gold);
@@ -347,14 +356,48 @@
     outline: 3px solid var(--gold);
     outline-offset: -3px;
   }
-  /* Phone: brand and account on top, the menu as a full-width second row
-     (no hidden hamburger: four items fit). */
-  @media (max-width: 720px) {
+  /* Small laptop: still one row, with the slack taken out. */
+  @media (max-width: 1160px) {
+    .app-header {
+      column-gap: 20px;
+    }
+    .nav-item {
+      padding: 0 12px;
+    }
+    .name {
+      max-width: 120px;
+    }
+    .offline .long {
+      display: none;
+    }
+    .offline .short {
+      display: inline;
+    }
+  }
+  /* Tablet: brand and account on top, the menu on a second row (no hidden
+     hamburger: four items fit). --header-height in tokens.css switches at
+     the same width. */
+  @media (max-width: 960px) {
     .app-header {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows: 54px 46px;
       gap: 0;
+    }
+    nav {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin: 0 calc(-1 * var(--page-pad-x));
+      padding: 0 var(--page-pad-x);
+      border-top: 1px solid var(--board-line);
+    }
+    .nav-item {
+      padding: 0 18px;
+    }
+  }
+  /* Phone: the menu spans the full width and the account name goes. */
+  @media (max-width: 720px) {
+    .app-header {
       padding: 0 12px;
     }
     .logo {
@@ -369,13 +412,9 @@
       font-size: 16px;
     }
     nav {
-      grid-column: 1 / -1;
-      grid-row: 2;
-      flex-wrap: nowrap;
-      gap: 0;
       margin: 0 -12px;
+      padding: 0;
       overflow-x: auto;
-      border-top: 1px solid var(--board-line);
       scrollbar-width: none;
     }
     nav::-webkit-scrollbar {
@@ -386,7 +425,6 @@
       justify-content: center;
       padding: 0 12px;
       font-size: 15px;
-      white-space: nowrap;
     }
     .side {
       gap: 8px;
@@ -409,15 +447,32 @@
       width: min(280px, calc(100vw - 24px));
     }
   }
-  .offline .short {
-    display: none;
-  }
-  @media (max-width: 720px) {
-    .offline .long {
+  /* Smallest phones: keep the brand on one line. */
+  @media (max-width: 380px) {
+    .logo {
+      gap: 6px;
+    }
+    .brand-text strong {
+      font-size: 14px;
+      letter-spacing: 0;
+    }
+    .sub {
+      letter-spacing: 0.1em;
+    }
+    .side {
+      gap: 4px;
+    }
+    /* No room for both tags: the lost connection matters more. */
+    .offline + .demo {
       display: none;
     }
-    .offline .short {
-      display: inline;
+    .account {
+      gap: 4px;
+      padding: 0 4px;
+    }
+    .logout,
+    .login {
+      padding: 6px 8px;
     }
   }
 </style>

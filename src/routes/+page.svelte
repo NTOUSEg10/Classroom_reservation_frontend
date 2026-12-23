@@ -1066,8 +1066,11 @@
     font-size: 14px;
     font-weight: 700;
   }
-  .seats-input :global(input) {
+  /* Wider than Stepper's own 88px. */
+  .seats-input :global(.stepper input[type="number"]) {
     width: 96px;
+  }
+  .seats-input :global(input) {
     height: var(--control-height);
     line-height: 1;
     padding: 6px 10px;
