@@ -1,0 +1,20 @@
+{
+  // Serves the static site from Cloudflare Workers and hands /api/* to the
+  // ntou-room-api Worker (backend repo), which must be deployed first.
+  "name": "ntou-room",
+  "main": "deploy/worker.js",
+  "compatibility_date": "2026-12-01",
+  // The route sits in front of the Tunnel; removing it sends visitors back there.
+  "routes": [
+    { "pattern": "ntou-room.farawaypi.com/*", "zone_name": "farawaypi.com" },
+  ],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./build",
+    "binding": "ASSETS",
+    // Files are served as they are; every other path goes to the Worker.
+    "html_handling": "none",
+    "not_found_handling": "none",
+  },
+  "services": [{ "binding": "API", "service": "ntou-room-api" }],
+}
